@@ -7363,6 +7363,32 @@ function keyLockPenalties(states, key, opts = {}) {
   });
 }
 
+/* ---- SECTION-CONSISTENT CHORDS (tied evidence) -------------------------------
+ * The decoder reads every beat on its own, so a chorus heard four times can come back as four
+ * slightly different charts: where two chords are close (G 42 % / Gmaj7 38 %), noise decides, and
+ * the chorus flips between them. A musician reads the repeat as the SAME music. So beats that are
+ * the same moment of the same section — `tieKeyAt(t0, t1)` returns one key for them, e.g. the
+ * written bar + beat of a linked score ("12:3"), or a detected section letter + beat offset — get
+ * their evidence blended before decoding: E'(t) = (1 − w)·E(t) + w·mean over the key's beats.
+ * One instance that clearly plays something else (a real substitution in the last chorus) still
+ * wins on its own share; a coin-flip becomes the same call everywhere. Silent / gated beats neither
+ * give nor take. Pure. */
+function tieChordEvidence(E, segs, gated, tieKeyAt, weight) {
+  const w = weight != null ? weight : 0.5;
+  if (!(w > 0)) return E;
+  const keys = segs.map((sg, t) => (gated && gated[t]) ? null : tieKeyAt(sg.t0, sg.t1));
+  const groups = new Map();
+  keys.forEach((k, t) => { if (k == null) return; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(t); });
+  const out = E.slice();
+  for (const ts of groups.values()) {
+    if (ts.length < 2) continue;
+    const K = E[ts[0]].length, mean = new Float64Array(K);
+    for (const t of ts) for (let k = 0; k < K; k++) mean[k] += E[t][k] / ts.length;
+    for (const t of ts) { const v = new Float64Array(K); for (let k = 0; k < K; k++) v[k] = (1 - w) * E[t][k] + w * mean[k]; out[t] = v; }
+  }
+  return out;
+}
+
 /* ---- Stage D: repetition-aware smoothing ----------------------------------
  * Mauch, Noland & Dixon (ISMIR 2009): songs repeat, and a chord heard four times is
  * better evidenced than one heard once. Each beat's feature [treble | bass] is
@@ -7503,7 +7529,8 @@ function transcribeChordsV2(samples, sampleRate, opts = {}) {
   // the user's key (opts.key, "G" / { tonic, mode }) — see keyLockPenalties
   const keyPen = opts.key && opts.keyLock !== "off" ? keyLockPenalties(states, opts.key, opts) : null;
   const priors = typeof opts.scorePrior === "function" ? segs.map((s) => _scorePriorBonus(opts.scorePrior(s.t0, s.t1), states, opts)) : null;
-  const E = segs.map((s, i) => _emitV2(s, states, opts, keyFit, keyPen, priors && priors[i]));
+  let E = segs.map((s, i) => _emitV2(s, states, opts, keyFit, keyPen, priors && priors[i]));
+  if (typeof opts.tieKeyAt === "function") E = tieChordEvidence(E, segs, gated, opts.tieKeyAt, opts.tieWeight);
   const hm = hmmChordDecode(E, gated, opts);
   const post = hm.post;
   /* Minimum chord length in BEATS (opts.minChordBeats; 0/absent = as decoded, one grid unit).
@@ -7629,6 +7656,40 @@ function _adaptToEvidence(r, base, samples, sampleRate, opts) {
   return r2.events.length ? r2 : r;
 }
 
+/* SECTION-CONSISTENT decoding for a recording WITHOUT a score (opts.consistent true): find the
+ * song's repeated sections (detectSections — the same chroma + timbre repetition analysis the
+ * section editor uses), then decode once more with every repeat of a section tied to the others
+ * beat for beat (tieChordEvidence). A section heard once is untouched. r.sections = what was tied. */
+function _consistentPass(r, o, samples, sampleRate, opts) {
+  if (opts.consistent !== true || typeof opts.tieKeyAt === "function" || !o.beats || !r.events || !r.events.length) return r;
+  const sec = detectSections(samples, sampleRate, { ...opts, beats: o.beats, bpm: o.bpm });
+  const tk = sectionTieKeyAt(sec.sections, o.beats);
+  if (!tk) return r;
+  const r2 = transcribeChordsV2(samples, sampleRate, { ...o, tieKeyAt: tk, tieWeight: opts.tieWeight != null ? opts.tieWeight : 0.5 });
+  if (!r2.events.length) return r;
+  r2.evidence = r.evidence; r2.adapted = r.adapted; r2.sections = sec.sections;
+  return r2;
+}
+/* Tie key for repeated DETECTED sections: the section's repetition letter + the half-beat counted
+ * from that instance's first beat. Letters heard once → null. */
+function sectionTieKeyAt(sections, beats) {
+  const list = (sections || []).filter((x) => x && x.letter && isFinite(x.startSec));
+  const count = new Map(); for (const x of list) count.set(x.letter, (count.get(x.letter) || 0) + 1);
+  if (![...count.values()].some((c) => c > 1) || !beats || beats.length < 2) return null;
+  const beatPos = (t) => {                                   // fractional beat index of a time
+    if (t <= beats[0]) return 0;
+    let lo = 0, hi = beats.length - 1; if (t >= beats[hi]) return hi;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (beats[mid] <= t) lo = mid; else hi = mid; }
+    return lo + (t - beats[lo]) / Math.max(1e-6, beats[hi] - beats[lo]);
+  };
+  const inst = list.filter((x) => count.get(x.letter) > 1).map((x) => ({ letter: x.letter, t0: x.startSec, t1: x.endSec, b0: Math.round(beatPos(x.startSec)) }));
+  return (t0, t1) => {
+    const t = (t0 + t1) / 2;
+    const x = inst.find((y) => t >= y.t0 && t < y.t1);
+    return x ? x.letter + ":" + Math.floor((beatPos(t) - x.b0) * 2 + 1e-6) : null;
+  };
+}
+
 /* The v2 panel entry point (same contract as analyzeAudioChords, plus `tuning`).
  * Two passes like v1: decode, read the key off the decode, re-decode with the
  * diatonic prior when the key reading is confident. The NNLS front-end is computed
@@ -7645,8 +7706,8 @@ function analyzeAudioChordsV2(samples, sampleRate, opts = {}) {
     const scale = new Array(12).fill(false);
     for (const rel of _KEY_SCALE[userKey.mode]) scale[(userKey.tonic + rel) % 12] = true;
     const kb = { ...base, key: userKey, keyScale: scale };
-    const r1 = _adaptToEvidence(transcribeChordsV2(samples, sampleRate, kb), kb, samples, sampleRate, opts);
-    return { events: r1.events, bpm: base.beats ? bt.bpm : 0, beats: bt.beats || [], key: { ...userKey, confidence: 1, set: true }, evidence: r1.evidence, adapted: !!r1.adapted, tuning: +fr.tuning.toFixed(1), tuningMeasured: fr.tuningMeasured != null ? +fr.tuningMeasured.toFixed(1) : null, tuningReliability: fr.tuningReliability, method: base.beats ? "synharmonics-v2" : "synharmonics-v2-grid" };
+    const r1 = _consistentPass(_adaptToEvidence(transcribeChordsV2(samples, sampleRate, kb), kb, samples, sampleRate, opts), kb, samples, sampleRate, opts);
+    return { events: r1.events, sections: r1.sections || null, bpm: base.beats ? bt.bpm : 0, beats: bt.beats || [], key: { ...userKey, confidence: 1, set: true }, evidence: r1.evidence, adapted: !!r1.adapted, tuning: +fr.tuning.toFixed(1), tuningMeasured: fr.tuningMeasured != null ? +fr.tuningMeasured.toFixed(1) : null, tuningReliability: fr.tuningReliability, method: base.beats ? "synharmonics-v2" : "synharmonics-v2-grid" };
   }
   let r = transcribeChordsV2(samples, sampleRate, base);
   r = _adaptToEvidence(r, base, samples, sampleRate, opts);
@@ -7659,11 +7720,13 @@ function analyzeAudioChordsV2(samples, sampleRate, opts = {}) {
       const idx = key.mode === "major" ? _MAJ : _MIN;
       const scale = new Array(12).fill(false);
       for (const rel of Object.keys(idx)) scale[(key.tonic + Number(rel)) % 12] = true;
-      const second = transcribeChordsV2(samples, sampleRate, { ...base, keyScale: scale });
+      base.keyScale = scale;
+      const second = transcribeChordsV2(samples, sampleRate, base);
       if (second.events.length) { second.evidence = r.evidence; second.adapted = r.adapted; r = second; }
     } else key = null;
   }
-  return { events: r.events, bpm: base.beats ? bt.bpm : 0, beats: bt.beats || [], key, evidence: r.evidence, adapted: !!r.adapted, tuning: +fr.tuning.toFixed(1), tuningMeasured: fr.tuningMeasured != null ? +fr.tuningMeasured.toFixed(1) : null, tuningReliability: fr.tuningReliability, method: base.beats ? "synharmonics-v2" : "synharmonics-v2-grid" };
+  r = _consistentPass(r, base, samples, sampleRate, opts);
+  return { events: r.events, sections: r.sections || null, bpm: base.beats ? bt.bpm : 0, beats: bt.beats || [], key, evidence: r.evidence, adapted: !!r.adapted, tuning: +fr.tuning.toFixed(1), tuningMeasured: fr.tuningMeasured != null ? +fr.tuningMeasured.toFixed(1) : null, tuningReliability: fr.tuningReliability, method: base.beats ? "synharmonics-v2" : "synharmonics-v2-grid" };
 }
 
 /* ============================================================================
@@ -8835,6 +8898,108 @@ function commitChordChoices(events, picks) {
   }
   return out;
 }
+/* ---- CORRECTION LOG — every fix the user makes, kept as data (2026-11-30) ----------------------
+ * The decoder's mistakes are not random: the same confusions come back (Gmaj7 for G, a relative
+ * minor for its major, an inversion for a root-position chord). Each review-list choice, confirm and
+ * delete is a LABELLED example — what the decoder said, how sure, what the person who knows the song
+ * says instead. Kept per device (browser glue), exported as JSON. Two uses:
+ *   • now — correctionPatterns finds the confusions that RECUR (transposition-invariant: "maj7 → triad
+ *     on the same root", "minor → major a minor third down"), so a systematic error shows as a pattern
+ *     to fix in the engine, with its songs, instead of being met again song after song;
+ *   • later — paired with the recordings (the Library keeps them), the records are the training and
+ *     regression data for a re-ranker / calibration on the owner's own music (docs/SCORE-AUDIO-LINK.md).
+ * Pure: records in, records / patterns out. ctx = { song, source, vocabulary, ts }. */
+const CORRECTION_LOG_V = 1;
+function _corrBase(e, ctx) {
+  return { v: CORRECTION_LOG_V, ts: ctx && ctx.ts != null ? ctx.ts : 0, song: (ctx && ctx.song) || null, source: (ctx && ctx.source) || "audio", vocabulary: (ctx && ctx.vocabulary) || null,
+    startSec: e.startSec != null ? +(+e.startSec).toFixed(3) : null, durSec: e.durSec != null ? +(+e.durSec).toFixed(3) : null,
+    before: e.symbol || null, prob: e.prob != null ? +e.prob : null, scoreSymbol: e.scoreSymbol || null,
+    alternatives: (e.alternatives || []).slice(0, 4).map((a) => ({ symbol: a.symbol, prob: a.prob != null ? +a.prob : null })) };
+}
+/** The records a review commit makes: a changed chord ("pick", with the rank of the chosen
+ *  alternative, 1 = the decoder's runner-up) or a kept one ("confirm"). */
+function correctionsFromCommit(events, picks, ctx = {}) {
+  const out = [];
+  for (const pk of picks || []) {
+    const e = (events || [])[pk.index];
+    if (!e) continue;
+    if (pk.symbol != null && pk.symbol !== e.symbol) {
+      const alts = e.alternatives || [], rank = alts.findIndex((a) => a.symbol === pk.symbol);
+      if (rank < 0) continue;
+      out.push({ ..._corrBase(e, ctx), kind: "pick", after: pk.symbol, afterProb: alts[rank].prob != null ? +alts[rank].prob : null, rank: rank + 1, fromScore: !!alts[rank].fromScore });
+    } else out.push({ ..._corrBase(e, ctx), kind: "confirm", after: e.symbol });
+  }
+  return out;
+}
+/** The records deleting chords makes (the chord was not there at all). */
+function correctionsFromRemoval(events, idx, ctx = {}) {
+  return (idx || []).map((i) => (events || [])[i]).filter(Boolean).map((e) => ({ ..._corrBase(e, ctx), kind: "delete", after: null }));
+}
+/* A confusion without its key: the root move (semitones, 0–11) and the two qualities.
+ * "Gmaj7 → G" and "Ebmaj7 → Eb" are the same pattern; a slash bass is kept as its interval. */
+function _corrShape(sym) {
+  if (!sym) return null;
+  const m = String(sym).match(/^([A-G][#b]?)(.*?)(?:\/([A-G][#b]?))?$/);
+  if (!m) return null;
+  const pc = _PC_ANY[m[1]];
+  if (pc == null) return null;
+  return { pc, q: m[2] || "", bass: m[3] != null && _PC_ANY[m[3]] != null ? (_PC_ANY[m[3]] - pc + 12) % 12 : null };
+}
+function _qualName(q) { return q === "" ? "major" : q; }
+/** Corrections that RECUR: picks (and deletes) grouped by their transposition-free shape,
+ *  most frequent first. → [{ key, describe, kind, count, songs, meanProb, meanRank, systematic,
+ *  examples:[before→after] }]. `systematic` = seen ≥ opts.minCount (3) times in ≥ opts.minSongs (2)
+ *  songs — worth fixing in the engine, not song by song. */
+function correctionPatterns(records, opts = {}) {
+  const minCount = opts.minCount != null ? opts.minCount : 3, minSongs = opts.minSongs != null ? opts.minSongs : 2;
+  const NAMES = ["same root", "root +1", "root +2", "root a minor 3rd up", "root a major 3rd up", "root a 4th up", "root a tritone away", "root a 5th up", "root a minor 6th up", "root a 6th up", "root a minor 7th up", "root a major 7th up"];
+  const groups = new Map();
+  for (const r of records || []) {
+    if (!r || (r.kind !== "pick" && r.kind !== "delete")) continue;
+    const a = _corrShape(r.before);
+    if (!a) continue;
+    let key, describe;
+    if (r.kind === "delete") { key = "del:" + a.q; describe = `${_qualName(a.q)} chord deleted`; }
+    else {
+      const b = _corrShape(r.after);
+      if (!b) continue;
+      const mv = (b.pc - a.pc + 12) % 12;
+      key = `pick:${a.q}${a.bass != null ? "/" + a.bass : ""}>${mv}:${b.q}${b.bass != null ? "/" + b.bass : ""}`;
+      describe = `${_qualName(a.q)}${a.bass != null ? " (inverted)" : ""} → ${_qualName(b.q)}${b.bass != null ? " (inverted)" : ""}, ${NAMES[mv]}`;
+    }
+    const g = groups.get(key) || { key, describe, kind: r.kind, count: 0, songs: new Set(), probSum: 0, probN: 0, rankSum: 0, rankN: 0, examples: [] };
+    g.count++; if (r.song) g.songs.add(r.song);
+    if (r.prob != null) { g.probSum += r.prob; g.probN++; }
+    if (r.rank != null) { g.rankSum += r.rank; g.rankN++; }
+    const ex = `${r.before}→${r.after == null ? "✕" : r.after}`; if (g.examples.length < 4 && !g.examples.includes(ex)) g.examples.push(ex);
+    groups.set(key, g);
+  }
+  return [...groups.values()].map((g) => ({ key: g.key, describe: g.describe, kind: g.kind, count: g.count, songs: g.songs.size,
+    meanProb: g.probN ? +(g.probSum / g.probN).toFixed(3) : null, meanRank: g.rankN ? +(g.rankSum / g.rankN).toFixed(2) : null,
+    systematic: g.count >= minCount && g.songs.size >= minSongs, examples: g.examples }))
+    .sort((x, y) => y.count - x.count || y.songs - x.songs);
+}
+/** ONE correction, every repeat: after the user turns `from` into `to` somewhere, the same call
+ *  elsewhere in the song (a chorus heard again, read slightly differently) is usually the same
+ *  mistake. → the indices of events still reading `from` that offer `to` as a candidate and that the
+ *  user hasn't reviewed — the ones a "change all" may touch (commitChordChoices then applies them, so
+ *  only the decoder's own candidates are ever written). Measured as the honest audio-only route: tying
+ *  DETECTED sections in the decoder lost 2 points (they don't line up beat for beat). */
+function sameCorrectionTargets(events, from, to, skip = []) {
+  const no = new Set(skip), out = [];
+  (events || []).forEach((e, i) => {
+    if (!e || no.has(i) || e.reviewed || e.symbol !== from) return;
+    if ((e.alternatives || []).some((a) => a.symbol === to)) out.push(i);
+  });
+  return out;
+}
+
+/** Keep a log bounded (newest kept): append records, cap at `max` (3000). */
+function appendCorrections(log, records, max = 3000) {
+  const all = [...(Array.isArray(log) ? log : []), ...(records || [])];
+  return all.length > max ? all.slice(all.length - max) : all;
+}
+
 /* AUTO mode: accept the decoder's own best (posterior-MAP, context-decoded) label for every
  * uncertain chord, so the chart is complete with nothing pending. The events stay marked
  * `autoResolved` (with their alternatives) so the choice is auditable and reversible —
@@ -9568,6 +9733,9 @@ const SCORE_LINK = {
   refineStepPenalty: 0.15, // … each off-diagonal fine step costs this much more
   carryRestQ: 2,         // a score rest longer than this (quarters) ends a carried chord
   maxCells: 6e6,         // DTW size cap (beats × beats); longer pairs are refused rather than run out of memory
+  jumpPenalty: 4,        // form-aware link: one jump (D.S., an extra chorus, a cut verse) costs this many beats of mismatch
+  formMinGain: 2,        // … and the jump path must beat the plain path's total cost by at least this much
+  phraseBars: 4,         // a chart with no section/repeat marks may jump only at every this-many bars
 };
 const _LINK_DRUM_NAME = /\b(drums?|drum\s*kit|percussion|perc|kit)\b/i;
 const _LINK_VOICE_NAME = /\b(voice|vocals?|vox|choir|singers?|soprano|alto|tenor|baritone)\b/i;
@@ -9599,7 +9767,7 @@ function unrollRepeatOrder(bars) {
  * (qdur) — right for comping, slightly short for a chord held under a moving line. */
 function scorePartNotes(score, opts = {}) {
   const bars = (score && score.bars) || [];
-  const order = opts.unroll === false ? bars.map((_, i) => i) : unrollRepeatOrder(bars);
+  const order = Array.isArray(opts.order) ? opts.order.filter((i) => i >= 0 && i < bars.length) : opts.unroll === false ? bars.map((_, i) => i) : unrollRepeatOrder(bars);
   const notes = [], outBars = [];
   let pos = 0;
   order.forEach((bi, k) => {
@@ -9608,7 +9776,7 @@ function scorePartNotes(score, opts = {}) {
       const t = pos + (e.qbeat != null ? e.qbeat : e.beat || 0) * q, d = Math.max(0.05, (e.qdur != null ? e.qdur : e.durBeats || 1) * q);
       for (const m of e.midis || []) notes.push({ midi: m, t, d });
     }
-    outBars.push({ index: k, sourceBar: bar.number, q0: pos, q1: pos + num * q, timeSig: [num, den], section: bar.section || null });
+    outBars.push({ index: k, sourceBar: bar.number, srcIdx: bi, q0: pos, q1: pos + num * q, timeSig: [num, den], section: bar.section || null, repeatStart: !!bar.repeatStart, repeatEnd: !!bar.repeatEnd, pageStart: !!bar.pageStart });
     pos += num * q;
   });
   return { notes, len: pos, bars: outBars };
@@ -9707,6 +9875,106 @@ function linkBeatDTW(A, B, opts = {}) {
   return { path, cost: bc };
 }
 
+/* FORM-AWARE DTW ("JumpDTW", after Fremerey, Müller & Clausen 2010). The plain link is monotonic:
+ * the recording must play the score front to back. A real performance often doesn't — a D.S. or
+ * D.C. the page prints, a chorus sung once more, a verse cut, a page turn back to an earlier page.
+ * Here the path may, in addition to the three ordinary steps, LEAVE the score at the end of any
+ * block and ENTER it at the start of any other block (backwards = a repeat / D.S., forwards = a
+ * cut), each jump costing `jumpPenalty`. `blocks` = sorted score-beat indices where a block starts
+ * (0 included); a block ends where the next one starts (or at m). O(n·m) — the best block end on the
+ * previous row is kept as a running minimum, so jumps cost no more than one extra pass per row.
+ * → { path:[[i,j]…], cost, jumps:[{ at:i, from:j, to:j }] }. Without blocks it is linkBeatDTW. */
+function linkJumpDTW(A, B, blocks, opts = {}) {
+  const n = A.length, m = B.length;
+  const sa = opts.skipAudio != null ? opts.skipAudio : SCORE_LINK.skipAudio;
+  const ss = opts.skipScore != null ? opts.skipScore : SCORE_LINK.skipScore;
+  const pen = opts.stepPenalty != null ? opts.stepPenalty : SCORE_LINK.stepPenalty;
+  const jp = opts.jumpPenalty != null ? opts.jumpPenalty : SCORE_LINK.jumpPenalty;
+  const starts = [...new Set((blocks || []).filter((b) => b > 0 && b < m))].sort((a, b) => a - b);
+  const ends = [...starts, m];                                         // D column index = beats consumed
+  const isStart = new Uint8Array(m + 1); for (const b of starts) isStart[b] = 1; isStart[0] = 1;
+  const W = m + 1;
+  const C = new Float32Array(n * m);
+  for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const s = _linkSim(A[i], B[j]); C[i * m + j] = s == null ? 0.5 : 1 - s; }
+  const D = new Float64Array((n + 1) * W).fill(Infinity), P = new Uint8Array((n + 1) * W), JF = new Int32Array((n + 1) * W);
+  for (let i = 0; i <= n; i++) D[i * W] = i * sa;
+  for (let j = 0; j <= m; j++) D[j] = j * ss;
+  for (let i = 1; i <= n; i++) {
+    // best and second-best block end on the previous row (a jump may not land where it left)
+    let b1 = Infinity, e1 = -1, b2 = Infinity, e2 = -1;
+    for (const e of ends) { const v = D[(i - 1) * W + e]; if (v < b1) { b2 = b1; e2 = e1; b1 = v; e1 = e; } else if (v < b2) { b2 = v; e2 = e; } }
+    for (let j = 1; j <= m; j++) {
+      const c = C[(i - 1) * m + j - 1];
+      let best = D[(i - 1) * W + j - 1] + c, p = 1, from = -1;
+      if (j >= 2) { const v = D[(i - 1) * W + j - 2] + c + C[(i - 1) * m + j - 2] + pen; if (v < best) { best = v; p = 2; } }
+      if (i >= 2) { const v = D[(i - 2) * W + j - 1] + c + C[(i - 2) * m + j - 1] + pen; if (v < best) { best = v; p = 3; } }
+      if (isStart[j - 1]) {                                             // enter a block at its first beat
+        const [bv, be] = e1 !== j - 1 ? [b1, e1] : [b2, e2];
+        if (be >= 0 && jp < Infinity) { const v = bv + c + jp; if (v < best) { best = v; p = 4; from = be; } }
+      }
+      D[i * W + j] = best; P[i * W + j] = p; if (p === 4) JF[i * W + j] = from;
+    }
+  }
+  /* The path may end at the end of a BLOCK for free: once jumps exist, the page's last bar may already
+   * have been played (a D.S. ends inside the page). Ending inside a block still pays for the rest of
+   * that block. (linkScoreToAudio compares this total with the PLAIN link's, whose end rule charges
+   * every unplayed score beat — a path that never jumps gains nothing from the free end.) */
+  const blockEnd = new Int32Array(m + 1); { let e = m; for (let j = m; j >= 0; j--) { blockEnd[j] = e; if (isStart[j] && j > 0) e = j; } }
+  let bi = n, bj = m, bc = Infinity;
+  for (let i = 0; i <= n; i++) for (const e of ends) { const v = D[i * W + e] + (n - i) * sa; if (v < bc) { bc = v; bi = i; bj = e; } }
+  for (let j = 0; j <= m; j++) { const v = D[n * W + j] + (blockEnd[j] - j) * ss; if (v < bc) { bc = v; bi = n; bj = j; } }
+  const path = [], jumps = []; let i = bi, j = bj;
+  while (i > 0 && j > 0) {
+    const p = P[i * W + j];
+    if (p === 1) { path.push([i - 1, j - 1]); i--; j--; }
+    else if (p === 2) { path.push([i - 1, j - 1]); path.push([i - 1, j - 2]); i--; j -= 2; }
+    else if (p === 3) { path.push([i - 1, j - 1]); path.push([i - 2, j - 1]); i -= 2; j--; }
+    else { path.push([i - 1, j - 1]); jumps.push({ at: i - 1, from: JF[i * W + j], to: j - 1 }); j = JF[i * W + j]; i--; }
+  }
+  path.reverse(); jumps.reverse();
+  return { path, cost: bc, jumps };
+}
+
+/* Where a performance may leave or re-enter the score: section starts, repeat starts, the bar after
+ * a repeat end, a seam in the unrolled order (a 2nd pass), page starts (bar.pageStart — chordPageScore
+ * marks a multi-page scan's page turns — or opts.pageStarts, written bar numbers) and, when that gives fewer than 3 blocks, every `phraseBars` bars (a
+ * chart with no marks at all). → sorted score-QUARTER indices (bar starts). */
+function linkFormBlocks(bars, opts = {}) {
+  const out = new Set([0]);
+  const pages = new Set(opts.pageStarts || []);
+  bars.forEach((b, k) => {
+    const prev = bars[k - 1];
+    if (k === 0) return;
+    if (b.section || b.repeatStart || b.pageStart || (prev && prev.repeatEnd) || pages.has(b.sourceBar) || (prev && prev.srcIdx != null && b.srcIdx !== prev.srcIdx + 1)) out.add(Math.round(b.q0));
+  });
+  const phrase = opts.phraseBars != null ? opts.phraseBars : SCORE_LINK.phraseBars;
+  if (out.size < 3 && phrase > 0 && bars.length >= 2 * phrase) for (let k = phrase; k < bars.length; k += phrase) out.add(Math.round(bars[k].q0));
+  return [...out].sort((a, b) => a - b);
+}
+
+/* The bar order a jump path plays: each run of score beats the path walks, turned into written-bar
+ * indices (`srcIdx`). Bars before the first run (the recording starts mid-score) and after the last
+ * one (it fades early) keep the unrolled order, so every bar the plain link would place is placed. */
+function linkOrderFromPath(path, bars) {
+  if (!path.length) return bars.map((b) => b.srcIdx);
+  const barOf = (j) => { let lo = 0, hi = bars.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (bars[mid].q0 <= j + 1e-6) lo = mid; else hi = mid - 1; } return lo; };
+  const seq = [];
+  let prevJ = -1;
+  for (const [, j] of path) {
+    if (j === prevJ) continue;
+    const k = barOf(j);
+    if (!seq.length || seq[seq.length - 1] !== k || j < prevJ) seq.push(k);
+    prevJ = j;
+  }
+  const first = seq[0], last = seq[seq.length - 1], played = Math.max(...seq);
+  const order = [];
+  for (let k = 0; k < first; k++) order.push(k);
+  order.push(...seq);
+  // the rest of the page only when the recording never got there (a fade), not after a replay
+  if (last === played) for (let k = last + 1; k < bars.length; k++) order.push(k);
+  return order.map((k) => bars[k].srcIdx);
+}
+
 /* Recording beats at the score's quarter: the tracker often reports double (or half, or
  * dotted) time. `ratio` = recording beat rate / score quarter rate, snapped to 1/2, 2/3, 1,
  * 3/2, 2 when within 15 % (else 1: the score's tempo marking may simply be wrong — the DTW
@@ -9797,6 +10065,34 @@ function linkScoreToAudio(samples, sampleRate, partScores, opts = {}) {
   trials.sort((a, b) => a.cost - b.cost);
   const best = trials[0];
   const runnerUp = trials.find((t) => t.k !== best.k);
+  /* FORM. The plain path above plays the score front to back. Re-run on the winning grid and key
+   * with jumps allowed at block starts (linkJumpDTW); when that path is clearly cheaper (a D.S., an
+   * extra chorus, a cut verse), the bars it plays become the performance order and the link is redone
+   * monotonically on that order — so the fine pass, the snap, the chord prior, the chart, the tab and
+   * the lyrics all follow the form the recording plays, with no further change. */
+  if (opts.form !== false && !Array.isArray(opts.order) && bars.length >= 4) {
+    const blocks = linkFormBlocks(bars, opts);
+    if (blocks.length >= 2) {
+      const B = cols.map((c) => _linkFeat(c.chroma, c.bass, bw, best.k));
+      const A = best.segs.map((sg) => sg.v);
+      // compared with the plain link exactly as it ran (its own end rule): only a path that jumps may
+      // finish inside the page for free (after a D.S. the page's end has already been played)
+      const jr = linkJumpDTW(A, B, blocks, opts);
+      const gain = best.cost - jr.cost;
+      /* Measured (bench/scorelink.mjs, dev split): with 20 % / 40 % of the page's bars wrong, the
+       * form pass makes no jump at all — a jump costs `jumpPenalty` and dodging one wrong bar needs
+       * two of them — and the results are identical with the pass off. */
+      if (jr.jumps.length && gain >= (opts.formMinGain != null ? opts.formMinGain : SCORE_LINK.formMinGain)) {
+        const order = linkOrderFromPath(jr.path, bars);
+        const re = linkScoreToAudio(samples, sampleRate, partScores, { ...opts, _frames: fr, beats: bt.beats && bt.beats.length >= 4 ? bt.beats : opts.beats, bpm: bt.bpm || opts.bpm, order, form: false, transpose: best.k });
+        if (re.ok) {
+          const barNo = (j) => { let k = 0; while (k + 1 < bars.length && bars[k + 1].q0 <= j + 1e-6) k++; return bars[k].sourceBar; };
+          const jumps = jr.jumps.map((J) => ({ sec: +best.segs[J.at].t0.toFixed(3), fromBar: barNo(Math.max(0, J.from - 1)), toBar: barNo(J.to), back: J.to < J.from }));
+          return { ...re, runnerUp: re.runnerUp || (runnerUp ? { transpose: runnerUp.k > 6 ? runnerUp.k - 12 : runnerUp.k, confidence: +runnerUp.sim.toFixed(3) } : null), form: { jumps, gain: +gain.toFixed(2), plainConfidence: +best.sim.toFixed(3), blocks: blocks.length } };
+        }
+      }
+    }
+  }
   // score quarter → recording second: the first recording beat each score beat is matched to;
   // unmatched stretches interpolated, the ends extrapolated at the local tempo
   const segs = best.segs, beatTimes = new Float64Array(m + 1).fill(NaN), simAt = new Float64Array(m).fill(NaN);
@@ -9837,14 +10133,14 @@ function linkScoreToAudio(samples, sampleRate, partScores, opts = {}) {
     const j0 = Math.round(b.q0), j1 = Math.min(m, Math.round(b.q1));
     let ss = 0, ns = 0; for (let j = j0; j < j1; j++) if (!isNaN(simAt[j])) { ss += simAt[j]; ns++; }
     const sec = qToSec(b.q0), endSec = qToSec(b.q1);
-    return { index: b.index, sourceBar: b.sourceBar, timeSig: b.timeSig, section: b.section, q0: b.q0, q1: b.q1, sec: +sec.toFixed(3), endSec: +endSec.toFixed(3), bpm: +((60 * (b.q1 - b.q0)) / Math.max(1e-3, endSec - sec)).toFixed(2), sim: ns ? +(ss / ns).toFixed(3) : null, matched: j1 > matchedFrom && j0 < matchedTo };
+    return { index: b.index, sourceBar: b.sourceBar, srcIdx: b.srcIdx, timeSig: b.timeSig, section: b.section, q0: b.q0, q1: b.q1, sec: +sec.toFixed(3), endSec: +endSec.toFixed(3), bpm: +((60 * (b.q1 - b.q0)) / Math.max(1e-3, endSec - sec)).toFixed(2), sim: ns ? +(ss / ns).toFixed(3) : null, matched: j1 > matchedFrom && j0 < matchedTo };
   });
   const matchedBpm = barsOut.filter((b) => b.matched).map((b) => b.bpm).sort((a, b) => a - b);
   const conf = +best.sim.toFixed(3);
   return {
     ok: true, transpose: best.k > 6 ? best.k - 12 : best.k, confidence: conf, runnerUp: runnerUp ? { transpose: runnerUp.k > 6 ? runnerUp.k - 12 : runnerUp.k, confidence: +runnerUp.sim.toFixed(3) } : null,
     weak: conf < (opts.minConfidence != null ? opts.minConfidence : SCORE_LINK.minConfidence),
-    beatTimes: Array.from(beatTimes, (x) => +x.toFixed(4)), len, bars: barsOut,
+    beatTimes: Array.from(beatTimes, (x) => +x.toFixed(4)), len, bars: barsOut, order: Array.isArray(opts.order) ? opts.order.slice() : null, form: null,
     coverage: { scoreFromQ: matchedFrom, scoreToQ: matchedTo, scoreQ: m, audioFrom: +beatTimes[matchedFrom].toFixed(3), audioTo: +beatTimes[matchedTo].toFixed(3), audioLen: +(frames[frames.length - 1].t + 0.05).toFixed(3) },
     tempo: matchedBpm.length ? matchedBpm[matchedBpm.length >> 1] : sbpm, scoreTempo: opts.tempo > 0 ? opts.tempo : null, beatRatio: best.grid.r,
     tuning: fr.tuning != null ? +fr.tuning.toFixed(1) : 0,
@@ -9928,6 +10224,25 @@ function linkSecToQ(link, t) {
   let lo = 0, hi = m; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (bt[mid] <= t) lo = mid; else hi = mid; }
   return lo + (t - bt[lo]) / Math.max(1e-6, bt[hi] - bt[lo]);
 }
+/* Tie key for the chord decoder: the WRITTEN bar (srcIdx) + the half-beat inside it, at the middle of
+ * a decode beat. Null when no written bar is played more than once (nothing to tie). */
+function linkTieKeyAt(link) {
+  const bars = (link && link.bars) || [];
+  const seen = new Map(); for (const b of bars) seen.set(b.srcIdx, (seen.get(b.srcIdx) || 0) + 1);
+  if (![...seen.values()].some((c) => c > 1)) return null;
+  return (t0, t1) => {
+    const q = linkSecToQ(link, (t0 + t1) / 2);
+    let lo = 0, hi = bars.length - 1; if (q < bars[0].q0 || q >= bars[hi].q1) return null;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (bars[mid].q0 <= q) lo = mid; else hi = mid - 1; }
+    const b = bars[lo]; if (b.srcIdx == null || seen.get(b.srcIdx) < 2) return null;
+    return b.srcIdx + ":" + Math.floor((q - b.q0) * 2 + 1e-6);
+  };
+}
+/* A link that followed the recording's form (link.order) re-reads every part in THAT order, so
+ * score quarters mean the same thing to the chord prior, the tab, the stems and the lyrics. */
+function linkOrderOpts(link, opts = {}) {
+  return link && Array.isArray(link.order) ? { ...opts, order: link.order } : opts;
+}
 function linkQToSec(link, q) {
   const bt = link.beatTimes, m = bt.length - 1;
   const i = Math.max(0, Math.min(m - 1, Math.floor(q)));
@@ -9942,7 +10257,7 @@ function analyzeAudioWithScore(samples, sampleRate, partScores, opts = {}) {
   const fr = opts._frames || nnlsChromagram(samples, sampleRate, opts);
   const link = linkScoreToAudio(samples, sampleRate, partScores, { ...opts, _frames: fr });
   if (!link.ok || (link.weak && !opts.force)) return { link };
-  const parts = scoreLinkParts(partScores, opts);
+  const parts = scoreLinkParts(partScores, linkOrderOpts(link, opts));
   const step = 0.5, cols = scoreLinkPriorGrid(parts, link.len, step);
   const k = ((link.transpose % 12) + 12) % 12;
   const prior = (t0, t1) => {
@@ -9956,7 +10271,10 @@ function analyzeAudioWithScore(samples, sampleRate, partScores, opts = {}) {
   // decode grid: the score's quarters inside the recording (plus the recording's own beats outside them)
   const audioEnd = link.coverage.audioLen;
   const grid = link.beatTimes.filter((t) => t >= 0 && t <= audioEnd);
-  const r = analyzeAudioChordsV2(samples, sampleRate, { ...opts, _frames: fr, beats: grid.length >= 3 ? grid : null, bpm: link.tempo, scorePrior: prior, adaptive: false });
+  /* The same written bar played again (a repeat, a D.S., an extra chorus) is tied to itself:
+   * one call for every pass, unless a pass clearly plays something else (opts.consistent false = off). */
+  const tieKeyAt = opts.consistent === false ? null : linkTieKeyAt(link);
+  const r = analyzeAudioChordsV2(samples, sampleRate, { ...opts, _frames: fr, beats: grid.length >= 3 ? grid : null, bpm: link.tempo, scorePrior: prior, adaptive: false, ...(tieKeyAt ? { tieKeyAt } : {}) });
   /* Where the recording and the score disagree, the chord goes to the REVIEW list with the
    * score's reading as the first alternative — one tap writes the score's chord, one tap keeps
    * the recording's. Agreement is reported as a share of the score-covered time. */
@@ -10111,7 +10429,7 @@ function _scoreTabTuning(score) {
  *  event has no fret for its pitch keeps string/fret null (fingered later). */
 function scoreTabNotes(score, opts = {}) {
   const bars = (score && score.bars) || [], tuning = _scoreTabTuning(score);
-  const order = opts.unroll === false ? bars.map((_, i) => i) : unrollRepeatOrder(bars);
+  const order = Array.isArray(opts.order) ? opts.order.filter((i) => i >= 0 && i < bars.length) : opts.unroll === false ? bars.map((_, i) => i) : unrollRepeatOrder(bars);
   const notes = [], outBars = [];
   let pos = 0;
   order.forEach((bi, k) => {
@@ -10122,7 +10440,7 @@ function scoreTabNotes(score, opts = {}) {
       for (const [s, f] of Object.entries(e.frets || {})) { const open = tuning[+s]; if (open != null && f != null && f >= 0) byMidi[open + f] = byMidi[open + f] || { string: +s, fret: f }; }
       for (const m of e.midis || []) { const p = byMidi[m]; notes.push({ midi: m, t, d, string: p ? p.string : null, fret: p ? p.fret : null, bar: k + 1, sourceBar: bar.number }); }
     }
-    outBars.push({ index: k, sourceBar: bar.number, q0: pos, q1: pos + num * q, timeSig: [num, den], section: bar.section || null });
+    outBars.push({ index: k, sourceBar: bar.number, srcIdx: bi, q0: pos, q1: pos + num * q, timeSig: [num, den], section: bar.section || null, repeatStart: !!bar.repeatStart, repeatEnd: !!bar.repeatEnd, pageStart: !!bar.pageStart });
     pos += num * q;
   });
   return { notes, len: pos, bars: outBars, tuning };
@@ -10156,8 +10474,9 @@ function scoreInformedTab(notes, link, part, opts = {}) {
    * pooled, each keeping its own strings; the first part's tuning is the guitar's */
   const plist = (Array.isArray(part) ? part : [part]).filter(Boolean).map((p) => (p.score ? p.score : p));
   const pscore = plist[0];
-  let sn = scoreTabNotes(pscore, opts);
-  for (const ps of plist.slice(1)) { const o = scoreTabNotes(ps, opts); const same = o.tuning.every((m, i) => m === sn.tuning[i]); sn.notes.push(...o.notes.map((n) => (same ? n : { ...n, string: null, fret: null }))); }
+  const lo = linkOrderOpts(link, opts);
+  let sn = scoreTabNotes(pscore, lo);
+  for (const ps of plist.slice(1)) { const o = scoreTabNotes(ps, lo); const same = o.tuning.every((m, i) => m === sn.tuning[i]); sn.notes.push(...o.notes.map((n) => (same ? n : { ...n, string: null, fret: null }))); }
   const k = (link && link.transpose) || 0;
   // recording = score + k semitones: a capo (up) or the whole guitar tuned down keeps the shapes
   let tuning = opts.tuning ? opts.tuning.slice() : sn.tuning.slice(), capo = opts.capo != null ? opts.capo : 0, pinOK = true;
@@ -10336,7 +10655,7 @@ const _GM_DRUM_CLASS = (n) => (n === 35 || n === 36 ? "kick" : (n >= 37 && n <= 
 function _partNotesSec(link, partScores, idx, opts) {
   const k = link.transpose || 0, out = [];
   for (const i of idx) {
-    const pn = scorePartNotes(partScores[i].score, opts);
+    const pn = scorePartNotes(partScores[i].score, linkOrderOpts(link, opts));
     for (const n of pn.notes) {
       const sec = linkQToSec(link, n.t), end = linkQToSec(link, n.t + n.d);
       out.push({ midi: n.midi, raw: n.midi, sec, end: Math.max(sec + 0.03, end), q: n.t, part: i, k });
@@ -10394,7 +10713,7 @@ function compareStemsToScore(stems, sampleRate, link, partScores, opts = {}) {
       if (!chart || !chart.hits) continue;
       const exp = [];
       for (const i of idx) {
-        const pn = scorePartNotes(partScores[i].score, opts);
+        const pn = scorePartNotes(partScores[i].score, linkOrderOpts(link, opts));
         const seen = new Set();                 // a hat + a ride struck together is ONE cymbal hit to the ear
         for (const n of pn.notes) { const c = _GM_DRUM_CLASS(n.midi), key = c + "@" + n.t.toFixed(3); if (c && !seen.has(key)) { seen.add(key); exp.push({ t: linkQToSec(link, n.t), c }); } }
       }
@@ -10788,7 +11107,7 @@ function _musicXmlLyrics(doc, partEls, idx, parts) {
 function scoreLyricSyllables(score, opts = {}) {
   const L = score && score.lyrics;
   if (!L || !L.syllables || !L.syllables.length) return [];
-  const bars = score.bars || [], order = opts.unroll === false ? bars.map((_, i) => i) : opts.strophic === false ? unrollRepeatOrder(bars) : lyricPassOrder(score);
+  const bars = score.bars || [], order = Array.isArray(opts.order) ? opts.order.filter((i) => i >= 0 && i < bars.length) : opts.unroll === false ? bars.map((_, i) => i) : opts.strophic === false ? unrollRepeatOrder(bars) : lyricPassOrder(score);
   const baseLen = opts.unroll === false ? bars.length : unrollRepeatOrder(bars).length;   // a further time through the song starts every baseLen bars
   // by bar INDEX (bi): MusicXML bar numbers repeat ("4", "4a" both read 4); older syllables fall back to the number
   const numIdx = new Map(); bars.forEach((b, i) => { if (!numIdx.has(b.number)) numIdx.set(b.number, i); });
@@ -10886,7 +11205,7 @@ const scoreQToSec = (score) => { const bpm = (score && score.tempo) || 100; retu
 function linkedLyricMap(link, partScores, opts = {}) {
   const ps = (partScores || []).find((p) => p && p.score && p.score.lyrics);
   if (!ps || !link || !link.ok) return null;
-  const syl = scoreLyricSyllables(ps.score, opts);
+  const syl = scoreLyricSyllables(ps.score, linkOrderOpts(link, opts));
   if (!syl.length) return null;
   const cov = link.coverage || {};
   const inRec = syl.filter((s) => { const t = linkQToSec(link, s.t); return t >= (cov.audioFrom ?? -Infinity) - 1 && t <= (cov.audioTo ?? Infinity) + 1; });
@@ -14112,11 +14431,12 @@ function chordOcrRead(logits, T, K, opts = {}) {
  *  layout.tokens[i]] }]. Chords in a bar are ordered by x and placed on beats from their position (first on beat 1);
  *  a bar with no chord holds the previous one (fake-book simile). opts: beatsPerBar (4), title, tempo. */
 function chordPageScore(pages, opts = {}) {
-  const beats0 = opts.beatsPerBar || 4, bars = [], tsAt = new Map(), secAt = new Map();
+  const beats0 = opts.beatsPerBar || 4, bars = [], tsAt = new Map(), secAt = new Map(), pageAt = new Set();
   const beats = beats0;
   let base = 0;
   for (const pg of pages) {
     const L = pg.layout;
+    if (bars.length) pageAt.add(L.firstNumber != null && L.firstNumber - 1 > base ? L.firstNumber - 1 : base);
     // a printed bar number on this page wins over counting (a page can start mid-song)
     if (L.firstNumber != null && L.firstNumber - 1 > base) for (let b = base; b < L.firstNumber - 1; b++) bars.push({ number: b + 1, timeSig: [beats, 4], melody: [], chords: [] });
     if (L.firstNumber != null && L.firstNumber - 1 > base) base = L.firstNumber - 1;
@@ -14138,6 +14458,8 @@ function chordPageScore(pages, opts = {}) {
   bars.forEach((b, i) => { if (tsAt.has(i)) meter = tsAt.get(i); b.timeSig = meter; if (secAt.has(i)) b.section = secAt.get(i); });
   const sc = chordChartScore(bars, { title: opts.title, tempo: opts.tempo, beatsPerBar: beats0 });
   sc.source = "ocr";
+  // where a page turns: the form-aware link may jump there (a D.S. back to an earlier page)
+  for (const i of pageAt) if (sc.bars[i]) sc.bars[i].pageStart = true;
   return sc;
 }
 
@@ -14993,7 +15315,7 @@ export {
   readChord, SECTION_KINDS, sectionKind, waveformPeaks,
   chordOcrSplitRead,
   PDF_TEXT, pdfPageVectors, pdfScoreLayout, pdfChordPages, _pdfBoxed, _pdfMeasureAt,
-  SCORE_LINK, unrollRepeatOrder, scorePartNotes, scoreLinkParts, scoreHarmonyGrid, linkBeatDTW, linkScoreToAudio, linkSecToQ, linkQToSec,
+  SCORE_LINK, unrollRepeatOrder, scorePartNotes, scoreLinkParts, scoreHarmonyGrid, linkBeatDTW, linkJumpDTW, linkFormBlocks, linkOrderFromPath, linkOrderOpts, linkScoreToAudio, linkSecToQ, linkQToSec,
   analyzeAudioWithScore, linkedChartScore, SCORE_TAB, SCORE_TAB_FOLLOW, scoreTabNotes, scoreInformedTab, _crnnPeak, _scoreTabTuning, _validPins, _pinnedShape, STEM_COMPARE, scorePartRole, matchStemsToParts, compareStemsToScore, _partNotesSec, _GM_DRUM_CLASS, LYRIC_ASSIGN, _lyricChunks, _hyphenate, assignLyricText, _gpLyrics, _extendOverTies, _assignLyricLines, _gpifTrackTuning, _gpifLyrics, _beatLyricSyllables, _musicXmlLyrics, lyricPassOrder, scoreInPassOrder, _sheetScore, scoreLyricSyllables, lyricMapFromSyllables, scoreQToSec, linkedLyricMap, lyricMapToText, scoreLinkPriorGrid, _harmonyOfParts, _scorePriorBonus, _sameChordClass, _linkFeat, _linkBeatGrids,
   makeMask,
   popcount,
@@ -15231,7 +15553,7 @@ export {
   nnlsChromagram,
   chordStatesV2,
   hmmChordDecode,
-  repetitionSmooth,
+  repetitionSmooth, tieChordEvidence, linkTieKeyAt, sectionTieKeyAt,
   transcribeChordsV2,
   analyzeAudioChordsV2,
   minDurationChordPath,
@@ -15260,7 +15582,7 @@ export {
   transcribeChords,
   harmonicClarity,
   audioEventsToScore,
-  commitChordChoices,
+  commitChordChoices, correctionsFromCommit, correctionsFromRemoval, correctionPatterns, appendCorrections, sameCorrectionTargets, CORRECTION_LOG_V,
   autoResolveChords,
   reopenAutoChords,
   notesFromActivations,

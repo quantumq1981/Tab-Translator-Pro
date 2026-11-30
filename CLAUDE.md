@@ -3730,6 +3730,26 @@ Benches: `bench/scorelink.mjs` (variants `chart`, `chartNoTempo`, `chartScore`, 
 - Held-out: audio alone 75.4 root → chart with ♩ 81.1 / without ♩ 80.7 (full score 82.9); 20 % wrong bars 78.3.
 - Not built: learning from user corrections.
 
+### Form-aware link, one reading per repeat, correction log (2026-11-30)
+Write-up + every number: `docs/SCORE-AUDIO-LINK.md` (last section). Guards: `tests/form-link.mjs` (in `npm test`).
+Bench: `bench/formlink.mjs` (page played as written / D.S. / extra chorus / cut verse).
+- **JumpDTW** (`linkJumpDTW`): the link may leave the page at a block end and re-enter at any block start
+  (`jumpPenalty` 4; blocks = sections, repeat starts/ends, unroll seams, **scan page turns** — `chordPageScore` sets
+  `bar.pageStart` — else every 4 bars). Adopted when it beats the PLAIN link's own total by `formMinGain` 2 (only a
+  jumping path may end mid-page for free). Its bar order → `link.order`; the link is redone monotonically on it, so
+  every consumer follows the form. **Any new reader of a linked score must pass `linkOrderOpts(link, opts)`** to
+  `scorePartNotes` / `scoreTabNotes` / `scoreLyricSyllables` (all take `opts.order`), or its quarters won't match.
+  Held-out: D.S. 81.5 → 85.3 root, extra 81.0 → 84.5, cut 80.9 → 83.1; 0/26 false jumps; wrong-bar scores: no jumps.
+- **Tied evidence** (`tieChordEvidence`, `opts.tieKeyAt`): the same written bar played twice decodes together
+  (½ own + ½ mean) — default on when linked (`consistent:false` off); passes agree 68–72 → 90–94 %.
+  **Do not re-derive:** tying DETECTED sections without a score (`consistent:true`) lost 1.3–2.4 root and lowered
+  agreement (beats ≠ downbeats, unequal lengths) — opt-in only, not in the UI. Audio-only gets "Change all" instead
+  (`sameCorrectionTargets` → toast after a review-list pick).
+- **Correction log** (`correctionsFromCommit/Removal`, `correctionPatterns`, `ttp:corrections:v1`, ⬇ Export):
+  transposition-free patterns, "systematic" at ≥ 3 over ≥ 2 songs. Labels for the later learning experiment.
+- `bench/scorelink.mjs` now defaults to weight **0.3** (Balanced); at its old default 1.0 a 20 %-wrong score reads
+  ~72 and looks like a regression (it isn't). `--form 0` = plain link, `--quick 1` = audio/exact/corrupt only.
+
 ### Real-app tests run offline (2026-11-30)
 `tests/bench/offline.mjs` `routeOffline(ctx, { origin, deps, allow })` — installed by `e2e-app.mjs` and every standalone
 `*-e2e.mjs`: Babel from `tests/node_modules/@babel/standalone` (same SRI-pinned file), Google Fonts stubbed, cdnjs pdf.js 3.11
