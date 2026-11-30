@@ -2,16 +2,17 @@
  * Audio mode. Reads the decoded chart under Chart (default) → Full → Basic, and checks the choice
  * survives a reload. Dev-only.
  *
- *   node bench/vocab-e2e.mjs --deps <dir> [--audio "<file in repo>"] [--width 390 --height 844]
- *   node bench/vocab-e2e.mjs --deps <dir> --gp "<Guitar Pro file in repo>" [--part N]   # the ChartPanel picker on a file import
+ *   node bench/vocab-e2e.mjs [--audio "<file in repo>"] [--width 390 --height 844]
+ *   node bench/vocab-e2e.mjs --gp "<Guitar Pro file in repo>" [--part N]   # the ChartPanel picker on a file import
  *
  * --deps is the React + Babel bundle scnet-e2e.mjs describes (the sandbox blocks esm.sh / unpkg). */
 import fs from "node:fs"; import path from "node:path"; import http from "node:http";
 import { createRequire } from "node:module";
 import * as L from "./lib.mjs";
+import { routeOffline } from "./offline.mjs";
 
 const arg = (k, d) => { const i = process.argv.indexOf("--" + k); return i > 0 ? process.argv[i + 1] : d; };
-const DEPS = arg("deps"); if (!DEPS) { console.error("--deps <dir> is required"); process.exit(2); }
+const DEPS = arg("deps");  // optional (older recipes)
 const AUDIO = path.resolve(L.repo, arg("audio", "isolated Backing VOCALS ONLY ALL 3 Chorus’ - 6JuVUq.mp3"));   // headless Chromium: pass a WAV if MP3 decode is unavailable
 const require = createRequire(import.meta.url);
 const { chromium } = require(arg("playwright", "/opt/node-tools/node_modules/playwright"));
@@ -28,13 +29,7 @@ const ORIGIN = `http://127.0.0.1:${server.address().port}`;
 
 const browser = await chromium.launch({ executablePath: arg("chromium", "/opt/pw-browsers/chromium") });
 const ctx = await browser.newContext({ viewport: { width: +arg("width", 390), height: +arg("height", 844) }, deviceScaleFactor: 2, hasTouch: true });
-const ALL = fs.readFileSync(path.join(DEPS, "all.mjs"), "utf8"), BABEL = fs.readFileSync(path.join(DEPS, "babel.min.js"));
-const js = (body) => ({ status: 200, contentType: "text/javascript", headers: { "access-control-allow-origin": "*" }, body });
-await ctx.route("https://esm.sh/__e2e/all.mjs", (r) => r.fulfill(js(ALL)));
-await ctx.route(/^https:\/\/esm\.sh\/react@18\.3\.1(\?.*)?$/, (r) => r.fulfill(js('export * from "/__e2e/all.mjs"; export { React as default } from "/__e2e/all.mjs";')));
-await ctx.route(/^https:\/\/esm\.sh\/react-dom@18\.3\.1\/client.*/, (r) => r.fulfill(js('import { createRoot, hydrateRoot } from "/__e2e/all.mjs"; export { createRoot, hydrateRoot }; export default { createRoot, hydrateRoot };')));
-await ctx.route("https://unpkg.com/@babel/standalone@7.25.6/babel.min.js", (r) => r.fulfill({ ...js(""), body: BABEL }));
-await ctx.route(/^https:\/\/(?!esm\.sh|unpkg\.com)/, (r) => r.abort());
+const off = await routeOffline(ctx, { deps: DEPS });  // offline.mjs: Babel local, fonts stubbed, all else refused
 const page = await ctx.newPage();
 const logs = [];
 page.on("console", (m) => { if (m.type() === "error") logs.push(`[error] ${m.text()}`); });

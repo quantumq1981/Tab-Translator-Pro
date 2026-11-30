@@ -1,6 +1,6 @@
 /* SCNet end-to-end: the REAL app, REAL vendor bundle, REAL stem worker, REAL model — no stubs.
  *
- *   node bench/scnet-e2e.mjs --deps <dir> [--tracks 3] [--sec 40] [--out <dir>] [--compact 1] [--ua "<user agent>"] [--stamp <v>]
+ *   node bench/scnet-e2e.mjs [--tracks 3] [--sec 40] [--out <dir>] [--compact 1] [--ua "<user agent>"] [--stamp <v>]
  *
  * 1. Renders known stems from the GP corpus (comp/"other", bass, drums), pans them into a
  *    stereo mix and writes mix.wav.
@@ -21,9 +21,10 @@
 import fs from "node:fs"; import path from "node:path"; import http from "node:http"; import os from "node:os";
 import { createRequire } from "node:module";
 import * as L from "./lib.mjs";
+import { routeOffline } from "./offline.mjs";
 
 const arg = (k, d) => { const i = process.argv.indexOf("--" + k); return i > 0 ? process.argv[i + 1] : d; };
-const DEPS = arg("deps"); if (!DEPS) { console.error("--deps <dir> is required"); process.exit(2); }
+const DEPS = arg("deps");  // optional (older recipes)
 const NTRACKS = +arg("tracks", 3), SEC = +arg("sec", 40), OUT = arg("out", fs.mkdtempSync(path.join(os.tmpdir(), "scnet-e2e-")));
 const TIMEOUT_MIN = +arg("timeout", 60);
 const require = createRequire(import.meta.url);
@@ -127,13 +128,7 @@ const sampleMem = () => { const v = chromePids().map(pss); const s = v.reduce((a
   // --ua: emulate a device's user agent (e.g. an iPad's) so the WebKit routing runs as it does there —
   // Chromium's V8 still executes the WASM, so this checks the app's choices, not JavaScriptCore.
   const ctx = await browser.newContext({ acceptDownloads: true, ...(arg("ua") ? { userAgent: arg("ua") } : {}) });
-  const ALL = fs.readFileSync(path.join(DEPS, "all.mjs"), "utf8"), BABEL = fs.readFileSync(path.join(DEPS, "babel.min.js"));
-  const js = (body) => ({ status: 200, contentType: "text/javascript", headers: { "access-control-allow-origin": "*" }, body });
-  await ctx.route("https://esm.sh/__e2e/all.mjs", (r) => r.fulfill(js(ALL)));
-  await ctx.route(/^https:\/\/esm\.sh\/react@18\.3\.1(\?.*)?$/, (r) => r.fulfill(js('export * from "/__e2e/all.mjs"; export { React as default } from "/__e2e/all.mjs";')));
-  await ctx.route(/^https:\/\/esm\.sh\/react-dom@18\.3\.1\/client.*/, (r) => r.fulfill(js('import { createRoot, hydrateRoot } from "/__e2e/all.mjs"; export { createRoot, hydrateRoot }; export default { createRoot, hydrateRoot };')));
-  await ctx.route("https://unpkg.com/@babel/standalone@7.25.6/babel.min.js", (r) => r.fulfill({ ...js(""), body: BABEL }));
-  await ctx.route(/^https:\/\/cdnjs\.cloudflare\.com\//, (r) => r.abort());        // PDF.js — not needed for audio
+  const off = await routeOffline(ctx, { deps: DEPS, allow: arg("compact") === "1" ? [] : ["huggingface.co", "us.aws.cdn.hf.co"] });  // offline.mjs: Babel local, fonts stubbed, all else refused
   const net = [];
   ctx.on("request", (q) => { if (/jsdelivr|huggingface|hf\.co/.test(q.url())) net.push({ url: q.url(), t: Date.now() }); });
   ctx.on("requestfailed", (q) => { if (/jsdelivr|huggingface|hf\.co/.test(q.url())) console.error("REQUEST FAILED", q.url().slice(0, 120), q.failure() && q.failure().errorText); });

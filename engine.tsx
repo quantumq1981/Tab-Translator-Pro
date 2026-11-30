@@ -10016,7 +10016,23 @@ function _sameChordClass(a, b) {
 function linkedChartScore(link, events, opts = {}) {
   const bars = link.bars || [];
   if (!bars.length) return null;
-  const placed = (events || []).filter((e) => e.symbol).map((e) => ({ e, q0: linkSecToQ(link, e.startSec), q1: linkSecToQ(link, e.startSec + (e.durSec || 0)) }));
+  /* A chord change within `snapBeats` (½ a beat) of a bar line goes ON the bar line: the decoder's
+   * boundaries sit a little either side of the link's bar lines, and a chart writes the chord on the
+   * downbeat — without this a bar starts with a 16th of the previous chord ("F_G" for G). */
+  const snapBeats = opts.snapBeats != null ? opts.snapBeats : 0.5;
+  const lines = [bars[0].q0, ...bars.map((b) => b.q1)];
+  const snap = (q) => {
+    if (!(snapBeats > 0)) return q;
+    let best = q, bd = Infinity;
+    for (let i = 0; i < bars.length + 1; i++) {
+      const b = bars[Math.min(i, bars.length - 1)], tol = snapBeats * (4 / b.timeSig[1]), d = Math.abs(q - lines[i]);
+      if (d <= tol && d < bd) { bd = d; best = lines[i]; }
+    }
+    return best;
+  };
+  const placed = (events || []).filter((e) => e.symbol)
+    .map((e) => ({ e, q0: snap(linkSecToQ(link, e.startSec)), q1: snap(linkSecToQ(link, e.startSec + (e.durSec || 0))) }))
+    .filter((p) => p.q1 > p.q0 + 1e-6);
   const outBars = bars.map((b, bi) => {
     const [num, den] = b.timeSig, qPerBeat = 4 / den;
     const evs = [];
@@ -14111,10 +14127,8 @@ function chordPageScore(pages, opts = {}) {
       const r = pg.reads[i]; if (!r) return;
       // N.C.: no chord until the next one (the engine's "—", which every exporter writes as N.C.)
       if (r.noChord || r.name === CHORD_OCR.noChord) { bars[base + t.bar].chords.push({ x: t.frac, symbol: "—", midis: [], prob: r.prob, noChord: true }); return; }
-      const p = r.parsed || parseChordSymbolForVoicings(r.name);
-      if (!p || !p.ok) return;
-      const root = 48 + p.rootPc, midis = [...new Set(p.formula.tones.map((x) => root + x.semi))];
-      if (p.bassPc != null) midis.unshift(36 + p.bassPc);
+      const midis = chordChartVoicing(r.parsed || r.name);
+      if (!midis) return;
       bars[base + t.bar].chords.push({ x: t.frac, symbol: r.name, midis, prob: r.prob });
     });
     base += L.bars;
@@ -14122,6 +14136,57 @@ function chordPageScore(pages, opts = {}) {
   // the printed meter carries until the next time signature; a section label starts its bar
   let meter = [beats0, 4];
   bars.forEach((b, i) => { if (tsAt.has(i)) meter = tsAt.get(i); b.timeSig = meter; if (secAt.has(i)) b.section = secAt.get(i); });
+  const sc = chordChartScore(bars, { title: opts.title, tempo: opts.tempo, beatsPerBar: beats0 });
+  sc.source = "ocr";
+  return sc;
+}
+
+/** The voicing a chord chart gives a chord name: bass (36 + bass pc, slash chords only) + the formula's tones
+ *  from 48 + root. A parsed symbol (parseChordSymbolForVoicings) or a name; null when it isn't a chord. */
+function chordChartVoicing(sym) {
+  const p = typeof sym === "string" ? parseChordSymbolForVoicings(sym) : sym;
+  if (!p || !p.ok) return null;
+  const root = 48 + p.rootPc, midis = [...new Set(p.formula.tones.map((x) => root + x.semi))];
+  if (p.bassPc != null) midis.unshift(36 + p.bassPc);
+  return midis;
+}
+
+/** A chord chart with the chart's own edits applied — what the user sees after ✎ Edit — so a link, an
+ *  export of the voicing or a playback uses the corrected chord, not the OCR's. overrides: the ChartPanel
+ *  map { "<bar number>.<beat>": symbol } (untransposed key). An edited chord is re-voiced and kept as
+ *  written; a bar that only HELD the edited chord (fake-book simile) follows it; "N.C." / "—" is no chord;
+ *  an edit that isn't a chord name is ignored. Never mutates; no edit → the same object. */
+function chordChartWithOverrides(score, overrides) {
+  const keys = overrides ? Object.keys(overrides).filter((k) => overrides[k] != null && overrides[k] !== "") : [];
+  if (!score || !keys.length) return score;
+  let held = null; // the edited chord a following simile bar holds
+  const bars = score.bars.map((b) => {
+    let changed = false;
+    const events = (b.events || []).map((e) => {
+      const v = overrides[`${b.number}.${e.beat}`];
+      if (v != null && v !== "") {
+        const nc = /^(n\.?\s*c\.?|—|-)$/i.test(String(v).trim());
+        const midis = nc ? [] : chordChartVoicing(String(v).trim());
+        if (!midis) { held = null; return e; }
+        changed = true; held = { symbol: nc ? "—" : String(v).trim(), midis };
+        return { ...e, symbol: held.symbol, midis: held.midis, written: !nc, edited: true };
+      }
+      if (e.held && held) { changed = true; return { ...e, symbol: held.symbol, midis: held.midis }; }
+      held = null;
+      return e;
+    });
+    return changed ? { ...b, events } : b;
+  });
+  return { ...score, bars };
+}
+
+/** A chord chart — chords placed in bars, as a lead sheet, a Scan or a fake book gives them — as a
+ *  score: the chords on beats, each voiced (bass + chord tones), a bar with no chord holding the one
+ *  before. bars: [{ number, timeSig, section?, chords: [{ x (0..1 across the bar), symbol, midis,
+ *  prob?, noChord? }] }] (mutated: chords sorted and given `q`). Used by chordPageScore and by the
+ *  score ↔ recording link of a chart that has no notes (only its chords). */
+function chordChartScore(bars, opts = {}) {
+  const beats0 = opts.beatsPerBar || 4;
   let prev = null;
   for (const b of bars) {
     const beats = b.timeSig[0];
@@ -14138,7 +14203,7 @@ function chordPageScore(pages, opts = {}) {
     if (b.chords.length) prev = b.chords[b.chords.length - 1];
   }
   const sc = leadSheetToChordScore({ title: opts.title || "", tempo: opts.tempo || 100, timeSig: bars.length ? bars[0].timeSig : [beats0, 4], parts: [], melodyPart: 0, bars });
-  sc.source = "ocr";
+  sc.source = "chart";
   // a chord read off a page is the arranger's spelling: it is kept as written (respellScore leaves it, transposeScore
   // moves its text) — "C#m7#5" must not become the note-derived "A/C#", nor "F#7b9#5" lose its #5
   sc.bars.forEach((b, i) => b.events.forEach((e, k) => { const c = bars[i].chords[k]; if (c && c.held) e.held = true; if (c && c.prob != null) e.ocrProb = c.prob; if (c && !c.noChord) e.written = true; }));
@@ -15390,5 +15455,5 @@ export {
   scoreToGridSVG,
   transcribeDrumEvents, DRUM_CLASSES, DRUM_PIECE_CLASS, DRUM_NOTATION,
   drumLikeness, OAF_DRUMS, OAF_DRUM_PIECES, oafDrumLogMel, oafDrumInput, oafDrumWindows, oafDrumHits, transcribeDrumsWithModel,
-  CHORD_OCR, _ocrAdaptiveInk, _ocrStaves, _ocrBarlines, _ocrLeadBand, _ocrComponents, _ocrChordRow, chordPageLayout, chordOcrInput, ctcBeam, chordFromWritten, chordOcrRead, chordOcrNumber, _ocrAnchorBars, _ocrPlace, _ocrSystems, _ocrIsGrid, chordPageScore, readChordPage, ocrReviewItems,
+  CHORD_OCR, _ocrAdaptiveInk, _ocrStaves, _ocrBarlines, _ocrLeadBand, _ocrComponents, _ocrChordRow, chordPageLayout, chordOcrInput, ctcBeam, chordFromWritten, chordOcrRead, chordOcrNumber, _ocrAnchorBars, _ocrPlace, _ocrSystems, _ocrIsGrid, chordPageScore, chordChartScore, chordChartVoicing, chordChartWithOverrides, readChordPage, ocrReviewItems,
 };

@@ -1,7 +1,7 @@
 /* Guitar → Tab end-to-end: the REAL app, REAL guitar worker, REAL 25 MB model, REAL ONNX Runtime
  * Web 1.23.2 (jsDelivr) — no stubs. Dev-only, Node + headless Chromium.
  *
- *   node bench/guitar-e2e.mjs --deps <dir> --gs <guitarset_extract.py dir> [--track 00_BN1-129-Eb_comp] [--ua "<UA>"] [--tex out.alphatex] [--shot tab.png]
+ *   node bench/guitar-e2e.mjs --gs <guitarset_extract.py dir> [--track 00_BN1-129-Eb_comp] [--ua "<UA>"] [--tex out.alphatex] [--shot tab.png]
  *
  * 1. Serves the repo, boots index.html (only the boot CDNs the sandbox blocks are served
  *    locally — React/Babel from --deps, same recipe as scnet-e2e.mjs), opens Audio mode, uploads
@@ -14,12 +14,13 @@
 import fs from "node:fs"; import path from "node:path"; import http from "node:http";
 import { createRequire } from "node:module";
 import * as L from "./lib.mjs";
+import { routeOffline } from "./offline.mjs";
 /* redesign step 2: exports live in the chart's ⇪ Share menu, chord-name / arrangement / practice controls in ⚙ Settings */
 const openChartPanel = async (scope, which) => { const b = scope.getByRole("button", { name: which === "share" ? "⇪ Share" : /^⚙ Settings/ }).first(); if ((await b.getAttribute("aria-expanded")) !== "true") { await b.click(); await new Promise((r) => setTimeout(r, 200)); } };
 
 const arg = (k, d) => { const i = process.argv.indexOf("--" + k); return i > 0 ? process.argv[i + 1] : d; };
 const DEPS = arg("deps"), GS = arg("gs");
-if (!DEPS || !GS) { console.error("--deps <dir> and --gs <dir> are required"); process.exit(2); }
+if (!GS) { console.error("--gs <dir> is required"); process.exit(2); }
 const TRACK = arg("track", "00_BN1-129-Eb_comp");
 const require = createRequire(import.meta.url);
 const { chromium } = require(arg("playwright", "/opt/node-tools/node_modules/playwright"));
@@ -48,13 +49,7 @@ const sampleMem = () => { const s = chromePids().map(pss).reduce((a, b) => a + b
 
 const browser = await chromium.launch({ executablePath: arg("chromium", undefined) });
 const ctx = await browser.newContext({ ...(arg("ua") ? { userAgent: arg("ua") } : {}) });
-const ALL = fs.readFileSync(path.join(DEPS, "all.mjs"), "utf8"), BABEL = fs.readFileSync(path.join(DEPS, "babel.min.js"));
-const js = (body) => ({ status: 200, contentType: "text/javascript", headers: { "access-control-allow-origin": "*" }, body });
-await ctx.route("https://esm.sh/__e2e/all.mjs", (r) => r.fulfill(js(ALL)));
-await ctx.route(/^https:\/\/esm\.sh\/react@18\.3\.1(\?.*)?$/, (r) => r.fulfill(js('export * from "/__e2e/all.mjs"; export { React as default } from "/__e2e/all.mjs";')));
-await ctx.route(/^https:\/\/esm\.sh\/react-dom@18\.3\.1\/client.*/, (r) => r.fulfill(js('import { createRoot, hydrateRoot } from "/__e2e/all.mjs"; export { createRoot, hydrateRoot }; export default { createRoot, hydrateRoot };')));
-await ctx.route("https://unpkg.com/@babel/standalone@7.25.6/babel.min.js", (r) => r.fulfill({ ...js(""), body: BABEL }));
-await ctx.route(/^https:\/\/cdnjs\.cloudflare\.com\//, (r) => r.abort());
+const off = await routeOffline(ctx, { deps: DEPS });  // offline.mjs: Babel local, fonts stubbed, all else refused
 const net = [];
 ctx.on("request", (q) => { if (/jsdelivr|onnxruntime/.test(q.url())) net.push(q.url()); });
 await ctx.addInitScript(() => {
