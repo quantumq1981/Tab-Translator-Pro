@@ -3724,6 +3724,7 @@ Benches: `bench/scorelink.mjs` (variants `chart`, `chartNoTempo`, `chartScore`, 
 - `chordChartScore(bars, opts)` (pure): chord names only → a voiced one-part score; `chordPageScore` builds through it.
   The link pipeline is unchanged — a chart is a comping part.
 - `linkedChartScore` snaps chord changes within ½ beat of a bar line onto it (`snapBeats`; 0 = off).
+- `chordChartWithOverrides(score, overrides)` (pure): the chart's ✎ Edit corrections (re-voiced; held bars follow; N.C. = no chord) — ScanPanel publishes the corrected chart, again whenever an edit changes.
 - UI: Scan chart **🎧 Link a recording →** (parent `scanChart` + `scanLinkAsk`, `_scanLinkAskSeen` — same remount
   rule as `_linkAskSeen`); Audio score box **Use the scanned chart “…”**; file line "chord chart from Scan".
 - Held-out: audio alone 75.4 root → chart with ♩ 81.1 / without ♩ 80.7 (full score 82.9); 20 % wrong bars 78.3.

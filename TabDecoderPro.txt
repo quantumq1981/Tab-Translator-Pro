@@ -342,7 +342,7 @@ import {
   detectTuningAndCapo,
   nashvilleFor,
   scoreToGridSVG,
-  chordPageScore,
+  chordChartWithOverrides, chordPageScore,
   pdfPageVectors,
   pdfChordPages,
   chordFromWritten,
@@ -4830,10 +4830,12 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
   }, [pages, fix, name, doc]);
   const items = useMemo(() => (pages ? ocrReviewItems(pages, fix) : []), [pages, fix]);
   // the chart, with every correction, is what a recording links to (Audio → 📎 "Use the scanned chart")
+  // (the review list's fixes are in `score`; the chart's own ✎ Edit corrections are applied here too)
   useEffect(() => {
     if (!onChart || !score || !score.bars.some((b) => b.events && b.events.length)) return;
-    onChart({ name: (doc && doc.title) || name || "Scanned chart", score, tempo: (doc && doc.tempo) || null, bars: score.bars.length });
-  }, [score]); // eslint-disable-line
+    const edited = chordChartWithOverrides(score, ovr);
+    onChart({ name: (doc && doc.title) || name || "Scanned chart", score: edited, tempo: (doc && doc.tempo) || null, bars: edited.bars.length });
+  }, [score, ovr]); // eslint-disable-line
   const n = { check: 0, sure: 0, approved: 0 };
   for (const it of items) n[it.status]++;
   const shown = items.filter((it) => filter === "all" || (filter === "check" ? it.status === "check" : it.status === "approved"));

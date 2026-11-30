@@ -194,6 +194,21 @@ section("a scanned CHORD CHART links like a score (Scan → 📎)");
   expect((at(trust.events, mid(5)) || {}).symbol === "Em", "Score: the page's chord is written");
   const lc = eng.linkedChartScore(r.link, r.events);
   expect(lc.bars.length === 12 && lc.bars[0].section === "Verse" && lc.bars[8].section === "Chorus", "the chart's bars and sections come along");
+  // the chart's own ✎ Edit corrections reach the link (Codex review on #176): symbol + voicing, held bars follow
+  const held = eng.chordChartScore([{ number: 1, timeSig: [4, 4], chords: [{ x: 0.1, symbol: "Em", midis: voiced("Em") }] }, { number: 2, timeSig: [4, 4], chords: [] }, { number: 3, timeSig: [4, 4], chords: [{ x: 0.1, symbol: "G", midis: voiced("G") }] }]);
+  expect(eng.chordChartWithOverrides(held, {}) === held && eng.chordChartWithOverrides(held, null) === held, "no edits → the same chart");
+  const fixed = eng.chordChartWithOverrides(held, { "1.0": "Am" });
+  const pcs = (e) => [...new Set(e.midis.map((m) => m % 12))].sort((a, b) => a - b).join(",");
+  expect(fixed.bars[0].events[0].symbol === "Am" && pcs(fixed.bars[0].events[0]) === "0,4,9" && fixed.bars[0].events[0].written, "an edit renames AND re-voices the chord (A C E)");
+  expect(fixed.bars[1].events[0].symbol === "Am" && pcs(fixed.bars[1].events[0]) === "0,4,9", "a bar holding the edited chord follows it");
+  expect(fixed.bars[2] === held.bars[2] && held.bars[0].events[0].symbol === "Em", "untouched bars by reference; the input is not mutated");
+  const slash = eng.chordChartWithOverrides(held, { "3.0": "G/B" }).bars[2].events[0];
+  expect(slash.symbol === "G/B" && Math.min(...slash.midis) % 12 === 11, "a slash chord gets its bass");
+  const nc = eng.chordChartWithOverrides(held, { "1.0": "N.C." }).bars[0].events[0];
+  expect(nc.symbol === "—" && nc.midis.length === 0, "N.C. is no chord");
+  expect(eng.chordChartWithOverrides(held, { "1.0": "banana" }).bars[0].events[0].symbol === "Em", "an edit that isn't a chord is ignored");
+  const relink = eng.analyzeAudioWithScore(rec.audio, SR, [{ score: eng.chordChartWithOverrides(wrong, { "6.0": "Am" }), name: "Chord chart" }], { tempo: 0, vocabulary: "chart", scoreWeight: 1 });
+  expect((at(relink.events, mid(5)) || {}).symbol === "Am", "Score + a corrected bar 6 writes the correction, not the OCR's Em");
 }
 
 section("Harmony (all parts) for Guitar Pro / Power Tab, drum kits out");
@@ -220,6 +235,7 @@ section("UI contract");
   expect(/import\s*\{[^}]*\banalyzeAudioWithScore\b[^}]*\}\s*from\s*"\.\/engine\.tsx"/.test(uiSrc) && /\blinkedChartScore\b/.test(uiSrc), "UI imports the link engine");
   expect(/_offThread\("analyzeAudioWithScore", \[samples, sr, partScores, opts\], \(\) => analyzeAudioWithScore\(/.test(uiSrc), "linked analysis runs off-thread with the main-thread fallback (when no worker exists)");
   expect(/function ScoreLinkPanel\(/.test(uiSrc) && /<ScoreLinkPanel /.test(uiSrc), "Audio panel renders the 📎 score link panel");
+  expect(/chordChartWithOverrides\(score, ovr\)/.test(uiSrc) && /\}, \[score, ovr\]\);/.test(uiSrc), "the Scan chart publishes its ✎ Edit corrections to the link, and again when they change");
   const panel = uiSrc.slice(uiSrc.indexOf("function ScoreLinkPanel("), uiSrc.indexOf("function AudioImport("));
   expect(/<input type="file" onChange=\{onPick\}/.test(panel) && !/accept=/.test(panel), "the score picker has no accept filter (iOS greys out .gp/.gpx/.ptb)");
   expect(/Link a recording/.test(uiSrc) && /setLinkAsk\(/.test(uiSrc) && /scoreFile=\{scoreFile\}/.test(uiSrc), "the score panel offers 🎧 Link a recording and hands its file to the Audio panel");
@@ -228,7 +244,7 @@ section("UI contract");
   // Scan → 📎: the scanned chart reaches the Audio panel and links as a one-part score
   expect(/<ScanPanel [^>]*onChart=\{setScanChart\}[^>]*onLinkRecording=\{/.test(uiSrc) && /scanChart=\{scanChart\} scanLinkAsk=\{scanLinkAsk\}/.test(uiSrc), "the Scan panel's chart and its 🎧 Link a recording reach the Audio panel");
   const scan = uiSrc.slice(uiSrc.indexOf("function ScanPanel("), uiSrc.indexOf("function LyricsPanel("));
-  expect(/onChart\(\{ name: [^}]*score, tempo: \(doc && doc\.tempo\) \|\| null/.test(scan) && /🎧 Link a recording →/.test(scan), "Scan publishes its corrected chart (♩ only when printed) and offers 🎧 Link a recording");
+  expect(/onChart\(\{ name: [^}]*score(?:: edited)?, tempo: \(doc && doc\.tempo\) \|\| null/.test(scan) && /🎧 Link a recording →/.test(scan), "Scan publishes its corrected chart (♩ only when printed) and offers 🎧 Link a recording");
   const audio = uiSrc.slice(uiSrc.indexOf("function AudioImport("));
   expect(/const useScanChart = \(\) =>/.test(audio) && /chart: true, tempo: c\.tempo \|\| null/.test(audio) && /name: "Chord chart" \}\]/.test(audio), "the scanned chart links as one part named Chord chart, flagged chart");
   expect(/scanLinkAsk !== _scanLinkAskSeen && scanChart\) \{ _scanLinkAskSeen = scanLinkAsk; useScanChart\(\); \}/.test(audio), "🎧 from Scan links the chart once the Audio panel opens");

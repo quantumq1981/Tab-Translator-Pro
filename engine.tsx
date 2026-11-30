@@ -14127,10 +14127,8 @@ function chordPageScore(pages, opts = {}) {
       const r = pg.reads[i]; if (!r) return;
       // N.C.: no chord until the next one (the engine's "—", which every exporter writes as N.C.)
       if (r.noChord || r.name === CHORD_OCR.noChord) { bars[base + t.bar].chords.push({ x: t.frac, symbol: "—", midis: [], prob: r.prob, noChord: true }); return; }
-      const p = r.parsed || parseChordSymbolForVoicings(r.name);
-      if (!p || !p.ok) return;
-      const root = 48 + p.rootPc, midis = [...new Set(p.formula.tones.map((x) => root + x.semi))];
-      if (p.bassPc != null) midis.unshift(36 + p.bassPc);
+      const midis = chordChartVoicing(r.parsed || r.name);
+      if (!midis) return;
       bars[base + t.bar].chords.push({ x: t.frac, symbol: r.name, midis, prob: r.prob });
     });
     base += L.bars;
@@ -14141,6 +14139,45 @@ function chordPageScore(pages, opts = {}) {
   const sc = chordChartScore(bars, { title: opts.title, tempo: opts.tempo, beatsPerBar: beats0 });
   sc.source = "ocr";
   return sc;
+}
+
+/** The voicing a chord chart gives a chord name: bass (36 + bass pc, slash chords only) + the formula's tones
+ *  from 48 + root. A parsed symbol (parseChordSymbolForVoicings) or a name; null when it isn't a chord. */
+function chordChartVoicing(sym) {
+  const p = typeof sym === "string" ? parseChordSymbolForVoicings(sym) : sym;
+  if (!p || !p.ok) return null;
+  const root = 48 + p.rootPc, midis = [...new Set(p.formula.tones.map((x) => root + x.semi))];
+  if (p.bassPc != null) midis.unshift(36 + p.bassPc);
+  return midis;
+}
+
+/** A chord chart with the chart's own edits applied — what the user sees after ✎ Edit — so a link, an
+ *  export of the voicing or a playback uses the corrected chord, not the OCR's. overrides: the ChartPanel
+ *  map { "<bar number>.<beat>": symbol } (untransposed key). An edited chord is re-voiced and kept as
+ *  written; a bar that only HELD the edited chord (fake-book simile) follows it; "N.C." / "—" is no chord;
+ *  an edit that isn't a chord name is ignored. Never mutates; no edit → the same object. */
+function chordChartWithOverrides(score, overrides) {
+  const keys = overrides ? Object.keys(overrides).filter((k) => overrides[k] != null && overrides[k] !== "") : [];
+  if (!score || !keys.length) return score;
+  let held = null; // the edited chord a following simile bar holds
+  const bars = score.bars.map((b) => {
+    let changed = false;
+    const events = (b.events || []).map((e) => {
+      const v = overrides[`${b.number}.${e.beat}`];
+      if (v != null && v !== "") {
+        const nc = /^(n\.?\s*c\.?|—|-)$/i.test(String(v).trim());
+        const midis = nc ? [] : chordChartVoicing(String(v).trim());
+        if (!midis) { held = null; return e; }
+        changed = true; held = { symbol: nc ? "—" : String(v).trim(), midis };
+        return { ...e, symbol: held.symbol, midis: held.midis, written: !nc, edited: true };
+      }
+      if (e.held && held) { changed = true; return { ...e, symbol: held.symbol, midis: held.midis }; }
+      held = null;
+      return e;
+    });
+    return changed ? { ...b, events } : b;
+  });
+  return { ...score, bars };
 }
 
 /** A chord chart — chords placed in bars, as a lead sheet, a Scan or a fake book gives them — as a
@@ -15418,5 +15455,5 @@ export {
   scoreToGridSVG,
   transcribeDrumEvents, DRUM_CLASSES, DRUM_PIECE_CLASS, DRUM_NOTATION,
   drumLikeness, OAF_DRUMS, OAF_DRUM_PIECES, oafDrumLogMel, oafDrumInput, oafDrumWindows, oafDrumHits, transcribeDrumsWithModel,
-  CHORD_OCR, _ocrAdaptiveInk, _ocrStaves, _ocrBarlines, _ocrLeadBand, _ocrComponents, _ocrChordRow, chordPageLayout, chordOcrInput, ctcBeam, chordFromWritten, chordOcrRead, chordOcrNumber, _ocrAnchorBars, _ocrPlace, _ocrSystems, _ocrIsGrid, chordPageScore, chordChartScore, readChordPage, ocrReviewItems,
+  CHORD_OCR, _ocrAdaptiveInk, _ocrStaves, _ocrBarlines, _ocrLeadBand, _ocrComponents, _ocrChordRow, chordPageLayout, chordOcrInput, ctcBeam, chordFromWritten, chordOcrRead, chordOcrNumber, _ocrAnchorBars, _ocrPlace, _ocrSystems, _ocrIsGrid, chordPageScore, chordChartScore, chordChartVoicing, chordChartWithOverrides, readChordPage, ocrReviewItems,
 };
