@@ -1,6 +1,6 @@
 /* Muscriptor sheets zip end to end: the REAL app in headless Chromium, no stubs. Dev-only.
  *
- *   node bench/muscriptor-e2e.mjs --deps <dir> [--zip fixtures/muscriptor-saddle-up_sheets.zip] [--out <dir>]
+ *   node bench/muscriptor-e2e.mjs [--zip fixtures/muscriptor-saddle-up_sheets.zip] [--out <dir>]
  *
  * --deps: the React + Babel bundle scnet-e2e.mjs describes (the sandbox blocks esm.sh / unpkg).
  * MusicXML / GP mode → upload the zip → checks it lands on "Harmony (all pitched parts)", the
@@ -10,10 +10,11 @@
 import fs from "node:fs"; import path from "node:path"; import http from "node:http";
 import { createRequire } from "node:module";
 import * as L from "./lib.mjs";
+import { routeOffline } from "./offline.mjs";
 /* redesign step 2: exports live in the chart's ⇪ Share menu, chord-name / arrangement / practice controls in ⚙ Settings */
 const openChartPanel = async (scope, which) => { const b = scope.getByRole("button", { name: which === "share" ? "⇪ Share" : /^⚙ Settings/ }).first(); if ((await b.getAttribute("aria-expanded")) !== "true") { await b.click(); await new Promise((r) => setTimeout(r, 200)); } };
 const arg = (k, d) => { const i = process.argv.indexOf("--" + k); return i > 0 ? process.argv[i + 1] : d; };
-const DEPS = arg("deps"); if (!DEPS) { console.error("--deps <dir> is required"); process.exit(2); }
+const DEPS = arg("deps");  // optional (older recipes)
 const ZIP = path.resolve(L.repo, "tests", arg("zip", "fixtures/muscriptor-saddle-up_sheets.zip")), OUT = arg("out", process.cwd());
 const require = createRequire(import.meta.url);
 const { chromium } = require(arg("playwright", "/opt/node-tools/node_modules/playwright"));
@@ -28,13 +29,7 @@ await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const ORIGIN = `http://127.0.0.1:${server.address().port}`;
 const browser = await chromium.launch({ executablePath: arg("chromium", "/opt/pw-browsers/chromium") });
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
-const ALL = fs.readFileSync(path.join(DEPS, "all.mjs"), "utf8"), BABEL = fs.readFileSync(path.join(DEPS, "babel.min.js"));
-const js = (body) => ({ status: 200, contentType: "text/javascript", headers: { "access-control-allow-origin": "*" }, body });
-await ctx.route("https://esm.sh/__e2e/all.mjs", (r) => r.fulfill(js(ALL)));
-await ctx.route(/^https:\/\/esm\.sh\/react@18\.3\.1(\?.*)?$/, (r) => r.fulfill(js('export * from "/__e2e/all.mjs"; export { React as default } from "/__e2e/all.mjs";')));
-await ctx.route(/^https:\/\/esm\.sh\/react-dom@18\.3\.1\/client.*/, (r) => r.fulfill(js('import { createRoot, hydrateRoot } from "/__e2e/all.mjs"; export { createRoot, hydrateRoot }; export default { createRoot, hydrateRoot };')));
-await ctx.route("https://unpkg.com/@babel/standalone@7.25.6/babel.min.js", (r) => r.fulfill({ ...js(""), body: BABEL }));
-await ctx.route(/^https:\/\/cdnjs\.cloudflare\.com\//, (r) => r.abort());
+const off = await routeOffline(ctx, { deps: DEPS });  // offline.mjs: Babel local, fonts stubbed, all else refused
 const page = await ctx.newPage();
 const logs = [];
 page.on("console", (m) => { if (m.type() === "error") logs.push(`[error] ${m.text()}`); });

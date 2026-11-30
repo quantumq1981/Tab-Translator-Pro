@@ -86,7 +86,7 @@ expect(/<input ref=\{pick\} type="file" data-open-input onChange=/.test(open) &&
 expect(/onDrop=\{\(e\) => \{ e\.preventDefault\(\); setOver\(false\); take\(e\.dataTransfer && e\.dataTransfer\.files\); \}\}/.test(open) && /data-drop-zone/.test(open), "drag-and-drop routes like the picker");
 expect(/role="status" aria-live="polite" data-open-msg/.test(open) && /data-pdf-ask/.test(open) && /Read the tab \(fret numbers\)/.test(open) && /Read the chord symbols/.test(open), "a live status line; the PDF question with both answers");
 expect(/Or choose what it is/.test(open) && /role="tablist" aria-label="Ways in"/.test(open), "the cards stay as the override (paste tab, live lyrics)");
-expect(/function ScanPanel\(\{ C, useSharp, pdfReady, incoming \}\)/.test(ui) && /onFileRef\.current\(\{ target: \{ files: \[incoming\.file\]/.test(ui), "Scan takes a dropped file through its own loader");
+expect(/function ScanPanel\(\{ C, useSharp, pdfReady, incoming[,} ]/.test(ui) && /onFileRef\.current\(\{ target: \{ files: \[incoming\.file\]/.test(ui), "Scan takes a dropped file through its own loader");
 expect(/function LyricsImport\(\{ C, incoming \}\)/.test(ui) && /setRaw\(incoming\.text\)/.test(ui), "Lyrics takes a dropped sheet");
 expect(/audioIncoming\.fresh \|\| audioIncoming\.name !== f\.name\) rememberProject/.test(ui), "a dropped recording joins the library (a library re-open doesn't add it twice)");
 

@@ -453,3 +453,47 @@ node bench/lyricsxml.mjs --corpus <music21/corpus> --truth <truth.json> [--show 
 node bench/scorelyrics-e2e.mjs --deps <dir> --score <.gp/.gpx/.musicxml/.mxl> --expect "<a lyric line>"
 ```
 
+
+## Built 2026-11-30 — linking a scanned chart (Scan 📷 → 📎)
+
+**The ask:** the chord charts the Scan tab reads (a Hal Leonard book, a fake-book page, a UG Pro PDF) should
+outrank what the audio recogniser hears, and there was no way to put the two together. Now a Scan chart
+links to a recording exactly like a MusicXML / Guitar Pro score.
+
+- **Engine:** `chordChartScore(bars, opts)` (pure) is the common shape for a chart that has chord names and
+  no notes — `chordPageScore` (OCR and PDF text layer) now builds through it. Each chord is voiced (root +
+  formula tones, slash bass) so `scoreLinkParts` / `linkScoreToAudio` / `analyzeAudioWithScore` treat it as a
+  one-part comping score. Nothing else in the link changed.
+- **Bar lines:** `linkedChartScore` snaps a chord change that lands within ½ beat of a bar line onto it
+  (`opts.snapBeats`, 0 = off). Decoded boundaries sit up to half a beat early, which left a sliver of the
+  previous chord at the start of the next bar (`C_Am | Am | F | F_G_C`); with the snap the linked chart reads
+  `C | Am | F | G …`.
+- **UI:** the Scan chart has **🎧 Link a recording →** (opens Audio with the chart attached); the Audio
+  panel's score box offers **Use the scanned chart “…”** while one is open, and names it "chord chart from Scan".
+  Set **Chords follow: Score** to keep the page's chords; Balanced lets a clearly-heard chord win and lists
+  every disagreement in the review list, the page's chord first ("📄 score").
+
+**Measured** (`bench/scorelink.mjs --split test`, 14 songs × clean / noise / bleed, Balanced unless noted;
+root / majmin / sevenths / bass / seg):
+
+| | root | majmin | sevenths | bass | seg |
+|---|---|---|---|---|---|
+| audio alone | 75.4 | 76.5 | 70.3 | 73.9 | 80.9 |
+| full score (notes) | 82.9 | 82.6 | 80.4 | 81.9 | 82.5 |
+| **chord chart, with the page's ♩** | **81.1** | **81.2** | **80.1** | **80.5** | **81.6** |
+| chord chart, no ♩ (most scans) | 80.7 | 80.8 | 79.0 | 80.1 | 81.0 |
+| chord chart, no ♩, Score | 76.8 | 76.9 | 76.0 | 75.9 | 78.8 |
+| chord chart, 20 % wrong bars | 78.3 | 78.0 | 74.6 | 78.0 | 79.7 |
+
+A page of chord names gets most of a full score's gain (+5.3 root over audio alone). Bar alignment is
+looser without notes (median 65 ms, 85 ms with no ♩, vs 35 ms for the full score) but the bars land.
+"Score" scores below Balanced here because the truth is the notated comping, whose voicings a chord name
+doesn't fix; on a printed book the page's names ARE the truth, which is what Score is for.
+
+Real app (`bench/scanlink-e2e.mjs`, fully offline): a drawn 12-bar lead sheet + a recording with tempo drift
+and a 2 s lead-in → Scan 12 bars → link "score bars 1–12 · ♩≈100 · match 92 %" → agreement 91 % → Balanced bar 6
+= the recording's Am, Score bar 6 = the page's Em → Unlink → "Use the scanned chart" links again; 10/10, no
+console errors.
+
+**Not built:** learning from corrections (a later experiment — would need real paired data); a multi-page scan
+links as one chart, so a D.S./repeat the page prints but the recording skips still trips the monotonic link.

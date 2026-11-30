@@ -35,6 +35,29 @@ function corrupt(score, frac, seed) {
     return { ...b, events: b.events.map((e) => ({ ...e, midis: (e.midis || []).map((m) => m + k) })) };
   }) };
 }
+/* The score as a CHORD CHART — what a scanned lead sheet gives the link: no melody, no rhythm, only
+ * the chord names in their bars (a change where the name changes, at most one per beat), voiced the
+ * way chordPageScore voices a chord it read (eng.chordChartScore). */
+function chartFromScore(score) {
+  let last = null;
+  const bars = score.bars.map((b) => {
+    const [num] = b.timeSig || score.timeSig || [4, 4];
+    const chords = [];
+    for (const e of b.events || []) {
+      const sym = e.symbol;
+      if (!sym || sym === "—" || sym === last) continue;
+      const p = eng.parseChordSymbolForVoicings(sym);
+      if (!p || !p.ok) continue;
+      const root = 48 + p.rootPc, midis = [...new Set(p.formula.tones.map((x) => root + x.semi))];
+      if (p.bassPc != null) midis.unshift(36 + p.bassPc);
+      const q = e.qbeat != null ? e.qbeat : e.beat || 0;
+      chords.push({ x: Math.min(0.999, q / num), symbol: sym, midis });
+      last = sym;
+    }
+    return { number: b.number, timeSig: b.timeSig || score.timeSig, section: b.section, chords };
+  });
+  return eng.chordChartScore(bars, { tempo: score.tempo });
+}
 const transposed = (score, n) => ({ ...score, bars: score.bars.map((b) => ({ ...b, events: b.events.map((e) => ({ ...e, midis: (e.midis || []).map((m) => m + n) })) })) });
 
 async function getItem(file, part, inst, cond, idx) {
@@ -95,6 +118,14 @@ for (const cond of CONDS) for (const [file, part, inst, ci] of SONGS) {
     if (w === WEIGHTS[0] && cr.link && cr.link.ok) alignErr.corrupt20.push(...bars(cr.link));
     run("corrupt40" + tag, () => eng.analyzeAudioWithScore(ds, sr0, [{ score: corrupt(it.score, 0.4, 91 + ci), name: "comp" }], { ...base, scoreWeight: w, force: true }));
   }
+  // a chord chart instead of the score (Scan): with the page's ♩ marking, and with none (most scans)
+  const chart = chartFromScore(it.score), chartBad = corrupt(chart, 0.2, 77 + ci);
+  const ch = run("chart", () => eng.analyzeAudioWithScore(ds, sr0, [{ score: chart, name: "chart" }], { ...base, scoreWeight: WEIGHTS[0], force: true }));
+  if (ch.link && ch.link.ok) { alignErr.chart = alignErr.chart || []; alignErr.chart.push(...bars(ch.link)); }
+  const chN = run("chartNoTempo", () => eng.analyzeAudioWithScore(ds, sr0, [{ score: chart, name: "chart" }], { ...base, tempo: 0, scoreWeight: WEIGHTS[0], force: true }));
+  if (chN.link && chN.link.ok) { alignErr.chartNoTempo = alignErr.chartNoTempo || []; alignErr.chartNoTempo.push(...bars(chN.link)); }
+  run("chartScore", () => eng.analyzeAudioWithScore(ds, sr0, [{ score: chart, name: "chart" }], { ...base, tempo: 0, scoreWeight: 1, force: true }));
+  run("chartCorrupt20", () => eng.analyzeAudioWithScore(ds, sr0, [{ score: chartBad, name: "chart" }], { ...base, tempo: 0, scoreWeight: WEIGHTS[0], force: true }));
   const be = run("blindExact", () => eng.analyzeAudioWithScore(ds, sr0, [{ score: it.score, name: "comp" }], { ...base, scoreWeight: 50, scoreBassWeight: 10, force: true }));
   if (args.diag) {
     const at = (segs, t) => { for (const g of segs) if (t >= g.t0 && t < g.t1) return g.label; return null; };

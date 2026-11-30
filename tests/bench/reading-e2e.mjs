@@ -4,14 +4,15 @@
  * chart's own key picker driving the decode, chord-change length, the review list's ✕ / merge.
  *
  *   node bench/fullmix.mjs   (once, writes the renders)
- *   node bench/reading-e2e.mjs --deps <dir> [--idx 26] [--width 390 --height 844] [--out <dir>]
+ *   node bench/reading-e2e.mjs [--idx 26] [--width 390 --height 844] [--out <dir>]
  * --deps = the React + Babel bundle described in scnet-e2e.mjs / README.md. Dev-only. */
 import fs from "node:fs"; import path from "node:path"; import http from "node:http";
 import { createRequire } from "node:module";
 import * as L from "./lib.mjs";
+import { routeOffline } from "./offline.mjs";
 
 const arg = (k, d) => { const i = process.argv.indexOf("--" + k); return i > 0 ? process.argv[i + 1] : d; };
-const DEPS = arg("deps"); if (!DEPS) { console.error("--deps <dir> is required"); process.exit(2); }
+const DEPS = arg("deps");  // optional (older recipes)
 const OUT = arg("out", process.cwd());
 const idx = +arg("idx", 26);
 const require = createRequire(import.meta.url);
@@ -38,13 +39,7 @@ await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const ORIGIN = `http://127.0.0.1:${server.address().port}`;
 const browser = await chromium.launch({ executablePath: arg("chromium", "/opt/pw-browsers/chromium") });
 const ctx = await browser.newContext({ viewport: { width: +arg("width", 390), height: +arg("height", 844) }, deviceScaleFactor: 1, hasTouch: true });
-const ALL = fs.readFileSync(path.join(DEPS, "all.mjs"), "utf8"), BABEL = fs.readFileSync(path.join(DEPS, "babel.min.js"));
-const js = (body) => ({ status: 200, contentType: "text/javascript", headers: { "access-control-allow-origin": "*" }, body });
-await ctx.route("https://esm.sh/__e2e/all.mjs", (r) => r.fulfill(js(ALL)));
-await ctx.route(/^https:\/\/esm\.sh\/react@18\.3\.1(\?.*)?$/, (r) => r.fulfill(js('export * from "/__e2e/all.mjs"; export { React as default } from "/__e2e/all.mjs";')));
-await ctx.route(/^https:\/\/esm\.sh\/react-dom@18\.3\.1\/client.*/, (r) => r.fulfill(js('import { createRoot, hydrateRoot } from "/__e2e/all.mjs"; export { createRoot, hydrateRoot }; export default { createRoot, hydrateRoot };')));
-await ctx.route("https://unpkg.com/@babel/standalone@7.25.6/babel.min.js", (r) => r.fulfill({ ...js(""), body: BABEL }));
-await ctx.route(/^https:\/\/(?!esm\.sh|unpkg\.com)/, (r) => r.abort());
+const off = await routeOffline(ctx, { deps: DEPS });  // offline.mjs: Babel local, fonts stubbed, all else refused
 const page = await ctx.newPage();
 const logs = [];
 page.on("console", (m) => { if (m.type() === "error") logs.push(`[error] ${m.text()}`); });

@@ -3717,6 +3717,25 @@ Full write-up: `docs/SCORE-AUDIO-LINK.md` (last section). Same `score.lyrics` sh
   sung 3× through. `lyricPassOrder` now adds a pass only when **most** lyric bars still hold an unsung verse
   (a strophic hymn); guarded, mutation-tested.
 
+### A scanned chord chart links like a score (2026-11-30)
+
+Full write-up + numbers: `docs/SCORE-AUDIO-LINK.md` (last section). Guards: `tests/score-link.mjs` (in `npm test`).
+Benches: `bench/scorelink.mjs` (variants `chart`, `chartNoTempo`, `chartScore`, `chartCorrupt20`), `bench/scanlink-e2e.mjs`.
+- `chordChartScore(bars, opts)` (pure): chord names only → a voiced one-part score; `chordPageScore` builds through it.
+  The link pipeline is unchanged — a chart is a comping part.
+- `linkedChartScore` snaps chord changes within ½ beat of a bar line onto it (`snapBeats`; 0 = off).
+- UI: Scan chart **🎧 Link a recording →** (parent `scanChart` + `scanLinkAsk`, `_scanLinkAskSeen` — same remount
+  rule as `_linkAskSeen`); Audio score box **Use the scanned chart “…”**; file line "chord chart from Scan".
+- Held-out: audio alone 75.4 root → chart with ♩ 81.1 / without ♩ 80.7 (full score 82.9); 20 % wrong bars 78.3.
+- Not built: learning from user corrections.
+
+### Real-app tests run offline (2026-11-30)
+`tests/bench/offline.mjs` `routeOffline(ctx, { origin, deps, allow })` — installed by `e2e-app.mjs` and every standalone
+`*-e2e.mjs`: Babel from `tests/node_modules/@babel/standalone` (same SRI-pinned file), Google Fonts stubbed, cdnjs pdf.js 3.11
+from `pdfjs-dist`, every other outside request REFUSED and listed (`app.blocked` / `off.blocked`). `--deps` is optional;
+`--online host,…` lets named hosts through (scnet-e2e's full model allows the two HF hosts; `--compact 1` needs none).
+A new CDN dependency now shows up as a blocked URL, not a silent download.
+
 ## Drum transcription — WPO-ADT-001 Phase 0 (2026-11-09)
 
 The work order (`DRUM_TRANSCRIPTION_INTEGRATION.md`, an uploaded spec) gates model work on a frozen

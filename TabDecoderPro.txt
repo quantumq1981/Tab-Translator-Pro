@@ -839,6 +839,12 @@ function TabDecoderProApp() {
    * counts taps on "🎧 Link a recording" there: it opens the Audio panel ready to link. */
   const [scoreFile, setScoreFile] = useState(null);
   const [linkAsk, setLinkAsk] = useState(0);
+  /* The chord chart the Scan panel last read ({ name, score, tempo }), so the Audio panel can link a
+   * recording to a scanned lead sheet too (📎 → "Use the scanned chart"). It outlives the Scan panel
+   * (which unmounts on a mode switch). `scanLinkAsk` counts taps on the Scan panel's "🎧 Link a
+   * recording →". */
+  const [scanChart, setScanChart] = useState(null);
+  const [scanLinkAsk, setScanLinkAsk] = useState(0);
   const [xmlBusy, setXmlBusy] = useState(false); // parsing GP/MusicXML (may be off-thread)
   const [restored, setRestored] = useState(false); // showing a restored-from-cache session
   const fileRef = useRef(null);
@@ -1502,7 +1508,7 @@ function TabDecoderProApp() {
         : dest === "chart" && !workChosen ? <ChartEmpty C={C} onOpen={() => go("open")} />
         : <>
         {dest === "listen" && <SubTabs C={C} label="Listen" items={LISTEN_TOOLS} value={mode} onPick={(m) => { if (m !== mode) { setMode(m); clearPick(); } }} />}
-        {mode === "library" ? <LibraryPanel C={C} onOpen={openProject} currentId={projectId} onDeleted={onProjectDeleted} /> : mode === "scan" ? <ScanPanel C={C} useSharp={useSharp} pdfReady={pdfReady} incoming={scanIncoming} /> : mode === "tuner" ? <LiveTuner C={C} useSharp={useSharp} /> : mode === "live" ? <LiveChords C={C} useSharp={useSharp} /> : mode === "lyrics" ? <LyricsPanel C={C} incoming={lyricsIncoming} /> : mode === "audio" ? <AudioImport C={C} useSharp={useSharp} incoming={audioIncoming} scoreFile={scoreFile} linkAsk={linkAsk} onLoaded={(f, bytes, dur) => { if (!audioIncoming || audioIncoming.fresh || audioIncoming.name !== f.name) rememberProject({ kind: "audio", filename: f.name, bytes, duration: dur }); }} /> : (
+        {mode === "library" ? <LibraryPanel C={C} onOpen={openProject} currentId={projectId} onDeleted={onProjectDeleted} /> : mode === "scan" ? <ScanPanel C={C} useSharp={useSharp} pdfReady={pdfReady} incoming={scanIncoming} onChart={setScanChart} onLinkRecording={() => { setScanLinkAsk((n) => n + 1); setMode("audio"); }} /> : mode === "tuner" ? <LiveTuner C={C} useSharp={useSharp} /> : mode === "live" ? <LiveChords C={C} useSharp={useSharp} /> : mode === "lyrics" ? <LyricsPanel C={C} incoming={lyricsIncoming} /> : mode === "audio" ? <AudioImport C={C} useSharp={useSharp} incoming={audioIncoming} scoreFile={scoreFile} linkAsk={linkAsk} scanChart={scanChart} scanLinkAsk={scanLinkAsk} onLoaded={(f, bytes, dur) => { if (!audioIncoming || audioIncoming.fresh || audioIncoming.name !== f.name) rememberProject({ kind: "audio", filename: f.name, bytes, duration: dur }); }} /> : (
         <div className={"tdp-cols" + (mode === "manual" ? " manual" : " solo")} style={{ position: "relative" }}>
           <section className="panel-rise" style={{ animationDelay: ".05s", background: C.panel, border: `1px solid ${C.border}`, borderRadius: 12, padding: 16 }}>
             {mode === "manual" ? (
@@ -4745,7 +4751,7 @@ function ScanReviewRow({ C, it, pg, tok, checked, onCheck, onApprove, onReject, 
   );
 }
 
-function ScanPanel({ C, useSharp, pdfReady, incoming }) {
+function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }) {
   const fileRef = useRef(null);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState("");
@@ -4823,6 +4829,11 @@ function ScanPanel({ C, useSharp, pdfReady, incoming }) {
     return chordPageScore(pages.map((p, pi) => ({ layout: p.layout, reads: readsOf(p, pi) })), { title: (doc && doc.title) || name, tempo: doc && doc.tempo });
   }, [pages, fix, name, doc]);
   const items = useMemo(() => (pages ? ocrReviewItems(pages, fix) : []), [pages, fix]);
+  // the chart, with every correction, is what a recording links to (Audio → 📎 "Use the scanned chart")
+  useEffect(() => {
+    if (!onChart || !score || !score.bars.some((b) => b.events && b.events.length)) return;
+    onChart({ name: (doc && doc.title) || name || "Scanned chart", score, tempo: (doc && doc.tempo) || null, bars: score.bars.length });
+  }, [score]); // eslint-disable-line
   const n = { check: 0, sure: 0, approved: 0 };
   for (const it of items) n[it.status]++;
   const shown = items.filter((it) => filter === "all" || (filter === "check" ? it.status === "check" : it.status === "approved"));
@@ -4949,6 +4960,14 @@ function ScanPanel({ C, useSharp, pdfReady, incoming }) {
       ))}
       {score && (
         <div style={{ marginTop: 14 }}>
+          {onLinkRecording && score.bars.some((b) => b.events && b.events.length) && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: 10, fontSize: TYPE.xs, color: C.dim }}>
+              <button onClick={onLinkRecording}
+                title="have a recording of this song? link it to this chart: the chords are read from the recording WITH the chart as evidence, on the recording's timing, and every place they disagree is listed"
+                style={{ ...chip(C), padding: "4px 12px", borderColor: C.cyan, color: C.cyan }}>🎧 Link a recording →</button>
+              <span>chart + audio: the recording's timing, these chords — set "Chords follow: Score" to keep the page's chords</span>
+            </div>
+          )}
           <ChartPanel score={score} title={(doc && doc.title) || name || "Scanned chart"} meta={`${score.bars.length} bars · read from ${pages.length > 1 ? pages.length + " pages" : "the page"}${readWith === "text" ? ` · the PDF's text layer${doc && doc.artist ? " · " + doc.artist : ""}` : " · 4/4 assumed"}`}
             C={C} useSharp={useSharp} overrides={ovr} setOverrides={setOvr} selKey="" onPick={() => {}} autoSimplify={false} />
         </div>
@@ -5454,6 +5473,7 @@ const LINK_FOLLOW = {
 };
 function useLinkFollow() { return _usePref("ttp:linkFollow", "balanced", (x) => !!LINK_FOLLOW[x]); }
 let _linkAskSeen = 0;   // "🎧 Link a recording" taps already acted on (the Audio panel remounts on every mode switch)
+let _scanLinkAskSeen = 0;   // the same, from the Scan panel
 
 /* 📎 LINK A SCORE — the bridge between the notation paths (MusicXML · Guitar Pro · Power Tab ·
  * MIDI) and the audio tools. Pure presentational: the controller is AudioImport. */
@@ -5507,7 +5527,7 @@ function ScoreTabPanel({ C, r, parts, part, onPart, follow, onFollow, onSeek, fm
   );
 }
 
-function ScoreLinkPanel({ C, file, res, busy, follow, onFollow, onPick, openName, onUseOpen, onUnlink, onForce, fmt, hasAudio }) {
+function ScoreLinkPanel({ C, file, res, busy, follow, onFollow, onPick, openName, onUseOpen, scanName, onUseScan, onUnlink, onForce, fmt, hasAudio }) {
   const lk = res && res.link;
   const bars = lk && lk.bars ? lk.bars.filter((b) => b.matched) : [];
   const pct = (x) => `${Math.round(100 * (x || 0))}%`;
@@ -5524,6 +5544,10 @@ function ScoreLinkPanel({ C, file, res, busy, follow, onFollow, onPick, openName
           <button onClick={onUseOpen} disabled={busy} title="link the score open in the MusicXML / Guitar Pro / Power Tab panel"
             style={{ ...chip(C), padding: "4px 12px", borderColor: C.cyan, color: C.cyan }}>Use “{openName.length > 28 ? openName.slice(0, 26) + "…" : openName}”</button>
         )}
+        {scanName && onUseScan && (!file || !file.chart || file.name !== scanName) && (
+          <button onClick={onUseScan} disabled={busy} title="link the chord chart read in Scan (a lead sheet, songbook page or PDF): its chords steer the reading, the recording gives the timing"
+            style={{ ...chip(C), padding: "4px 12px", borderColor: C.cyan, color: C.cyan }}>Use the scanned chart “{scanName.length > 24 ? scanName.slice(0, 22) + "…" : scanName}”</button>
+        )}
         {file && <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }} title="how far the score steers the chords">
           <span style={{ color: C.dim }}>Chords follow:</span>
           {Object.entries(LINK_FOLLOW).map(([k, v]) => (
@@ -5535,7 +5559,7 @@ function ScoreLinkPanel({ C, file, res, busy, follow, onFollow, onPick, openName
       </div>
       {!file && <div style={{ color: C.dim, marginTop: 6 }}>Have this song as a <b>MusicXML / Guitar Pro / Power Tab / MIDI</b> file? Link it.</div>}
       {!file && <HowItWorks C={C} folded>The chords are read from the recording <b>with the score as evidence</b>, the bars become the score's bars on the recording's own tempo (rubato included), the score's sections come along, and every place the recording plays something else is listed for review.</HowItWorks>}
-      {file && !lk && <div style={{ color: C.dim, marginTop: 6 }}>📄 <b style={{ color: C.text }}>{file.name}</b> · {file.parts.length} part{file.parts.length === 1 ? "" : "s"} · {file.bars} bars{file.tempo ? ` · ♩=${file.tempo}` : ""} — {hasAudio ? (busy ? "linking…" : "ready") : "upload the recording above to link it"}.</div>}
+      {file && !lk && <div style={{ color: C.dim, marginTop: 6 }}>📄 <b style={{ color: C.text }}>{file.name}</b> · {file.chart ? "chord chart from Scan" : `${file.parts.length} part${file.parts.length === 1 ? "" : "s"}`} · {file.bars} bars{file.tempo ? ` · ♩=${file.tempo}` : ""} — {hasAudio ? (busy ? "linking…" : "ready") : "upload the recording above to link it"}.</div>}
       {lk && !lk.ok && <div style={{ color: C.amber, marginTop: 6 }}>⚠ Couldn't link {file ? file.name : "the score"}: {lk.reason}</div>}
       {lk && lk.ok && res.failed && (
         <div style={{ color: C.amber, marginTop: 6 }}>⚠ <b>Weak match</b> ({pct(lk.confidence)}{lk.runnerUp ? `; next best key ${pct(lk.runnerUp.confidence)}` : ""}) — is this the same song and arrangement? The chart below is the <b>recording alone</b>.
@@ -5556,7 +5580,7 @@ function ScoreLinkPanel({ C, file, res, busy, follow, onFollow, onPick, openName
   );
 }
 
-function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, onLoaded }) {
+function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, scanLinkAsk, onLoaded }) {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -5774,12 +5798,30 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, onLoaded }) {
   };
   const onLinkPick = async (e) => { const f = e.target.files && e.target.files[0]; if (!f) return; e.target.value = ""; await linkBytes(f.name, new Uint8Array(await f.arrayBuffer())); };
   const useOpenScore = () => { if (scoreFile && scoreFile.bytes) linkBytes(scoreFile.name, scoreFile.bytes); };
+  /* A scanned lead sheet (Scan panel): a CHORD CHART — chord names in their bars, each voiced, no melody
+   * or rhythm. It links like a one-part score (the link aligns on its harmony; with "Score" the page's
+   * chords win); its ♩ only when the page printed one. docs/SCORE-AUDIO-LINK.md "Linking a scanned chart". */
+  const useScanChart = () => {
+    const c = scanChart;
+    if (!c || !c.score || !c.score.bars) return;
+    const sc = c.score;
+    const file = { name: c.name, chart: true, tempo: c.tempo || null, title: c.name, bars: sc.bars.length,
+      parts: [{ score: { source: sc.source, timeSig: sc.timeSig, tempo: sc.tempo, bars: sc.bars }, name: "Chord chart" }] };
+    setErr("");
+    guardRead("Linking this chart", () => {
+      linkRef.current = { ...linkRef.current, file, force: false };
+      setLinkFile(file); setLinkRes(null);
+      relink();
+    });
+  };
   const unlinkScore = () => guardRead("Unlinking the score", () => { linkRef.current = { ...linkRef.current, file: null, force: false }; setLinkFile(null); setLinkRes(null); relink(); });
   const forceLink = () => guardRead("Linking anyway", () => { linkRef.current = { ...linkRef.current, force: true }; relink(); });
   const followRef = useRef(linkFollow);
   useEffect(() => { if (followRef.current !== linkFollow) { followRef.current = linkFollow; if (linkFile) holdRead("The score weight changed", relink); } }, [linkFollow]); // eslint-disable-line
   // "🎧 Link a recording →" in the score panel: link the open score as soon as this panel opens
   useEffect(() => { if (linkAsk && linkAsk !== _linkAskSeen && scoreFile) { _linkAskSeen = linkAsk; useOpenScore(); } }, [linkAsk]); // eslint-disable-line
+  // "🎧 Link a recording →" in the Scan panel: link the scanned chart as soon as this panel opens
+  useEffect(() => { if (scanLinkAsk && scanLinkAsk !== _scanLinkAskSeen && scanChart) { _scanLinkAskSeen = scanLinkAsk; useScanChart(); } }, [scanLinkAsk]); // eslint-disable-line
   const switchKind = (k) => guardRead(k === "drums" ? "Reading it as drums" : k === "notes" ? "Switching to notes" : "Switching to chords",
     () => { setKind(k); setOverrides({}); const s = ref.current; if (s.cur) run(s.cur, s.sr, k); });
   // Review: batch-commit choices on the SOURCE events (pure engine commitChordChoices), so
@@ -6166,7 +6208,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, onLoaded }) {
       {/* 📎 SCORE LINK — notation + recording read together (the bridge to the MusicXML / GP / Power Tab paths) */}
       {kind === "chords" && (
         <ScoreLinkPanel C={C} file={linkFile} res={linkRes} busy={busy} follow={linkFollow} onFollow={setLinkFollow}
-          onPick={onLinkPick} openName={scoreFile ? scoreFile.name : ""} onUseOpen={useOpenScore} onUnlink={unlinkScore} onForce={forceLink} fmt={fmt} hasAudio={!!ref.current.cur} />
+          onPick={onLinkPick} openName={scoreFile ? scoreFile.name : ""} onUseOpen={useOpenScore} scanName={scanChart ? scanChart.name : ""} onUseScan={useScanChart} onUnlink={unlinkScore} onForce={forceLink} fmt={fmt} hasAudio={!!ref.current.cur} />
       )}
 
       {/* A/B clarity readout: is center-extraction worth it on THIS file? */}

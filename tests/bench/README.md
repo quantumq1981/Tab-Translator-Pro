@@ -17,8 +17,8 @@ node bench/ambig.mjs test   # where the right answer sits for uncertain chords (
 node bench/vocab.mjs clean --opts '{"vocabulary":"chart"}' --real   # what names a vocabulary writes (corpus + the repo's real audio)
 node bench/vocabdiff.mjs '{"vocabulary":"chart"}' clean dev        # where a vocabulary gains/loses root vs full
 node bench/run.mjs --split test --variants v2,v2chart --gtvocab chart --resample sinc   # score at the vocabulary level
-node bench/vocab-e2e.mjs --deps <dir> --audio <wav>                 # the Pro/Basic/Full picker in the real app (audio)
-node bench/vocab-e2e.mjs --deps <dir> --gp "Steely Dan - Peg.gp4"   # …and the ChartPanel picker re-naming a file import
+node bench/vocab-e2e.mjs --audio <wav>                 # the Pro/Basic/Full picker in the real app (audio)
+node bench/vocab-e2e.mjs --gp "Steely Dan - Peg.gp4"   # …and the ChartPanel picker re-naming a file import
 node bench/fingering.mjs    # Stage 3: re-finger the GP corpus, % of notes on the written string
 ```
 
@@ -58,25 +58,14 @@ weights (no stubs), on a mix summed from known rendered stems. It reports separa
 peak memory (summed PSS of all Chromium processes), SDR for each stem, and chart accuracy from the
 separated stems vs perfect stems vs the mix decoded directly.
 
-Needs network access to `huggingface.co` **and `us.aws.cdn.hf.co`** (the weights redirect to
-HF's Xet CDN) plus `cdn.jsdelivr.net` (ONNX Runtime Web). The boot CDNs (esm.sh React, unpkg
-Babel) are served locally from `--deps`:
+The full model's weights are the one thing a test can't fake: `scnet-e2e.mjs` lets `huggingface.co`
+**and `us.aws.cdn.hf.co`** (HF's Xet CDN) through. With `--compact 1` (the same-origin phone model) it
+needs no network at all. ONNX Runtime 1.23.2 is vendored same-origin.
 
 ```sh
-D=$(mktemp -d) && cd $D && npm init -y >/dev/null && npm i react@18.3.1 react-dom@18.3.1 @babel/standalone@7.25.6 esbuild
-cat > all-entry.js <<'JS'
-import * as R0 from "react"; import * as C0 from "react-dom/client";
-const R = R0.default || R0, C = C0.default || C0;
-export const React = R; export const createRoot = C.createRoot, hydrateRoot = C.hydrateRoot;
-export const { Children, Component, Fragment, Profiler, PureComponent, StrictMode, Suspense, cloneElement, createContext, createElement, createRef, forwardRef, isValidElement, lazy, memo, startTransition, useCallback, useContext, useDebugValue, useDeferredValue, useEffect, useId, useImperativeHandle, useInsertionEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, useTransition, version } = R;
-JS
-npx esbuild all-entry.js --bundle --format=esm --minify --define:process.env.NODE_ENV='"production"' --outfile=out/all.mjs
-cp node_modules/@babel/standalone/babel.min.js out/
-cd -  # back to tests/
-node bench/scnet-e2e.mjs --deps $D/out --tracks 3 --sec 40 --playwright /opt/node-tools/node_modules/playwright
+node bench/scnet-e2e.mjs --tracks 3 --sec 40              # full model (needs the two HF hosts)
+node bench/scnet-e2e.mjs --tracks 3 --sec 40 --compact 1  # phone model, fully offline
 ```
-
-React and react-dom are bundled into one module so the page gets a single React instance.
 
 Device emulation: `--compact 1` starts with Low-memory mode on; `--ua "<user agent>"` makes the page
 (and its workers) report a device's user agent, e.g. an iPad's desktop-class Safari UA, so the WebKit
@@ -142,12 +131,12 @@ node bench/tuning.mjs --sweep    # detector margin on DEV
 named correctly (dev 4/4, test 8/14) — every miss is a part that never goes below standard's
 low E, which pitch alone can't tell apart.
 
-`tuning-e2e.mjs` drives the real app (headless Chromium, `--deps` as in `scnet-e2e.mjs`) with a stub
+`tuning-e2e.mjs` drives the real app (headless Chromium, offline — see "Offline") with a stub
 guitar model that returns a Drop-D riff: the suggestion appears, "Use Drop D" re-fingers the tab, the
 capo stepper writes `\capo`, and alphaTab sounds the riff's exact pitches in every state.
 
 ```sh
-node bench/tuning-e2e.mjs --deps $D/out [--shot tab.png]
+node bench/tuning-e2e.mjs [--shot tab.png]
 ```
 
 ### `guitarset.mjs` — real recorded guitar, with the string annotated
@@ -180,11 +169,10 @@ node bench/techniques.mjs /tmp/pgp_tech.json
 The actual app in headless Chromium, with the real guitar worker, the 25 MB model and ONNX
 Runtime Web 1.23.2 from jsDelivr (no stubs). It uploads a GuitarSet recording, presses the
 button, samples peak memory, records which ORT files were fetched, opens the AlphaTex export,
-parses it with alphaTab, and scores the notes against the annotation. `--deps` is the same React
-and Babel bundle as in `scnet-e2e.mjs`.
+parses it with alphaTab, and scores the notes against the annotation. It runs offline (see "Offline").
 
 ```sh
-node bench/guitar-e2e.mjs --deps $D/out --gs /tmp/gs_ex --track 00_BN1-129-Eb_comp [--ua "<iPad UA>"]
+node bench/guitar-e2e.mjs --gs /tmp/gs_ex --track 00_BN1-129-Eb_comp [--ua "<iPad UA>"]
 ```
 
 ### `tab-view-e2e.mjs` — the Tab view in the real app
@@ -195,26 +183,44 @@ and checks the clock moves, then uploads a saved `.alphatex` and switches to "Ta
 screenshots and lists which alphaTab files loaded and any failed requests.
 
 ```sh
-node bench/tab-view-e2e.mjs --deps $D/out [--gp blue-sky.gp] [--tex saved.alphatex] [--ua "<UA>"] [--width 390 --height 844] [--out <dir>]
+node bench/tab-view-e2e.mjs [--gp blue-sky.gp] [--tex saved.alphatex] [--ua "<UA>"] [--width 390 --height 844] [--out <dir>]
 ```
+
+## Offline — every real-app test runs with no network (2026-11-30)
+
+`offline.mjs` (`routeOffline(ctx, { origin, deps, allow })`) is installed on every Playwright context the
+real-app tests make (through `e2e-app.mjs` and directly in the standalone benches):
+
+| Request | Served from |
+|---|---|
+| Babel standalone 7.25.6 (unpkg, the dev page's transpiler) | `tests/node_modules/@babel/standalone` — the same file the page pins by SRI hash |
+| React | nothing to do: the page uses the vendored UMD (`vendor/react-18.3.1`) |
+| Google Fonts CSS / font files | an empty stylesheet / a 404 (system fonts, no console error) |
+| PDF.js 3.11.174 on cdnjs (older benches) | `tests/node_modules/pdfjs-dist`; the app itself uses the vendored 4.10.38 |
+| anything else outside the test server | **refused** and recorded in `off.blocked` / `app.blocked` |
+
+Fail-closed on purpose: a new CDN dependency shows up as a blocked URL instead of a silent download.
+`--online host1,host2` (or `allow: [...]`) lets named hosts through for a bench that measures a real
+download. `--deps <dir>` is no longer needed; when given, its `all.mjs` / `babel.min.js` are still used
+(older recipes). Not covered: `bench/load-e2e.mjs` and the other deployed-site benches, which already
+block every non-site request themselves.
 
 ## Workbench e2e — the work orders in the real app (2026-11-04)
 
 One shared harness, `e2e-app.mjs` (`startApp({ deps, width, height, context })`): it serves the repo,
-boots the real app in headless Chromium with React + Babel from `--deps` (the bundle above), routes
-the boot CDNs locally (the blanket abort route is registered FIRST — in Playwright the route
-registered later wins), and collects console errors. Each script prints `OK`/`FAIL` per step and
+boots the real app in headless Chromium fully offline (`offline.mjs`, above), and collects console
+errors (`app.blocked` lists any outside request it refused). Each script prints `OK`/`FAIL` per step and
 exits non-zero on a failure.
 
 ```sh
-node bench/note-editor-e2e.mjs --deps $D/out   # WO-1 Notes view: nudge, drag, re-string, undo/redo, export, reload
-node bench/practice-e2e.mjs    --deps $D/out   # WO-2 loop / speed / metronome, Live chords via Chromium's fake mic
-node bench/lyrics-e2e.mjs      --deps $D/out   # WO-3 Lyrics view: align, nudge, LRC / ChordPro / TXT, timed handoff
-node bench/instruments-e2e.mjs --deps $D/out   # WO-4 uke / mandolin / bass / piano voicings, left-handed, capo, levels
-node bench/drums-e2e.mjs       --deps $D/out   # WO-5 full-kit drums (rendered kit), drum MusicXML / tab, piano staff
-node bench/library-e2e.mjs     --deps $D/out   # WO-6 library, search, setlists, bundles, print, IndexedDB reload
-node bench/techniques-e2e.mjs  --deps $D/out   # WO-7 techniques on the guitar line, tuning / capo suggestions
-node bench/quickwins-e2e.mjs   --deps $D/out   # edits follow transpose, Nashville numbers, ⧉ Image (clipboard PNG)
+node bench/note-editor-e2e.mjs   # WO-1 Notes view: nudge, drag, re-string, undo/redo, export, reload
+node bench/practice-e2e.mjs      # WO-2 loop / speed / metronome, Live chords via Chromium's fake mic
+node bench/lyrics-e2e.mjs        # WO-3 Lyrics view: align, nudge, LRC / ChordPro / TXT, timed handoff
+node bench/instruments-e2e.mjs   # WO-4 uke / mandolin / bass / piano voicings, left-handed, capo, levels
+node bench/drums-e2e.mjs         # WO-5 full-kit drums (rendered kit), drum MusicXML / tab, piano staff
+node bench/library-e2e.mjs       # WO-6 library, search, setlists, bundles, print, IndexedDB reload
+node bench/techniques-e2e.mjs    # WO-7 techniques on the guitar line, tuning / capo suggestions
+node bench/quickwins-e2e.mjs     # edits follow transpose, Nashville numbers, ⧉ Image (clipboard PNG)
 ```
 
 `drums-e2e.mjs` and `techniques-e2e.mjs` take their rendered audio (`renderKit`, `renderLine`) and
@@ -226,7 +232,7 @@ their F1 from `tests/workbench.mjs`, so the browser run and the headless test sc
 node bench/run.mjs --resample sinc --variants v2chart --gtvocab chart   # renders the 5 stem conditions (once)
 node bench/fullmix.mjs                                                  # adds fullmix + fullmixdet (once)
 node bench/rhythm-key.mjs --split test --conds clean,noise,room,detune,bleed,fullmix,fullmixdet --byCond 1
-node bench/reading-e2e.mjs --deps <dir>                                 # the real app on a G-major full mix
+node bench/reading-e2e.mjs                                 # the real app on a G-major full mix
 ```
 
 - `fullmix.mjs` — every pitched track of the Guitar Pro song (other guitars, keys, bass) + the tune voiced
@@ -245,7 +251,7 @@ Notation + audio read together — design and numbers in `docs/SCORE-AUDIO-LINK.
 ```sh
 node bench/scorelink.mjs --split dev|test [--weights 0.15,0.3,0.6] [--conds clean,noise,bleed]   # synthetic, tempo-warped, known truth
 node bench/link-real.mjs --score song.gp --audio song.mp3                                        # a real record vs its own score (ffmpeg decode)
-node bench/link-e2e.mjs --deps $D/out --score song.gp --audio song.mp3                           # the real app: Link a recording → linked chart → review → unlink, + intent "link"
+node bench/link-e2e.mjs --score song.gp --audio song.mp3                           # the real app: Link a recording → linked chart → review → unlink, + intent "link"
 ```
 
 `scorelink.mjs` renders each corpus comp part with a tempo warp the score doesn't know (±6 % sine,
@@ -262,9 +268,9 @@ node bench/scoretab.mjs --gs <gs_ex> --acts <acts> --every 3 --split dev|test [-
 node bench/stemscore.mjs [--wrong 0.2] [--leak 0.25]            # rendered comp/bass/drum stems, spoiled score bars; FROM_CHORDS=1 = the app's chord-chart path
 node bench/split-file.mjs --audio <mix> --model <scnet.int8.onnx> --ort <dir with onnxruntime-node> --out <dir>   # the app's separator core in Node
 node bench/stemscore-real.mjs --score <gp> --audio <mix> --stems <split dir> [--guitar-model … --ort …]
-node bench/scoretab-e2e.mjs --deps <dir> --score <gp> --audio <clip> --stems <dir of stem wavs> [--skip-tab 1]
+node bench/scoretab-e2e.mjs --score <gp> --audio <clip> --stems <dir of stem wavs> [--skip-tab 1]
 node bench/lyricsync.mjs --assign-eval | --synthetic | --score <gp4/5> --audio <mp3> [--stems <split dir>]   # syllable-timed lyrics from a score (docs/SCORE-AUDIO-LINK.md)
-node bench/scorelyrics-e2e.mjs --deps <dir> --score <.gp/.gpx/.gp5/.musicxml/.mxl> [--expect <lyric line regex>] [--audio <mp3>]   # lyrics from the score in the real app (score alone, then linked)
+node bench/scorelyrics-e2e.mjs --score <.gp/.gpx/.gp5/.musicxml/.mxl> [--expect <lyric line regex>] [--audio <mp3>]   # lyrics from the score in the real app (score alone, then linked)
 node bench/lyricsxml.mjs --corpus <music21/corpus> --truth <truth.json> [--show N]   # MusicXML lyrics vs music21 (448 files)
 ```
 
@@ -298,8 +304,8 @@ The drum model (Magenta O&F drums, `models/oaf-drums/`) in Node on onnxruntime-w
 
 ```sh
 node bench/adt.mjs --data <dir> --split test --variant onnx --ort <dir with onnxruntime-web@1.23.2> [--model m.onnx] [--opts '{"chunk":600}']
-node bench/drum-model-e2e.mjs --deps $D/out --wav <dir>/drummer7/session2/112_jazz-fusion_96_beat_4-4_28.wav [--ua "<iPad UA>"]
-node bench/drum-audio-e2e.mjs --deps $D/out --wav take.mp3 [--ua "<iPhone UA>"]   # 🥁 Drums in the Audio panel (a drum file uploaded on its own)
+node bench/drum-model-e2e.mjs --wav <dir>/drummer7/session2/112_jazz-fusion_96_beat_4-4_28.wav [--ua "<iPad UA>"]
+node bench/drum-audio-e2e.mjs --wav take.mp3 [--ua "<iPhone UA>"]   # 🥁 Drums in the Audio panel (a drum file uploaded on its own)
 ```
 
 ## Scan a digital PDF (text layer)
@@ -310,7 +316,7 @@ or runtime was fetched, the expected chords on the page and in the review list, 
 MusicXML export) / sections (in CSMPN), no console errors, and with `--ocr` the one-tap switch to OCR and back.
 
 ```sh
-node bench/scan-pdf-e2e.mjs --deps $D/out --pdf Room_335.pdf --expect "Dmaj7,C#m7#5,Bm7" --meter 3/4
-node bench/scan-pdf-e2e.mjs --deps $D/out --pdf Revelation.pdf --section "Pre-Verse" --ocr
+node bench/scan-pdf-e2e.mjs --pdf Room_335.pdf --expect "Dmaj7,C#m7#5,Bm7" --meter 3/4
+node bench/scan-pdf-e2e.mjs --pdf Revelation.pdf --section "Pre-Verse" --ocr
 ```
 

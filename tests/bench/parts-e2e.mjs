@@ -1,7 +1,7 @@
 /* All parts end-to-end: the REAL Tab Translator Pro and the REAL Chord Sheet Maker Pro served from one
  * origin (as on GitHub Pages), headless Chromium. Dev-only.
  *
- *   node bench/parts-e2e.mjs --deps <dir> --csmp <chord-sheet-maker-pro checkout> --stems <a.wav> <b.wav> …
+ *   node bench/parts-e2e.mjs --csmp <chord-sheet-maker-pro checkout> --stems <a.wav> <b.wav> …
  *
  * Imports stems (names decide the roles: guitar/other, bass, drums, vocals), charts them, presses
  * "⬇ All parts (zip)" (checks the zip's file list with our own reader), then "→ Chord Sheet Maker Pro
@@ -10,10 +10,11 @@
 import fs from "node:fs"; import path from "node:path"; import http from "node:http";
 import { createRequire } from "node:module";
 import * as L from "./lib.mjs";
+import { routeOffline } from "./offline.mjs";
 
 const argv = process.argv.slice(2), arg = (k, d) => { const i = argv.indexOf("--" + k); return i >= 0 ? argv[i + 1] : d; };
 const DEPS = arg("deps"), CSMP = arg("csmp"), si = argv.indexOf("--stems"), STEMS = si >= 0 ? argv.slice(si + 1).filter((a) => !a.startsWith("--")) : [];
-if (!DEPS || !CSMP || !STEMS.length) { console.error("--deps, --csmp and --stems are required"); process.exit(2); }
+if (!CSMP || !STEMS.length) { console.error("--csmp and --stems are required"); process.exit(2); }
 const require = createRequire(import.meta.url);
 const { chromium } = require(arg("playwright", "/opt/node-tools/node_modules/playwright"));
 const eng = await L.loadEngine();
@@ -31,13 +32,7 @@ await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const ORIGIN = `http://127.0.0.1:${server.address().port}`;
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 430, height: 900 }, acceptDownloads: true });
-const ALL = fs.readFileSync(path.join(DEPS, "all.mjs"), "utf8"), BABEL = fs.readFileSync(path.join(DEPS, "babel.min.js"));
-const js = (body) => ({ status: 200, contentType: "text/javascript", headers: { "access-control-allow-origin": "*" }, body });
-await ctx.route("https://esm.sh/__e2e/all.mjs", (r) => r.fulfill(js(ALL)));
-await ctx.route(/^https:\/\/esm\.sh\/react@18\.3\.1(\?.*)?$/, (r) => r.fulfill(js('export * from "/__e2e/all.mjs"; export { React as default } from "/__e2e/all.mjs";')));
-await ctx.route(/^https:\/\/esm\.sh\/react-dom@18\.3\.1\/client.*/, (r) => r.fulfill(js('import { createRoot, hydrateRoot } from "/__e2e/all.mjs"; export { createRoot, hydrateRoot }; export default { createRoot, hydrateRoot };')));
-await ctx.route("https://unpkg.com/@babel/standalone@7.25.6/babel.min.js", (r) => r.fulfill({ ...js(""), body: BABEL }));
-await ctx.route(/^https:\/\/cdnjs\.cloudflare\.com\//, (r) => r.abort());
+const off = await routeOffline(ctx, { deps: DEPS });  // offline.mjs: Babel local, fonts stubbed, all else refused
 const page = await ctx.newPage();
 const logs = []; page.on("pageerror", (e) => logs.push(`[pageerror] ${e.message}`));
 const out = {};

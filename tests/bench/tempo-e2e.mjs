@@ -1,7 +1,7 @@
 /* Tempo & bars end-to-end: the REAL app in headless Chromium, a real GuitarSet recording, the REAL
  * beat_this worker + 24.1 MB model + ONNX Runtime Web 1.23.2 (jsDelivr) — no stubs. Dev-only.
  *
- *   node bench/tempo-e2e.mjs --deps <dir> --gs <dir with <track>.wav + .json> [--track 05_SS3-98-C_solo] [--shot out.png]
+ *   node bench/tempo-e2e.mjs --gs <dir with <track>.wav + .json> [--track 05_SS3-98-C_solo] [--shot out.png]
  *
  * Checks, in the order a user would do them: the panel appears with a detected tempo; ×2 doubles
  * ♩= and ÷2 brings it back; "One fixed tempo" / "Follow the performance" toggle; 🥁 Find bar 1 (ML)
@@ -11,10 +11,11 @@
 import fs from "node:fs"; import path from "node:path"; import http from "node:http";
 import { createRequire } from "node:module";
 import * as L from "./lib.mjs";
+import { routeOffline } from "./offline.mjs";
 
 const arg = (k, d) => { const i = process.argv.indexOf("--" + k); return i > 0 ? process.argv[i + 1] : d; };
 const DEPS = arg("deps"), GS = arg("gs"), TRACK = arg("track", "05_SS3-98-C_solo");
-if (!DEPS || !GS) { console.error("--deps <dir> and --gs <dir> are required"); process.exit(2); }
+if (!GS) { console.error("--gs <dir> is required"); process.exit(2); }
 const require = createRequire(import.meta.url);
 const { chromium } = require(arg("playwright", "/opt/node-tools/node_modules/playwright"));
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".tsx": "text/plain", ".json": "application/json", ".onnx": "application/octet-stream", ".wav": "audio/wav" };
@@ -30,13 +31,7 @@ await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const ORIGIN = `http://127.0.0.1:${server.address().port}`;
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 430, height: 900 } });
-const ALL = fs.readFileSync(path.join(DEPS, "all.mjs"), "utf8"), BABEL = fs.readFileSync(path.join(DEPS, "babel.min.js"));
-const js = (body) => ({ status: 200, contentType: "text/javascript", headers: { "access-control-allow-origin": "*" }, body });
-await ctx.route("https://esm.sh/__e2e/all.mjs", (r) => r.fulfill(js(ALL)));
-await ctx.route(/^https:\/\/esm\.sh\/react@18\.3\.1(\?.*)?$/, (r) => r.fulfill(js('export * from "/__e2e/all.mjs"; export { React as default } from "/__e2e/all.mjs";')));
-await ctx.route(/^https:\/\/esm\.sh\/react-dom@18\.3\.1\/client.*/, (r) => r.fulfill(js('import { createRoot, hydrateRoot } from "/__e2e/all.mjs"; export { createRoot, hydrateRoot }; export default { createRoot, hydrateRoot };')));
-await ctx.route("https://unpkg.com/@babel/standalone@7.25.6/babel.min.js", (r) => r.fulfill({ ...js(""), body: BABEL }));
-await ctx.route(/^https:\/\/cdnjs\.cloudflare\.com\//, (r) => r.abort());
+const off = await routeOffline(ctx, { deps: DEPS });  // offline.mjs: Babel local, fonts stubbed, all else refused
 const net = []; ctx.on("request", (q) => { if (/jsdelivr|onnxruntime/.test(q.url())) net.push(q.url().replace(/^https:\/\/cdn\.jsdelivr\.net\/npm\//, "")); });
 const page = await ctx.newPage();
 const logs = []; page.on("console", (m) => logs.push(`[${m.type()}] ${m.text()}`)); page.on("pageerror", (e) => logs.push(`[pageerror] ${e.message}`));

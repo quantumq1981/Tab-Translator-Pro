@@ -5,6 +5,7 @@
  *   · analyzeAudioWithScore: agreement with an exact score; a WRONG bar in the score is overruled by
  *     clear audio and listed for review with the score's chord first;
  *   · linkedChartScore: the score's bars, sections, recording offset, tempo map;
+ *   · a scanned chord chart (Scan → 📎) links like a one-part score;
  *   · Harmony (all parts) for Guitar Pro / Power Tab, drum kits left out;
  *   · the UI contract (Link a score / Link a recording, worker RPC with fallback, no accept filter).
  * Accuracy lives in tests/bench/scorelink.mjs (dev/test split) — see docs/SCORE-AUDIO-LINK.md. */
@@ -159,6 +160,42 @@ section("linkedChartScore — the score's bars on the recording's clock");
   expect(/- Verse/.test(csmpn) && /- Chorus/.test(csmpn), "exports carry the score's sections (CSMPN)");
 }
 
+section("a scanned CHORD CHART links like a score (Scan → 📎)");
+{
+  // what Scan gives: chord names in bars, voiced (chordChartScore), no melody, no rhythm, no ♩
+  const voiced = (sym) => {
+    const p = eng.parseChordSymbolForVoicings(sym), root = 48 + p.rootPc;
+    const m = [...new Set(p.formula.tones.map((x) => root + x.semi))];
+    if (p.bassPc != null) m.unshift(36 + p.bassPc);
+    return m;
+  };
+  const chartBars = (prog) => prog.map((sym, i) => ({ number: i + 1, timeSig: [4, 4], section: i === 0 ? "Verse" : i === 8 ? "Chorus" : undefined,
+    chords: sym ? [{ x: 0.05, symbol: sym, midis: voiced(sym) }] : [] }));
+  const chart = eng.chordChartScore(chartBars(PROG));
+  expect(chart.source === "chart" && chart.bars.length === 12 && chart.bars.every((b, i) => b.events[0].symbol === PROG[i] && b.events[0].written), "chordChartScore: one chord per bar, kept as written");
+  const two = eng.chordChartScore([{ number: 1, timeSig: [4, 4], chords: [{ x: 0.1, symbol: "C", midis: voiced("C") }, { x: 0.6, symbol: "G", midis: voiced("G") }] }, { number: 2, timeSig: [4, 4], chords: [] }]);
+  expect(two.bars[0].events.map((e) => e.beat).join(",") === "0,2" && two.bars[1].events[0].symbol === "G" && two.bars[1].events[0].held, "two chords in a bar → beats 1 and 3; a bar with no chord holds the last one");
+  // no ♩ marking (most scans): the link reads the tempo from the recording
+  const lk = eng.linkScoreToAudio(rec.audio, SR, [{ score: chart, name: "Chord chart" }], { tempo: 0 });
+  expect(lk.ok && lk.transpose === 0, `a chord chart links (ok ${lk.ok}, transpose ${lk.transpose})`);
+  const errs = lk.bars.map((b, i) => Math.abs(b.sec - rec.barSec[i]));
+  const med = errs.slice().sort((a, b) => a - b)[errs.length >> 1];
+  expect(med < 0.15, `bar lines follow the warped recording from the chords alone (median ${(1000 * med).toFixed(0)} ms)`);
+  const r = eng.analyzeAudioWithScore(rec.audio, SR, [{ score: chart, name: "Chord chart" }], { tempo: 0, vocabulary: "chart" });
+  expect(r.link && r.link.ok && r.agreement >= 0.85, `the recording agrees with the chart (${r.agreement})`);
+  // the page says Em in bar 6 where Am is played: "Score" keeps the page's chord, Balanced lists it
+  const wrong = eng.chordChartScore(chartBars(PROG.map((s, i) => (i === 5 ? "Em" : s))));
+  const at = (evs, t) => evs.find((e) => t >= e.startSec && t < e.startSec + e.durSec);
+  const mid = (i) => (rec.barSec[i] + (rec.barSec[i + 1] || rec.end)) / 2;
+  const bal = eng.analyzeAudioWithScore(rec.audio, SR, [{ score: wrong, name: "Chord chart" }], { tempo: 0, vocabulary: "chart" });
+  const e6 = at(bal.events, mid(5));
+  expect(e6 && e6.disagree && e6.scoreSymbol === "Em" && e6.alternatives[0].symbol === "Em", `Balanced: the difference is listed with the page's chord first (got ${e6 && e6.symbol})`);
+  const trust = eng.analyzeAudioWithScore(rec.audio, SR, [{ score: wrong, name: "Chord chart" }], { tempo: 0, vocabulary: "chart", scoreWeight: 1 });
+  expect((at(trust.events, mid(5)) || {}).symbol === "Em", "Score: the page's chord is written");
+  const lc = eng.linkedChartScore(r.link, r.events);
+  expect(lc.bars.length === 12 && lc.bars[0].section === "Verse" && lc.bars[8].section === "Chorus", "the chart's bars and sections come along");
+}
+
 section("Harmony (all parts) for Guitar Pro / Power Tab, drum kits out");
 {
   const read = (f) => new Uint8Array(fs.readFileSync(path.join(repo, f)));
@@ -188,6 +225,14 @@ section("UI contract");
   expect(/Link a recording/.test(uiSrc) && /setLinkAsk\(/.test(uiSrc) && /scoreFile=\{scoreFile\}/.test(uiSrc), "the score panel offers 🎧 Link a recording and hands its file to the Audio panel");
   expect(/recording: \{ label: "Recording", w: 0\.15/.test(uiSrc) && /balanced: \{ label: "Balanced", w: 0\.3/.test(uiSrc) && /score: \{ label: "Score", w: 1,/.test(uiSrc), "Chords follow: Recording / Balanced / Score weights (measured on the bench)");
   expect(/fromScore \? "📄 score"/.test(uiSrc), "review rows mark the score's chord");
+  // Scan → 📎: the scanned chart reaches the Audio panel and links as a one-part score
+  expect(/<ScanPanel [^>]*onChart=\{setScanChart\}[^>]*onLinkRecording=\{/.test(uiSrc) && /scanChart=\{scanChart\} scanLinkAsk=\{scanLinkAsk\}/.test(uiSrc), "the Scan panel's chart and its 🎧 Link a recording reach the Audio panel");
+  const scan = uiSrc.slice(uiSrc.indexOf("function ScanPanel("), uiSrc.indexOf("function LyricsPanel("));
+  expect(/onChart\(\{ name: [^}]*score, tempo: \(doc && doc\.tempo\) \|\| null/.test(scan) && /🎧 Link a recording →/.test(scan), "Scan publishes its corrected chart (♩ only when printed) and offers 🎧 Link a recording");
+  const audio = uiSrc.slice(uiSrc.indexOf("function AudioImport("));
+  expect(/const useScanChart = \(\) =>/.test(audio) && /chart: true, tempo: c\.tempo \|\| null/.test(audio) && /name: "Chord chart" \}\]/.test(audio), "the scanned chart links as one part named Chord chart, flagged chart");
+  expect(/scanLinkAsk !== _scanLinkAskSeen && scanChart\) \{ _scanLinkAskSeen = scanLinkAsk; useScanChart\(\); \}/.test(audio), "🎧 from Scan links the chart once the Audio panel opens");
+  expect(/Use the scanned chart “/.test(panel) && /file\.chart \? "chord chart from Scan"/.test(panel), "the SCORE box offers the scanned chart and names it");
   expect(/if \(\(\n?\s*<button onClick=\{\(\) => selectPart\(HARMONY_PART\)\}/.test(uiSrc) || !/xmlScore\.source === "musicxml" \|\| xmlScore\.source === "midi"\) && \(\s*<button onClick=\{\(\) => selectPart\(HARMONY_PART\)/.test(uiSrc), "the Harmony chip is offered for every multi-part format");
 }
 

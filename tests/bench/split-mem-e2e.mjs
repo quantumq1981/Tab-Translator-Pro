@@ -1,6 +1,6 @@
 /* Memory curve of a REAL split of a REAL recording — where does the page peak?
  *
- *   node bench/split-mem-e2e.mjs --deps <dir> --input song.mp3 [--ua "<UA>"] [--compact 1] [--fast 1]
+ *   node bench/split-mem-e2e.mjs --input song.mp3 [--ua "<UA>"] [--compact 1] [--fast 1]
  *                                [--pre ab,beat] [--no-split 1] [--out <dir>] [--timeout 60]
  *
  * Boots the real app in headless Chromium (as scnet-e2e.mjs does: only the boot CDNs are served
@@ -12,10 +12,11 @@
  */
 import fs from "node:fs"; import path from "node:path"; import http from "node:http"; import os from "node:os";
 import { createRequire } from "node:module";
+import { routeOffline } from "./offline.mjs";
 
 const arg = (k, d) => { const i = process.argv.indexOf("--" + k); return i > 0 ? process.argv[i + 1] : d; };
 const DEPS = arg("deps"), INPUT = arg("input");
-if (!DEPS || !INPUT) { console.error("--deps <dir> and --input <file> are required"); process.exit(2); }
+if (!INPUT) { console.error("--input <file> is required"); process.exit(2); }
 const OUT = arg("out", fs.mkdtempSync(path.join(os.tmpdir(), "split-mem-"))); fs.mkdirSync(OUT, { recursive: true });
 const TIMEOUT_MIN = +arg("timeout", 60), PRE = String(arg("pre", "")).split(",").filter(Boolean);
 // --repo: serve another checkout (e.g. a worktree of the previous commit) to compare before/after
@@ -46,13 +47,7 @@ const flush = setInterval(() => { try { fs.writeFileSync(path.join(OUT, "mem.jso
 
 const browser = await chromium.launch({ executablePath: arg("chromium", undefined), args: ["--enable-features=SharedArrayBuffer", "--js-flags=--expose-gc"] });
 const ctx = await browser.newContext({ ...(arg("ua") ? { userAgent: arg("ua") } : {}) });
-const ALL = fs.readFileSync(path.join(DEPS, "all.mjs"), "utf8"), BABEL = fs.readFileSync(path.join(DEPS, "babel.min.js"));
-const js = (body) => ({ status: 200, contentType: "text/javascript", headers: { "access-control-allow-origin": "*" }, body });
-await ctx.route("https://esm.sh/__e2e/all.mjs", (r) => r.fulfill(js(ALL)));
-await ctx.route(/^https:\/\/esm\.sh\/react@18\.3\.1(\?.*)?$/, (r) => r.fulfill(js('export * from "/__e2e/all.mjs"; export { React as default } from "/__e2e/all.mjs";')));
-await ctx.route(/^https:\/\/esm\.sh\/react-dom@18\.3\.1\/client.*/, (r) => r.fulfill(js('import { createRoot, hydrateRoot } from "/__e2e/all.mjs"; export { createRoot, hydrateRoot }; export default { createRoot, hydrateRoot };')));
-await ctx.route("https://unpkg.com/@babel/standalone@7.25.6/babel.min.js", (r) => r.fulfill({ ...js(""), body: BABEL }));
-await ctx.route(/^https:\/\/cdnjs\.cloudflare\.com\//, (r) => r.abort());
+const off = await routeOffline(ctx, { deps: DEPS });  // offline.mjs: Babel local, fonts stubbed, all else refused
 if (arg("compact", null) !== null) await ctx.addInitScript(() => { try { localStorage.setItem("ttp:stems:compact", "1"); } catch (_) {} });
 if (arg("fast", null) !== null) await ctx.addInitScript(() => { try { localStorage.setItem("ttp:stems:fast", "1"); } catch (_) {} });
 const page = await ctx.newPage();
