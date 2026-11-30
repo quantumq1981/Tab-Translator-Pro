@@ -129,9 +129,9 @@ errors — 11/11.
 - **A wrong score is only partly rescued.** With 40 % of bars wrong the linked chart (81 %) still
   beats the audio alone (78 %) and the file (≈ 55 %), but it is not the truth. The review list is where
   that gets fixed.
-- **Form changes the score doesn't write** (an extra chorus, a cut verse, D.S. al coda) are not jumps
-  the aligner can take — it is monotonic. `|: :|` and 1st/2nd endings are unrolled; anything else, edit
-  the file or expect the unmatched part to be skipped or squeezed.
+- ~~**Form changes the score doesn't write** (an extra chorus, a cut verse, D.S. al coda) are not jumps
+  the aligner can take — it is monotonic.~~ **Followed since 2026-11-30** (form-aware link, last section):
+  jumps at section / repeat / page / 4-bar phrase starts.
 - **Very different tempo markings** (a score at 120 for a 98 record) fall back on the tracker grids;
   a ×⅔/×1.5 ratio is handled, an arbitrary one only through DTW steps.
 - **Recording-side quality still matters**: drum/bass bleed costs ~5 points even with the score
@@ -148,7 +148,8 @@ errors — 11/11.
 4. **Play-along on the better aligner**: ChartPanel's 🎯 Auto-align (the older event-level DTW) can
    use `linkScoreToAudio` and get the fine pass + transposition search.
 5. **Personal calibration**: every linked pair is labelled training data for the audio decoder on the
-   owner's own music (thresholds, template weights) — the honest route past the audio-only ceiling.
+   owner's own music (thresholds, template weights) — the honest route past the audio-only ceiling. The
+   correction log (2026-11-30) now collects the labels; the experiment waits for real ones.
 6. **Family**: Chord Sheet Maker Pro playing the recording with the chart needs the audio to cross
    apps — too big for localStorage; the planned OPFS handoff (Wave 1 #4) is the carrier.
 
@@ -495,5 +496,88 @@ and a 2 s lead-in → Scan 12 bars → link "score bars 1–12 · ♩≈100 · m
 = the recording's Am, Score bar 6 = the page's Em → Unlink → "Use the scanned chart" links again; 10/10, no
 console errors.
 
-**Not built:** learning from corrections (a later experiment — would need real paired data); a multi-page scan
-links as one chart, so a D.S./repeat the page prints but the recording skips still trips the monotonic link.
+**Not built (then):** learning from corrections; a D.S./repeat across pages tripped the monotonic link — both
+addressed in the next section.
+
+
+---
+
+## Built 2026-11-30 — the link follows the recording's form; repeats read the same; corrections are kept
+
+*Code: `engine.tsx` "SCORE ↔ RECORDING LINK" (`linkJumpDTW`, `linkFormBlocks`, `linkOrderFromPath`,
+`linkOrderOpts`, `linkTieKeyAt`; the form pass in `linkScoreToAudio`), "SECTION-CONSISTENT CHORDS"
+(`tieChordEvidence`, `sectionTieKeyAt`, `_consistentPass`), "CORRECTION LOG" (`correctionsFromCommit`,
+`correctionsFromRemoval`, `correctionPatterns`, `sameCorrectionTargets`, `appendCorrections`);
+`chordPageScore` marks page turns (`bar.pageStart`). UI: the link panel's "↩" line, `CorrectionsNote`, the
+"Change all" toast. Guards: `tests/form-link.mjs`. Bench: `tests/bench/formlink.mjs`.*
+
+### 1. Form-aware link (JumpDTW)
+
+The beat-level DTW now may also **leave the page at the end of a block and enter it at the start of any
+other block** (Fremerey, Müller & Clausen 2010), each jump costing `jumpPenalty` (4 beats of mismatch).
+Blocks start at section labels, repeat starts, the bar after a repeat end, a seam in the unrolled order, a
+**scan's page turns**, and — on a page with fewer marks than that — every 4 bars. The jump path may finish
+at a block end for free (after a D.S. the page's end was already played); it is adopted only when it beats
+the plain link's own total by `formMinGain` (2). Its bar order then replaces the unrolled order and the
+whole link is redone monotonically on it, so the fine pass, the snap, the chord prior, the chart
+(`sourceBar` kept), score-informed tab, stems × parts and score lyrics all follow the performed form with no
+further change (`link.order`, `linkOrderOpts`). The panel says which jumps it followed ("bar 16 → bar 5 at
+0:33, back").
+
+**Measured — `node bench/formlink.mjs --split test`** (14 held-out songs × clean / bleed; a 16-bar page with
+its marks stripped, played as written / with a D.S. back to bar 5 for 8 bars / with the last 8 bars again /
+with bars 5–8 cut, tempo-warped; root / majmin / sevenths %, "bars right" = the right written bar at the
+right performance position within 0.3 s):
+
+| form | plain link | **form-aware** | bars right (plain → form) |
+|---|---|---|---|
+| as written (control) | 85.2 / 86.0 / 84.2 | 85.2 / 86.0 / 84.2 — no jump in 26/26 | 93.8 → 93.8 % |
+| D.S. | 81.5 / 82.2 / 79.5 | **85.3 / 86.2 / 84.4** | 57.4 → 87.8 % |
+| extra chorus | 81.0 / 81.7 / 77.9 | **84.5 / 85.3 / 83.1** | 57.7 → 89.4 % |
+| cut verse | 80.9 / 81.3 / 77.1 | **83.1 / 84.2 / 81.9** | 5.4 → 78.2 % |
+
+Dev split (tuning): same picture (cut 83.6 → 88.5 root, 3.5 → 84.6 % bars right). On `bench/scorelink.mjs`
+(scores with 20 % / 40 % wrong bars) the form pass makes **no** jump and the numbers are identical with it off
+(`--form 0`): dodging one wrong bar would take two jumps. Misses: the jump is found in 20–26 of 26 runs; on
+a blues (Blues for Alice, Cheryl) the 4-bar phrases are so alike that the D.S. was read as 12 → 1 instead of
+16 → 5 — a lookalike phrase, so the bar numbers there are off.
+
+### 2. One reading for every repeat
+
+A section heard again used to be decoded on its own: where two chords were close (G 42 % / Gmaj7 38 %) noise
+picked, and the chorus flipped between them. `tieChordEvidence` blends the decoder's evidence across beats
+that are **the same moment of the same written bar** (`linkTieKeyAt`: written bar + half beat, on any linked
+chart where a bar is played twice — `|: :|`, D.S., an extra pass): E′ = ½·E + ½·mean. One pass that clearly
+plays something else still wins on its own half; a coin-flip becomes one call everywhere. Held-out: the two
+passes agree **72.4 → 94.3 %** (D.S.) and **68.2 → 90.0 %** (extra) of the time; +0.5 root over the form link
+without ties. On by default when linked (`opts.consistent: false` turns it off).
+
+**Without a score it does not work yet — measured, not shipped:** tying the repeats of *detected* sections
+(`detectSections`, `opts.consistent: true`) **lost 1.3–2.4 root points** and made the passes agree *less*
+(72 → 68 %): detected boundaries sit on beats, not downbeats, and instances differ in length, so the "same
+beat" isn't. What ships instead for a recording on its own (stems): **one correction, every repeat** — after
+you change Gmaj7 → G in the review list, a toast offers "Change all" for every other chord the reader called
+Gmaj7 that had G among its candidates (`sameCorrectionTargets`; only the decoder's own candidates are written,
+reviewed chords are left alone). The reliable route to a consistent chart of a stem is still to link a
+score or a scanned chart, which knows exactly which bars repeat.
+
+### 3. Correction log — every fix kept as data
+
+Every review-list choice, confirm and delete writes a record (what the reader said, its probability and
+candidates, what you chose, the rank of your choice, the song, linked or not) to a per-device log
+(`ttp:corrections:v1`, newest 3000, ⬇ Export as JSON). `correctionPatterns` groups them without the key
+("maj7 → major, same root", "minor → major, root a minor 3rd up", "major chord deleted") and marks a pattern
+**systematic** at ≥ 3 corrections over ≥ 2 songs; the line under the review list names the most common one.
+That is how a recurring mistake becomes an engine fix with its examples, instead of being met song after
+song. Learning from it (a re-ranker / calibration on the owner's own music) needs the records paired with
+their recordings (the Library keeps the files): the next experiment once a few hundred real corrections exist.
+
+### Also found
+`bench/scorelink.mjs` defaulted to score weight 1.0 ("Score"), while every number above and in the earlier
+sections is at 0.3 (Balanced, the app default) — a 20 %-wrong file trusted fully reads ~72 % root and looked
+like a regression. The default is now 0.3.
+
+```
+node bench/formlink.mjs --split dev|test [--conds clean,bleed] [--bars 16] [--variants audio,audioCons,plainLink,formNoTie,formLink]
+node bench/scorelink.mjs --split dev [--form 0] [--quick 1]
+```

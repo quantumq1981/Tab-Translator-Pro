@@ -240,6 +240,11 @@ import {
   resampleTo,
   audioEventsToScore,
   commitChordChoices,
+  correctionsFromCommit,
+  correctionsFromRemoval,
+  correctionPatterns,
+  appendCorrections,
+  sameCorrectionTargets,
   autoResolveChords,
   reopenAutoChords,
   removeChordEvents,
@@ -5572,6 +5577,9 @@ function ScoreLinkPanel({ C, file, res, busy, follow, onFollow, onPick, openName
           📄 <b style={{ color: C.text }}>{file && file.name}</b> linked — score bars {bars.length ? `${bars[0].index + 1}–${bars[bars.length - 1].index + 1}` : "–"} ↔ {fmt(lk.coverage.audioFrom)}–{fmt(lk.coverage.audioTo)} of the recording · ♩≈<b style={{ color: C.amber }}>{Math.round(lk.tempo)}</b>{lk.scoreTempo ? ` (score says ${lk.scoreTempo})` : ""}
           {" · "}{lk.transpose ? <b style={{ color: C.amber }}>recording is {lk.transpose > 0 ? "+" : ""}{lk.transpose} semitone{Math.abs(lk.transpose) === 1 ? "" : "s"} from the score (capo / transposed file) — the chart is in the recording's key</b> : "same key"}
           {" · "}match <b style={{ color: C.green }}>{pct(lk.confidence)}</b>{lk.runnerUp ? <span title="similarity at the best WRONG transposition — the gap is how sure the link is"> (next best key {pct(lk.runnerUp.confidence)})</span> : null}
+          {lk.form && lk.form.jumps && lk.form.jumps.length > 0 && <>
+            <br /><span data-link-form>↩ The recording doesn't play the page front to back — followed it: {lk.form.jumps.map((j, i) => <span key={i}>{i ? ", " : ""}<b style={{ color: C.amber }}>bar {j.fromBar} → bar {j.toBar}</b> at {fmt(j.sec)} ({j.back ? "back — a repeat / D.S. / an extra pass" : "forward — a cut"})</span>)}. The chart plays the bars in that order; bars heard twice are read as one.</span>
+          </>}
           {res.agreement != null && <>
             <br />The recording agrees with the score <b style={{ color: C.green }}>{pct(res.agreement)}</b> of the time{res.disagreements ? <> — <b style={{ color: C.amber }}>{res.disagreements}</b> chord{res.disagreements === 1 ? "" : "s"} differ: they're in the review list with the score's chord one tap away.</> : "."}
           </>}
@@ -5829,7 +5837,18 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
   // Review: batch-commit choices on the SOURCE events (pure engine commitChordChoices), so
   // the chart re-quantises and every export carries them. ⚡ Auto resolves every uncertain
   // chord with the decoder's best match (autoResolveChords); off puts them back in review.
-  const commitChoices = (picks) => setRaw((evs) => commitChordChoices(evs, picks));
+  const corrCtx = () => ({ song: name || null, source: linkRes && linkRes.link && linkRes.link.ok ? "linked" : "audio", vocabulary: vocab });
+  const commitChoices = (picks, opts = {}) => {
+    corrLog(correctionsFromCommit(raw, picks, corrCtx()));
+    setRaw((evs) => commitChordChoices(evs, picks));
+    if (opts.noOffer) return;
+    // the same call elsewhere (a repeat of the section, read the same wrong way) — one tap fixes them all
+    const changed = picks.filter((pk) => raw[pk.index] && pk.symbol != null && pk.symbol !== raw[pk.index].symbol);
+    const pairs = [...new Map(changed.map((pk) => [raw[pk.index].symbol + "→" + pk.symbol, { from: raw[pk.index].symbol, to: pk.symbol }])).values()];
+    const done = picks.map((pk) => pk.index);
+    const more = pairs.flatMap((pr) => sameCorrectionTargets(raw, pr.from, pr.to, done).map((index) => ({ index, symbol: pr.to })));
+    if (more.length && pairs.length === 1) showToast({ text: `${pairs[0].from} → ${pairs[0].to} also fits ${more.length} other place${more.length === 1 ? "" : "s"} the reader called ${pairs[0].from}.`, action: { label: "Change all", fn: () => commitChoices(more, { noOffer: true }) } });
+  };
   const toggleAuto = () => setAutoPick((v) => {
     const n = !v; autoPickRef.current = n;
     try { localStorage.setItem("ttp:autoPick", n ? "1" : "0"); } catch (_) {}
@@ -5848,7 +5867,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
     if (readSeen.current !== k) { readSeen.current = k; const s = ref.current; if (s.cur && kind === "chords") holdRead("Reading settings changed", () => { setOverrides({}); run(s.cur, s.sr, kind); }); }
   }, [songKey, keyUse, changes]);
   // Review list: delete chords (the one before rings on) / merge every chord shorter than a beat
-  const removeChords = (idx) => { setCuts((n) => n + ((idx && idx.length) || 1)); setRaw((evs) => removeChordEvents(evs, idx)); };
+  const removeChords = (idx) => { corrLog(correctionsFromRemoval(raw, idx, corrCtx())); setCuts((n) => n + ((idx && idx.length) || 1)); setRaw((evs) => removeChordEvents(evs, idx)); };
   const mergeShort = () => { setCuts((n) => n + 1); setRaw((evs) => mergeShortChords(evs, 60 / Math.max(30, bpm || 120) * 0.95)); };
   const toggleIsolate = () => guardRead(isolate ? "Turning vocal isolation off" : "Isolating the vocals", () => { const v = !isolate; setIsolate(v); setOverrides({}); prepare(v, kind); });
   /* Per-voice ML note transcription (basic-pitch). Pure-JS multi-F0 can't do dense vocal
@@ -6462,6 +6481,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
             </div>
           )}
           <ChordReview events={raw} C={C} fmt={fmt} onSeek={(t) => play(t)} onCommit={commitChoices} auto={autoPick} onAuto={toggleAuto} onRemove={removeChords} onMergeShort={mergeShort} beatSec={60 / Math.max(30, bpm || 120)} />
+          <CorrectionsNote C={C} />
           <ChartPanel score={audioScore} vocabPicker={false} lyricMap={linkLyrics} title={name || "Audio stem"} meta={linked
               ? `${audioScore.bars.length} bars (the score's) · ♩≈${Math.round(linked.tempo)} (follows the recording) · from audio + ${linkFile ? linkFile.name : "score"}${songKey ? ` · read in ${songKey}` : ""}`
               : `${audioScore.bars.length} bars · ♩=${bg.grid.follow ? "~" + Math.round(bpm) + " (follows the performance)" : +bpm.toFixed(1)} · from audio${songKey ? ` · read in ${songKey}` : ""}`} C={C} useSharp={useSharp} overrides={overrides} setOverrides={setOverrides} selKey="" onPick={() => {}}
@@ -7081,6 +7101,42 @@ function DrumChartView({ C, hits, model, timeline, bpm, bpb, base, fullKit, note
  * candidate via the pure engine `commitChordChoices`. ⚡ Auto commits the decoder's own best
  * choice for every uncertain chord automatically (`autoResolveChords`); those rows stay
  * listed as "auto" so the choice can still be audited or changed. Pure presentational. */
+/* CORRECTION LOG (per device). Every review-list choice / confirm / delete is kept as a labelled
+ * example (engine correctionsFromCommit / correctionsFromRemoval) under `ttp:corrections:v1`, capped
+ * at 3000 records. correctionPatterns turns it into the confusions that RECUR, so a systematic
+ * mistake is visible (and exportable for the engine work) instead of being met song after song. */
+const CORR_KEY = "ttp:corrections:v1";
+const _corrListeners = new Set();
+function corrLoad() { try { const v = JSON.parse(localStorage.getItem(CORR_KEY) || "[]"); return Array.isArray(v) ? v : []; } catch (_) { return []; } }
+function corrLog(records) {
+  if (!records || !records.length) return;
+  try { localStorage.setItem(CORR_KEY, JSON.stringify(appendCorrections(corrLoad(), records.map((r) => ({ ...r, ts: Date.now() }))))); } catch (_) {}
+  for (const f of _corrListeners) { try { f(); } catch (_) {} }
+}
+function corrClear() { try { localStorage.removeItem(CORR_KEY); } catch (_) {} for (const f of _corrListeners) { try { f(); } catch (_) {} } }
+function CorrectionsNote({ C }) {
+  const [log, setLog] = useState(corrLoad);
+  useEffect(() => { const f = () => setLog(corrLoad()); _corrListeners.add(f); return () => _corrListeners.delete(f); }, []);
+  const changed = log.filter((r) => r.kind !== "confirm");
+  if (!changed.length) return null;
+  const pats = correctionPatterns(log), sys = pats.filter((p) => p.systematic);
+  const top = sys[0] || pats[0];
+  const exportLog = () => {
+    const blob = new Blob([JSON.stringify({ v: 1, exported: new Date().toISOString(), records: log, patterns: pats }, null, 1)], { type: "application/json" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "chord-corrections.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  };
+  const clear = () => { const keep = corrLoad(); corrClear(); showToast({ text: "Correction log cleared.", action: { label: "Undo", fn: () => { try { localStorage.setItem(CORR_KEY, JSON.stringify(keep)); } catch (_) {} for (const f of _corrListeners) f(); } } }); };
+  return (
+    <div style={{ fontSize: TYPE.xs, color: C.dim, margin: "4px 0 8px", lineHeight: 1.5 }} data-corrections>
+      📝 Your corrections on this device: <b style={{ color: C.text }}>{changed.length}</b>
+      {top && <> · most common: <b style={{ color: sys.length ? C.amber : C.text }}>{top.describe}</b> ({top.count}×{top.songs > 1 ? `, ${top.songs} songs` : ""}{top.examples.length ? `, e.g. ${top.examples.slice(0, 2).join(", ")}` : ""})</>}
+      {sys.length ? <> — a pattern the reader keeps getting wrong.</> : null}{" "}
+      <button onClick={exportLog} style={{ ...chip(C), padding: "1px 8px" }} aria-label="Export the correction log">⬇ Export</button>{" "}
+      <button onClick={clear} style={{ ...chip(C), padding: "1px 8px" }} aria-label="Clear the correction log">Clear</button>
+    </div>
+  );
+}
+
 function ChordReview({ events, C, fmt, onSeek, onCommit, auto, onAuto, onRemove, onMergeShort, beatSec }) {
   const [open, setOpen] = useState(false);
   const [sel, setSel] = useState(() => new Set());

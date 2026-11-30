@@ -1,5 +1,5 @@
 /* Score ↔ recording link benchmark.
- *   node bench/scorelink.mjs [--split dev|test] [--conds clean,noise,bleed] [--sec 60] [--weights 0.3,1,2]
+ *   node bench/scorelink.mjs [--split dev|test] [--conds clean,noise,bleed] [--sec 60] [--weights 0.3,1,2] [--form 0] [--quick 1]
  *
  * Each corpus comp part is rendered (lib.renderPart) with a TEMPO WARP the score does not know
  * about (±6 % sine over 12 bars, one bar 20 % slower — rubato), as a 60 s excerpt starting at the
@@ -19,7 +19,7 @@ const eng = await L.loadEngine(args.engine ? path.resolve(args.engine) : undefin
 const cacheDir = path.join(L.here, ".cache-link"); fs.mkdirSync(cacheDir, { recursive: true });
 const CONDS = (args.conds || "clean,noise,bleed").split(",");
 const SEC = +(args.sec || 60);
-const WEIGHTS = (args.weights || "1").split(",").map(Number);
+const WEIGHTS = (args.weights || "0.3").split(",").map(Number);   // 0.3 = Balanced, the app default (docs quote this)
 const SONGS = L.CORPUS.map((c, i) => [...c, i]).filter(([, , , i]) => args.split === "dev" ? i % 2 === 0 : args.split === "test" ? i % 2 === 1 : true).slice(0, +(args.songs || 99));
 
 function warped(score) {
@@ -101,7 +101,7 @@ for (const cond of CONDS) for (const [file, part, inst, ci] of SONGS) {
   const sub = (sc) => ({ ...sc, bars: sc.bars.slice(Math.max(0, inEx[0] - 2), inEx[inEx.length - 1] + 3) });
   it.score = sub(it.score);
   const fr = eng.nnlsChromagram(ds, sr0, {});
-  const base = { vocabulary: "chart", _frames: fr, tempo: it.score.tempo, unroll: false };   // the renderer plays bars as written
+  const base = { vocabulary: "chart", _frames: fr, tempo: it.score.tempo, unroll: false, ...(args.form === "0" ? { form: false } : {}) };   // the renderer plays bars as written
   const run = (k, f) => { const r = f(); add(`${k}|${cond}`, L.score(gt, r.events || [], eng.QUALITIES, total)); return r; };
   run("audio", () => eng.analyzeAudioChordsV2(ds, sr0, base));
   const bars = (lk) => {           // alignment error at bar lines inside the excerpt (bar index = written order; corpus parts have repeats unrolled? use sourceBar)
@@ -119,6 +119,7 @@ for (const cond of CONDS) for (const [file, part, inst, ci] of SONGS) {
     run("corrupt40" + tag, () => eng.analyzeAudioWithScore(ds, sr0, [{ score: corrupt(it.score, 0.4, 91 + ci), name: "comp" }], { ...base, scoreWeight: w, force: true }));
   }
   // a chord chart instead of the score (Scan): with the page's ♩ marking, and with none (most scans)
+  if (eng.chordChartScore && args.quick !== "1") {
   const chart = chartFromScore(it.score), chartBad = corrupt(chart, 0.2, 77 + ci);
   const ch = run("chart", () => eng.analyzeAudioWithScore(ds, sr0, [{ score: chart, name: "chart" }], { ...base, scoreWeight: WEIGHTS[0], force: true }));
   if (ch.link && ch.link.ok) { alignErr.chart = alignErr.chart || []; alignErr.chart.push(...bars(ch.link)); }
@@ -126,6 +127,8 @@ for (const cond of CONDS) for (const [file, part, inst, ci] of SONGS) {
   if (chN.link && chN.link.ok) { alignErr.chartNoTempo = alignErr.chartNoTempo || []; alignErr.chartNoTempo.push(...bars(chN.link)); }
   run("chartScore", () => eng.analyzeAudioWithScore(ds, sr0, [{ score: chart, name: "chart" }], { ...base, tempo: 0, scoreWeight: 1, force: true }));
   run("chartCorrupt20", () => eng.analyzeAudioWithScore(ds, sr0, [{ score: chartBad, name: "chart" }], { ...base, tempo: 0, scoreWeight: WEIGHTS[0], force: true }));
+  }
+  if (args.quick === "1") { process.stderr.write(`${cond} ${file}\n`); continue; }
   const be = run("blindExact", () => eng.analyzeAudioWithScore(ds, sr0, [{ score: it.score, name: "comp" }], { ...base, scoreWeight: 50, scoreBassWeight: 10, force: true }));
   if (args.diag) {
     const at = (segs, t) => { for (const g of segs) if (t >= g.t0 && t < g.t1) return g.label; return null; };
