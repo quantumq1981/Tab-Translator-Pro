@@ -5625,6 +5625,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
   const [abcExt, setAbcExt] = useAbcExt();               // .abc vs .abc.txt (Apple reads .abc as Alembic 3D — see useAbcExt)
   const [abcCopied, setAbcCopied] = useState(false);
   const [raw, setRaw] = useState([]);                // raw engine events (chords: {symbol,midis,…}; notes: {note,…})
+  const rawRef = useRef(raw); rawRef.current = raw;  // the CURRENT events for actions that run later (a toast's Change all)
   /* UX review 2026-11-26 #2: a re-read (other settings, another score link, Chords/Notes/Drums, Isolate) replaces the
    * reading, and with it every chord edit — typed overrides, review-list choices, deleted/merged chords. With edits
    * on the chart nothing re-reads silently: an action asks first; a changed setting waits, and the bar says the chart
@@ -5847,7 +5848,14 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
     const pairs = [...new Map(changed.map((pk) => [raw[pk.index].symbol + "→" + pk.symbol, { from: raw[pk.index].symbol, to: pk.symbol }])).values()];
     const done = picks.map((pk) => pk.index);
     const more = pairs.flatMap((pr) => sameCorrectionTargets(raw, pr.from, pr.to, done).map((index) => ({ index, symbol: pr.to })));
-    if (more.length && pairs.length === 1) showToast({ text: `${pairs[0].from} → ${pairs[0].to} also fits ${more.length} other place${more.length === 1 ? "" : "s"} the reader called ${pairs[0].from}.`, action: { label: "Change all", fn: () => commitChoices(more, { noOffer: true }) } });
+    /* Change all re-finds its targets in the events as they are WHEN tapped: a delete / merge / review
+     * while the toast is up shifts indices, and a stale index could rewrite an unrelated chord. */
+    if (more.length && pairs.length === 1) showToast({ text: `${pairs[0].from} → ${pairs[0].to} also fits ${more.length} other place${more.length === 1 ? "" : "s"} the reader called ${pairs[0].from}.`, action: { label: "Change all", fn: () => {
+      const cur = rawRef.current, now = sameCorrectionTargets(cur, pairs[0].from, pairs[0].to).map((index) => ({ index, symbol: pairs[0].to }));
+      if (!now.length) return;
+      corrLog(correctionsFromCommit(cur, now, corrCtx()));
+      setRaw((evs) => (evs === cur ? commitChordChoices(evs, now) : commitChordChoices(evs, sameCorrectionTargets(evs, pairs[0].from, pairs[0].to).map((index) => ({ index, symbol: pairs[0].to })))));
+    } } });
   };
   const toggleAuto = () => setAutoPick((v) => {
     const n = !v; autoPickRef.current = n;

@@ -147,6 +147,16 @@ section("correction log");
   const rel = eng.correctionPatterns(eng.correctionsFromCommit([{ symbol: "Am", alternatives: [{ symbol: "C", prob: 0.3 }] }], [{ index: 0, symbol: "C" }]));
   expect(/root a minor 3rd up/.test(rel[0].describe), `relative minor → major is named (${rel[0].describe})`);
   const song = [{ symbol: "Gmaj7", alternatives: [{ symbol: "G" }] }, { symbol: "C" }, { symbol: "Gmaj7", alternatives: [{ symbol: "G" }] }, { symbol: "Gmaj7", alternatives: [{ symbol: "Em" }] }, { symbol: "Gmaj7", reviewed: true, alternatives: [{ symbol: "G" }] }];
+  {
+    // the toast's Change all after a delete: indices found before the delete now point at another chord
+    const before = [{ symbol: "Gmaj7", alternatives: [{ symbol: "G" }] }, { symbol: "Am" }, { symbol: "Am7", alternatives: [{ symbol: "G" }] }, { symbol: "Gmaj7", alternatives: [{ symbol: "G" }] }];
+    const stale = eng.sameCorrectionTargets(before, "Gmaj7", "G", [0]);                 // [3]
+    const after = eng.removeChordEvents(before, [1]);                                   // the Am deleted while the toast is up
+    const wrong = eng.commitChordChoices(after, stale.map((index) => ({ index, symbol: "G" })));
+    const fresh = eng.commitChordChoices(after, eng.sameCorrectionTargets(after, "Gmaj7", "G").map((index) => ({ index, symbol: "G" })));
+    expect(JSON.stringify(stale) === "[3]" && after.length === 3 && after[2].symbol === "Gmaj7" && wrong[2].symbol === "Gmaj7", `stale indices miss the target after a delete (${wrong.map((e) => e.symbol)})`);
+    expect(fresh.filter((e) => e.symbol === "G").length === 2 && fresh.some((e) => e.symbol === "Am7"), `re-found targets change only the remaining Gmaj7s (${fresh.map((e) => e.symbol)})`);
+  }
   expect(JSON.stringify(eng.sameCorrectionTargets(song, "Gmaj7", "G", [0])) === "[2]", "change-all: only the same call, offering the chosen chord, not reviewed, not the one just changed");
   const log = eng.appendCorrections(new Array(10).fill({ kind: "confirm" }), a, 11);
   expect(log.length === 11 && log[10] === a[2], "the log keeps the newest records up to its cap");
@@ -158,6 +168,7 @@ section("UI contract");
   expect(/function CorrectionsNote/.test(uiSrc) && /<CorrectionsNote C=\{C\} \/>/.test(uiSrc), "the correction note sits under the review list");
   expect(/corrLog\(correctionsFromCommit\(raw, picks/.test(uiSrc) && /corrLog\(correctionsFromRemoval\(raw, idx/.test(uiSrc), "commits and deletes are logged (outside state updaters)");
   expect(/sameCorrectionTargets\(raw, pr\.from, pr\.to, done\)/.test(uiSrc) && /label: "Change all"/.test(uiSrc), "one correction offers to change every repeat of the same call");
+  expect(/const cur = rawRef\.current, now = sameCorrectionTargets\(cur,/.test(uiSrc), "Change all re-finds its targets in the current events when tapped (no stale indices)");
   expect(/ttp:corrections:v1/.test(uiSrc) && /appendCorrections\(corrLoad\(\)/.test(uiSrc), "per-device log, bounded");
   expect(!/window\.(alert|confirm|prompt)\(/.test(uiSrc), "no alert / confirm / prompt");
 }
