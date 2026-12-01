@@ -1,0 +1,225 @@
+Title: Guard
+Key: E
+Time: 2/4
+Tempo: 100
+Tuning: Standard
+
+- Chart
+E | A | % | E |
+% | A | % | E |
+% | D | A | E |
+% | % | B | A |
+E | % | B | A |
+% | % | % | E |
+% | B_C#m | A | E |
+B | A | E | % |
+B | A | % | % |
+% | E | % | A |
+% | B | A | E |
+A | B | A | E |
+A | % | F#m7 | % |
+E | A | E | A |
+E | A | E | A |
+E | A | E | A |
+E | A | E | A |
+E | A | E | A |
+E | A | E | A |
+E | A | E | A |
+E | A | E | A |
+E | A | E | A |
+E | A | E | A |
+E | A | E | A |
+E | A | E | A |
+E | A | E | A |
+E | A | E | A |
+E | A | E | A |
+E | A | E | A |
+E | A | E | A |
+E | A | E | A |
+E | B_C#m_A | E | B |
+A | E | % | B |
+A | % | % | % |
+E | % | A | % |
+B | A | E | A |
+B | A | E | A |
+% | Esus4/B | % | E |
+A | % | E | % |
+A | % | E | % |
+D | A | % | E |
+% ||
+{tab
+  E: 0,0,1,2,2,0
+  A: 0,2,2,2,0,x
+  D: 2,3,2,0,x,x
+  B: 2,4,4,4,2,x
+  C#m: 4,5,6,6,4,x
+  F#m7: 2,2,2,2,4,2
+  Esus4/B: 0,0,2,2,2,x
+}
+{hybrid
+  bar1: 1:h(E)
+  bar2: 1:h(A)
+  bar3: 1:h(A)
+  bar4: 1:h(E)
+  bar5: 1:h(E)
+  bar6: 1:h(A)
+  bar7: 1:h(A)
+  bar8: 1:h(E)
+  bar9: 1:h(E)
+  bar10: 1:h(D)
+  bar11: 1:h(A)
+  bar12: 1:h(E)
+  bar13: 1:h(E)
+  bar14: 1:h(E)
+  bar15: 1:h(B)
+  bar16: 1:h(A)
+  bar17: 1:h(E)
+  bar18: 1:h(E)
+  bar19: 1:h(B)
+  bar20: 1:h(A)
+  bar21: 1:h(A)
+  bar22: 1:h(A)
+  bar23: 1:h(A)
+  bar24: 1:h(E)
+  bar25: 1:h(E)
+  bar26: 1:q(B) 2:q(C#m)
+  bar27: 1:h(A)
+  bar28: 1:h(E)
+  bar29: 1:h(B)
+  bar30: 1:h(A)
+  bar31: 1:h(E)
+  bar32: 1:h(E)
+  bar33: 1:h(B)
+  bar34: 1:h(A)
+  bar35: 1:h(A)
+  bar36: 1:h(A)
+  bar37: 1:h(A)
+  bar38: 1:h(E)
+  bar39: 1:h(E)
+  bar40: 1:h(A)
+  bar41: 1:h(A)
+  bar42: 1:h(B)
+  bar43: 1:h(A)
+  bar44: 1:h(E)
+  bar45: 1:h(A)
+  bar46: 1:h(B)
+  bar47: 1:h(A)
+  bar48: 1:h(E)
+  bar49: 1:h(A)
+  bar50: 1:h(A)
+  bar51: 1:h(F#m7)
+  bar52: 1:h(F#m7)
+  bar53: 1:w(E)
+  bar54: 1:w(A)
+  bar55: 1:w(E)
+  bar56: 1:w(A)
+  bar57: 1:w(E)
+  bar58: 1:w(A)
+  bar59: 1:w(E)
+  bar60: 1:w(A)
+  bar61: 1:w(E)
+  bar62: 1:w(A)
+  bar63: 1:w(E)
+  bar64: 1:w(A)
+  bar65: 1:w(E)
+  bar66: 1:w(A)
+  bar67: 1:w(E)
+  bar68: 1:w(A)
+  bar69: 1:w(E)
+  bar70: 1:w(A)
+  bar71: 1:w(E)
+  bar72: 1:w(A)
+  bar73: 1:w(E)
+  bar74: 1:w(A)
+  bar75: 1:w(E)
+  bar76: 1:w(A)
+  bar77: 1:w(E)
+  bar78: 1:w(A)
+  bar79: 1:w(E)
+  bar80: 1:w(A)
+  bar81: 1:w(E)
+  bar82: 1:w(A)
+  bar83: 1:w(E)
+  bar84: 1:w(A)
+  bar85: 1:w(E)
+  bar86: 1:w(A)
+  bar87: 1:w(E)
+  bar88: 1:w(A)
+  bar89: 1:w(E)
+  bar90: 1:w(A)
+  bar91: 1:w(E)
+  bar92: 1:w(A)
+  bar93: 1:w(E)
+  bar94: 1:w(A)
+  bar95: 1:w(E)
+  bar96: 1:w(A)
+  bar97: 1:w(E)
+  bar98: 1:w(A)
+  bar99: 1:w(E)
+  bar100: 1:w(A)
+  bar101: 1:w(E)
+  bar102: 1:w(A)
+  bar103: 1:w(E)
+  bar104: 1:w(A)
+  bar105: 1:w(E)
+  bar106: 1:w(A)
+  bar107: 1:w(E)
+  bar108: 1:w(A)
+  bar109: 1:w(E)
+  bar110: 1:w(A)
+  bar111: 1:w(E)
+  bar112: 1:w(A)
+  bar113: 1:w(E)
+  bar114: 1:w(A)
+  bar115: 1:w(E)
+  bar116: 1:w(A)
+  bar117: 1:w(E)
+  bar118: 1:w(A)
+  bar119: 1:w(E)
+  bar120: 1:w(A)
+  bar121: 1:w(E)
+  bar122: 1:w(A)
+  bar123: 1:w(E)
+  bar124: 1:w(A)
+  bar125: 1:w(E)
+  bar126: 1:q(B) 2:q(C#m) 3:h(A)
+  bar127: 1:h(E)
+  bar128: 1:h(B)
+  bar129: 1:h(A)
+  bar130: 1:h(E)
+  bar131: 1:h(E)
+  bar132: 1:h(B)
+  bar133: 1:h(A)
+  bar134: 1:h(A)
+  bar135: 1:h(A)
+  bar136: 1:h(A)
+  bar137: 1:h(E)
+  bar138: 1:h(E)
+  bar139: 1:h(A)
+  bar140: 1:h(A)
+  bar141: 1:h(B)
+  bar142: 1:h(A)
+  bar143: 1:h(E)
+  bar144: 1:h(A)
+  bar145: 1:h(B)
+  bar146: 1:h(A)
+  bar147: 1:h(E)
+  bar148: 1:h(A)
+  bar149: 1:h(A)
+  bar150: 1:h(Esus4/B)
+  bar151: 1:h(Esus4/B)
+  bar152: 1:h(E)
+  bar153: 1:h(A)
+  bar154: 1:h(A)
+  bar155: 1:h(E)
+  bar156: 1:h(E)
+  bar157: 1:h(A)
+  bar158: 1:h(A)
+  bar159: 1:h(E)
+  bar160: 1:h(E)
+  bar161: 1:h(D)
+  bar162: 1:h(A)
+  bar163: 1:h(A)
+  bar164: 1:h(E)
+  bar165: 1:h(E)
+}

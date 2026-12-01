@@ -3938,6 +3938,53 @@ expect(!/hopSec: 0\.12, smoothSec: 0\.5, recoverGaps: true/.test(uiSrc), "the ch
   expect(Math.abs(eng.synthVoiceGain(1) - 0.3) < 1e-9 && Math.abs(eng.synthVoiceGain(4) - 0.15) < 1e-9, "per-note gain falls as 1/√n (uncorrelated notes sum in power)");
 }
 
+/* ---- iOS silent switch (2026-12-01): every OUTPUT player holds the "playback" audio session ---- */
+{
+  const ui = fs.readFileSync(UI, "utf8");
+  // A fake navigator.audioSession + a fake AudioContext that accepts any node call (behaviour, not regex).
+  const param = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {} });
+  const node = () => new Proxy({}, { get: (o, k) => (k in o ? o[k] : (k === "connect" || k === "start" || k === "stop" || k === "disconnect") ? () => {} : (o[k] = param())) });
+  let closed = 0;
+  class FakeAC { constructor() { this.currentTime = 0; this.destination = node(); this.state = "running"; }
+    createGain() { return node(); } createOscillator() { return node(); } createBiquadFilter() { return node(); } createDynamicsCompressor() { return node(); }
+    close() { closed++; this.state = "closed"; return Promise.resolve(); } }
+  const navDesc = Object.getOwnPropertyDescriptor(globalThis, "navigator"), winDesc = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const session = { type: "auto" };
+  Object.defineProperty(globalThis, "navigator", { value: { audioSession: session }, configurable: true, writable: true });
+  Object.defineProperty(globalThis, "window", { value: { AudioContext: FakeAC }, configurable: true, writable: true });
+  delete globalThis.__ttpAudioSession;
+  try {
+    const score = { timeSig: [4, 4], bars: [{ number: 1, timeSig: [4, 4], events: [{ symbol: "C", midis: [48, 52, 55], beat: 0, durBeats: 4, qbeat: 0, qdur: 4 }] }] };
+    const ctl = eng.playScore(score, 120);
+    expect(ctl && session.type === "playback", `▶ Play sets audioSession.type = "playback" (got ${session.type})`);
+    ctl.stop();
+    expect(session.type === "auto" && closed === 1, `stopping ▶ Play closes its context and gives the session back (got ${session.type})`);
+    // Two players at once: the session returns only when the LAST one stops (microphone tools aren't left on playback).
+    const a = eng.openPlaybackContext(), b = eng.openPlaybackContext();
+    expect(session.type === "playback", "a playback context claims the session");
+    a.close(); expect(session.type === "playback", "the session stays on playback while another player is still sounding");
+    b.close(); expect(session.type === "auto", "the last player to stop restores the previous session type");
+    a.close(); expect(session.type === "auto" && (globalThis.__ttpAudioSession || { holds: 0 }).holds === 0, "closing twice releases once");
+    // Something else set "play-and-record" first: it is restored, not reset to "auto".
+    session.type = "play-and-record"; const r = eng.claimPlaybackSession(); r();
+    expect(session.type === "play-and-record", "the session's previous type is what comes back");
+    // No audioSession API (Safari < 16.4, Chrome, Firefox): nothing breaks.
+    globalThis.navigator = {}; const c = eng.openPlaybackContext(); c.close();
+    expect(c && typeof eng.claimPlaybackSession()() === "undefined", "without navigator.audioSession playback still works (no-op)");
+  } finally {
+    if (navDesc) Object.defineProperty(globalThis, "navigator", navDesc); else delete globalThis.navigator;
+    if (winDesc) Object.defineProperty(globalThis, "window", winDesc); else delete globalThis.window;
+    delete globalThis.__ttpAudioSession;
+  }
+  // Every OUTPUT player in the UI opens its context through openPlaybackContext; only decode + microphone
+  // contexts are created raw. A new player that calls `new AC()` for output fails here.
+  const raw = [...ui.matchAll(/new AC\(\)/g)].map((m) => ui.slice(Math.max(0, m.index - 900), m.index + 200));
+  const allowed = raw.filter((w) => /getUserMedia|getDisplayMedia|decodeAudioData/.test(w));
+  expect(raw.length === allowed.length, `every raw AudioContext in the UI is a decode or microphone context (${raw.length - allowed.length} output player(s) bypass openPlaybackContext)`);
+  expect((ui.match(/openPlaybackContext\(\)/g) || []).length >= 6, "the six UI output players open their context through openPlaybackContext");
+  expect(/tabSession\.current = claimPlaybackSession\(\)/.test(ui) && /if \(!pl\.playing\) dropTabSession\(\)/.test(ui), "the tab view (alphaTab's own player) claims the session on ▶ and drops it when playback stops");
+}
+
 if (fails.length) {
   console.error("\nFAIL:\n  " + fails.join("\n  "));
   console.error("\nRe-run with --log-tokens to dump the raw extractTokens() stream and diff against the reference.");

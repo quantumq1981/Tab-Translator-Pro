@@ -1,0 +1,24 @@
+Title: Guard
+Key: C
+Time: 4/4
+Tempo: 100
+Tuning: Standard
+
+- Verse
+C_G | Am ||
+- Chorus
+F_C_G | C ||
+- Bridge
+Dm_G | C ||
+{hybrid
+  bar1: 1:h(C) 3:h(G)
+  bar2: 1:w(Am)
+}
+{hybrid
+  bar1: 1:q(F) 2:q(C) 3:q(G)
+  bar2: 1:h(C)
+}
+{hybrid
+  bar1: 1:q(Dm) 4:q(G)
+  bar2: 1:h(C)
+}

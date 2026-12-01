@@ -4397,3 +4397,21 @@ chance + majority + previous-config rows in every table, all chord metrics at a 
 #17 guitar test) sit on both sides, so every held-out chord number so far includes material tuned on. Not
 fixed yet (it changes every reported number — owner's call). GuitarSet test players play the dev pieces (quote
 the zero-shot row). `run.mjs` doesn't compute the chance/majority rows yet.
+
+## iOS silent switch + the export/session guard skill (2026-12-01)
+
+- **Every output player now holds the iOS `"playback"` audio session** (Safari's default "auto" is muted by the
+  ring/silent switch, so ▶ Play, Check by ear and every recording player were silent with it on). Engine:
+  `openPlaybackContext()` (an AudioContext that claims the session and gives it back on `close()`) and
+  `claimPlaybackSession()` (for alphaTab's tab view, which owns its own context). A shared count on
+  `globalThis.__ttpAudioSession` keeps the session while ANY player sounds and restores the previous type after the
+  last, so the microphone tools are never left on "playback". Decode and microphone contexts stay raw.
+  **A new output player must use one of the two** — `npm test` and the guard below fail on any other raw `new AC()`
+  that isn't a decode or microphone context. Device check: `ios-audio-device-check` (CSMP repo).
+- **`.claude/skills/ttp-export-and-session-guard/`** — `node .claude/skills/ttp-export-and-session-guard/scripts/guard.mjs
+  [--corpus] [--repo <checkout>] [--update-golden]`: per-section `{hybrid}` blocks and bar numbers, positions inside
+  each bar's meter, golden CSMPN for 7 scores (incl. its own 3-section 4/4 → 3/4 → 6/8 fixture), and the session
+  behaviour with a fake AudioContext. Known gaps B (meter changes: 55 of 217 corpus parts) and C (two onsets in one
+  slot: 519 bars) are reported, not blocking. Against `fc6355b` (before the section and session fixes) it fails 19
+  checks; on the fixed build 0. **Run it before merging any change to scoreToCSMPN, the parsers' section/meter
+  capture, or anything that plays audio**; a golden diff means a behaviour change (review, then `--update-golden`).
