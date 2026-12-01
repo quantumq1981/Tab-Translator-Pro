@@ -219,8 +219,9 @@ expect(/^- Chart$/m.test(csmpn), "CSMPN should emit a section marker");
 // CSMPN native (chordsheet.com) grammar: bars are delimited by explicit `|` barlines
 // (`||` at the section/chart end), and a multi-chord bar joins chords with `_` (Bb7_A7),
 // NOT spaces (which CSMP's parseBarStructures would read as separate bars). mx bar1 =
-// {C,G} → "C_G"; bar2 override A7; bar3 F; last bar closes with `||`.
-expect(/^C_G \| A7 \| F \|\|$/m.test(csmpn), `CSMPN bars: pipe-delimited, multi-chord bar uses _ (got:\n${csmpn})`);
+// {C,G} → "C_G"; bar2 override A7; bar3 F (the fixture's 3/4 bar, so `3:4` before it — meter
+// changes are written where they happen, 2026-12-01); last bar closes with `||`.
+expect(/^C_G \| A7 \| 3:4 F \|\|$/m.test(csmpn), `CSMPN bars: pipe-delimited, multi-chord bar uses _ (got:\n${csmpn})`);
 // round-trip: feed the CSMPN bars back as MusicXML-free text — the chord grid survives.
 expect(!/\{start_of_grid\}/.test(csmpn), "CSMPN must NOT use ChordPro grid directives (native pipe bars only)");
 
@@ -3955,6 +3956,18 @@ expect(!/hopSec: 0\.12, smoothSec: 0\.5, recoverGaps: true/.test(uiSrc), "the ch
   expect(t === "1:e(C)t3 1:e(D)t3 1&:e(E)t3 2:h(F)", `a triplet run is left as it is (got "${t}")`);
   const e8 = hyb([0, 0.5, 1, 1.5].map((q, i) => ev(["C", "D", "E", "F"][i], [48 + i], q, 0.5)).concat([ev("G", [55], 2, 2)]));
   expect(e8 === "1:e(C) 1&:e(D) 2:e(E) 2&:e(F) 3:h(G)", `straight 8ths are unchanged (got "${e8}")`);
+}
+
+/* ---- meter changes written where they happen (contract gap B, 2026-12-01) ---- */
+{
+  const ev = (symbol, midis, qbeat, qdur) => ({ symbol, midis, beat: Math.floor(qbeat), durBeats: Math.max(1, Math.round(qdur)), qbeat, qdur });
+  const bar = (number, timeSig, extra = {}) => ({ number, timeSig, events: [ev("C", [48, 52, 55], 0, timeSig[0])], ...extra });
+  const sc = { timeSig: [4, 4], bars: [bar(1, [4, 4]), bar(2, [3, 4], { repeatStart: true }), bar(3, [3, 4], { ending: "1", repeatEnd: true }), bar(4, [6, 8], { ending: "2" }), bar(5, [4, 4])] };
+  const body = eng.scoreToCSMPN(sc, { title: "t" }).split("\n").filter((l) => l.includes("|")).join(" ");
+  expect(body === "C | |: 3:4 % | 1. % :| 6:8 2. % | 4:4 % ||", `meter tokens sit before the bar, before an ending prefix (got "${body}")`);
+  expect((eng.scoreToCSMPN(sc, { title: "t" }).match(/^Time: (.*)$/m) || [])[1] === "4/4", "the Time: header stays the opening meter");
+  const one = eng.scoreToCSMPN({ timeSig: [3, 4], bars: [bar(1, [3, 4]), bar(2, [3, 4])] }, { title: "t" });
+  expect(!/\b\d+:\d+\b/.test(one.split("\n").filter((l) => l.includes("|")).join(" ")), "a chart in one meter writes no meter token");
 }
 
 /* ---- iOS silent switch (2026-12-01): every OUTPUT player holds the "playback" audio session ---- */

@@ -4411,7 +4411,7 @@ the zero-shot row). `run.mjs` doesn't compute the chance/majority rows yet.
 - **`.claude/skills/ttp-export-and-session-guard/`** — `node .claude/skills/ttp-export-and-session-guard/scripts/guard.mjs
   [--corpus] [--repo <checkout>] [--update-golden]`: per-section `{hybrid}` blocks and bar numbers, positions inside
   each bar's meter, golden CSMPN for 7 scores (incl. its own 3-section 4/4 → 3/4 → 6/8 fixture), and the session
-  behaviour with a fake AudioContext. Known gap B (meter changes: 55 of 217 corpus parts) is reported, not blocking. Against `fc6355b` (before the section and session fixes) it fails 19
+  behaviour with a fake AudioContext. No known gaps remain (B and C fixed 2026-12-01, below). Against `fc6355b` (before the section and session fixes) it fails 19
   checks; on the fixed build 0. **Run it before merging any change to scoreToCSMPN, the parsers' section/meter
   capture, or anything that plays audio**; a golden diff means a behaviour change (review, then `--update-golden`).
 - **Gap C fixed (2026-12-01): one `{hybrid}` event per ½-unit slot.** Onsets that round to the same slot (16ths in
@@ -4419,3 +4419,9 @@ the zero-shot row). `run.mjs` doesn't compute the chance/majority rows yet.
   that sounds longest in it (a pitched event over a rest), durations add, and every duration is capped at the next
   slot. A run of one tuplet keeps its shared slots (CSMP brackets it). Guard corpus 447 → 0 findings; CSMP contract
   overlap drops 29 parts → 1, and every part still failing the contract changes meter (gap B).
+- **Gap B fixed (2026-12-01): meter changes reach Chord Sheet Maker Pro.** `scoreToCSMPN` writes `3:4` (chordsheet.com
+  syntax) before the bar where the meter changes — before an ending prefix, which takes the next token as its chord;
+  `Time:` stays the opening meter. CSMP's bar model keeps the meter sticky from that bar (`bar.timeSig`, `meterChange`),
+  and its player, `{hybrid}` parser, both MusicXML exporters (`<time>` where it changes) and the slash-rhythm view
+  (the new meter in the staff) follow it. Contract corpus 52 failing parts → **0 of 217**; each side alone still fails
+  the contract's meter-change chart.

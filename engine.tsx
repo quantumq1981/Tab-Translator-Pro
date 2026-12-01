@@ -3261,6 +3261,11 @@ function scoreToCSMPN(score, opts = {}) {
     // then a right barline (`:|` repeat-close wins, else `||` at a section end, else `|`).
     const seg = [];
     if (bar.repeatStart) seg.push("|:");
+    // A mid-song meter change is written where it happens: `3:4` before the bar (chordsheet.com syntax,
+    // sticky in Chord Sheet Maker Pro until the next change). Before the ending prefix, which takes the
+    // very next token as its chord. One `Time:` header used to be all CSMP got (contract gap B, 2026-12-01).
+    const ts = bar.timeSig || score.timeSig, pts = idx ? (bars[idx - 1].timeSig || score.timeSig) : score.timeSig;
+    if (ts[0] !== pts[0] || ts[1] !== pts[1]) seg.push(`${ts[0]}:${ts[1]}`);
     if (bar.ending) seg.push(bar.ending + ".");
     seg.push(cell);
     seg.push(bar.repeatEnd ? ":|" : sectionEnd(idx) ? "||" : "|");

@@ -31,7 +31,6 @@ for (const f of ['engine.tsx', 'TabDecoderPro.tsx']) if (!fs.existsSync(path.joi
 /* Known gaps: a check listed here is reported but doesn't fail the run. When a listed check passes
  * everywhere, the run fails and asks for the entry to be removed (so a fixed gap can't come back). */
 const KNOWN_GAPS = {
-  'meter change lost': 'B — CSMPN carries one Time: header; a mid-song meter change is not written (CSMP also reads one meter). Fix in both apps together.',
 };
 
 // ---------- the engine, as the app runs it ----------
