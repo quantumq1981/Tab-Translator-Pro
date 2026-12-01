@@ -3308,7 +3308,12 @@ function scoreToCSMPN(score, opts = {}) {
     const hyb = [];
     group.forEach((bar, bi) => {
       const lbt = (bar.timeSig || score.timeSig)[1], evs = bar.events;
-      const toks = evs.map((e, ei) => {
+      // Each event on CSMP's ½-unit grid, then ONE event per slot (contract gap C, 2026-12-01): two onsets
+      // that round to the same slot (16ths in 4/4) used to be written twice and CSMP dropped the later one.
+      // They merge: the slot keeps the chord that sounds longest in it (a pitched one over a rest), the
+      // durations add, and every duration is capped at the next slot so nothing overlaps. A run of the same
+      // tuplet is left as it is — CSMP brackets it and expects its notes to share slots.
+      const items = evs.map((e, ei) => {
         const cumQ = (e.qbeat != null ? e.qbeat : e.beat) * 4 / lbt;
         // `tN` tuplet flag, but only when this event sits in a run of ≥2 same-tuplet
         // events — a lone tagged note would draw a spurious bracket. CSMP brackets
@@ -3319,8 +3324,26 @@ function scoreToCSMPN(score, opts = {}) {
         // triplet-eighth notates as `e`, not its 1/3-quarter sounding `s`.
         let durQ = (e.qdur != null ? e.qdur : e.durBeats) * 4 / lbt;
         if (grouped) durQ *= tup / _csmpnTupNormal(tup);
-        const pos = _csmpnHybridPos(cumQ * lbt / 4), dur = _csmpnDurLetter(durQ), sym = _csmpnSym(_ovSym(bar, e, ov));
-        return (e.midis && e.midis.length) ? `${pos}:${dur}(${sym})${grouped ? `t${tup}` : ""}` : `${pos}:r${dur}`;
+        const pos = _csmpnHybridPos(cumQ * lbt / 4), slot = parseInt(pos, 10) - 1 + (pos.endsWith("&") ? 0.5 : 0);
+        return { e, pos, slot, durQ, tup: grouped ? tup : 0, pitched: !!(e.midis && e.midis.length), sym: _csmpnSym(_ovSym(bar, e, ov)) };
+      });
+      const kept = [];
+      for (const it of items) {
+        const k = kept[kept.length - 1];
+        if (k && it.slot <= k.slot && !(it.tup && it.tup === k.tup)) {
+          const win = (it.pitched && !k.pitched) || (it.pitched === k.pitched && it.durQ > k.durQ);
+          if (win) { k.sym = it.sym; k.pitched = it.pitched; k.tup = it.tup; }
+          k.sumQ += it.durQ; k.durQ = Math.max(k.durQ, it.durQ);
+          continue;
+        }
+        kept.push({ ...it, sumQ: it.durQ });
+      }
+      const toks = kept.map((k, ki) => {
+        let q = k.tup ? k.durQ : k.sumQ;
+        const next = kept[ki + 1];
+        if (next && !(k.tup && k.tup === next.tup)) q = Math.min(q, (next.slot - k.slot) * 4 / lbt);
+        const dur = _csmpnDurLetter(q);
+        return k.pitched ? `${k.pos}:${dur}(${k.sym})${k.tup ? `t${k.tup}` : ""}` : `${k.pos}:r${dur}`;
       });
       if (toks.length) hyb.push(`  bar${bi + 1}: ${toks.join(" ")}`);
     });

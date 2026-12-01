@@ -4411,7 +4411,11 @@ the zero-shot row). `run.mjs` doesn't compute the chance/majority rows yet.
 - **`.claude/skills/ttp-export-and-session-guard/`** — `node .claude/skills/ttp-export-and-session-guard/scripts/guard.mjs
   [--corpus] [--repo <checkout>] [--update-golden]`: per-section `{hybrid}` blocks and bar numbers, positions inside
   each bar's meter, golden CSMPN for 7 scores (incl. its own 3-section 4/4 → 3/4 → 6/8 fixture), and the session
-  behaviour with a fake AudioContext. Known gaps B (meter changes: 55 of 217 corpus parts) and C (two onsets in one
-  slot: 519 bars) are reported, not blocking. Against `fc6355b` (before the section and session fixes) it fails 19
+  behaviour with a fake AudioContext. Known gap B (meter changes: 55 of 217 corpus parts) is reported, not blocking. Against `fc6355b` (before the section and session fixes) it fails 19
   checks; on the fixed build 0. **Run it before merging any change to scoreToCSMPN, the parsers' section/meter
   capture, or anything that plays audio**; a golden diff means a behaviour change (review, then `--update-golden`).
+- **Gap C fixed (2026-12-01): one `{hybrid}` event per ½-unit slot.** Onsets that round to the same slot (16ths in
+  4/4) were both written and CSMP dropped the later one. `scoreToCSMPN` now merges them: the slot keeps the chord
+  that sounds longest in it (a pitched event over a rest), durations add, and every duration is capped at the next
+  slot. A run of one tuplet keeps its shared slots (CSMP brackets it). Guard corpus 447 → 0 findings; CSMP contract
+  overlap drops 29 parts → 1, and every part still failing the contract changes meter (gap B).

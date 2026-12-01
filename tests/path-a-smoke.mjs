@@ -3938,6 +3938,25 @@ expect(!/hopSec: 0\.12, smoothSec: 0\.5, recoverGaps: true/.test(uiSrc), "the ch
   expect(Math.abs(eng.synthVoiceGain(1) - 0.3) < 1e-9 && Math.abs(eng.synthVoiceGain(4) - 0.15) < 1e-9, "per-note gain falls as 1/√n (uncorrelated notes sum in power)");
 }
 
+/* ---- {hybrid} one event per slot (contract gap C, 2026-12-01) ---- */
+{
+  const ev = (symbol, midis, qbeat, qdur, extra = {}) => ({ symbol, midis, beat: Math.floor(qbeat), durBeats: Math.max(1, Math.round(qdur)), qbeat, qdur, ...extra });
+  const hyb = (events, ts = [4, 4]) => { const out = eng.scoreToCSMPN({ timeSig: ts, bars: [{ number: 1, timeSig: ts, events }] }, { title: "t" }); return (out.match(/bar1: (.*)/) || [])[1]; };
+  // Two 16ths on beat 4 (A then C#), then A5 on 4&: one slot "4", the longer/first chord, durations added.
+  const a = hyb([ev("A", [45, 52, 57], 0, 3), ev("C", [48], 3, 0.25), ev("C#", [49], 3.25, 0.25), ev("A5", [45, 52], 3.5, 0.5)]);
+  expect(a === "1:h(A) 4:e(C) 4&:e(A5)", `two 16ths in one slot merge into one event (got "${a}")`);
+  // The longer chord in the slot wins; a pitched event beats a rest.
+  const b = hyb([ev("C", [48, 52, 55], 0, 0.25), ev("G", [43, 47, 50], 0.25, 3.75)]);
+  expect(b === "1:w(G)", `the chord sounding longest in a slot names it (got "${b}")`);
+  const c = hyb([ev("—", [], 0, 0.25), ev("F", [41, 45, 48], 0.25, 3.75)]);
+  expect(c === "1:w(F)", `a pitched event beats a rest in the same slot (got "${c}")`);
+  // A triplet run keeps its shared slots (CSMP brackets it); straight 8ths are unchanged.
+  const t = hyb([ev("C", [48], 0, 1 / 3, { tuplet: 3 }), ev("D", [50], 1 / 3, 1 / 3, { tuplet: 3 }), ev("E", [52], 2 / 3, 1 / 3, { tuplet: 3 }), ev("F", [53], 1, 3)]);
+  expect(t === "1:e(C)t3 1:e(D)t3 1&:e(E)t3 2:h(F)", `a triplet run is left as it is (got "${t}")`);
+  const e8 = hyb([0, 0.5, 1, 1.5].map((q, i) => ev(["C", "D", "E", "F"][i], [48 + i], q, 0.5)).concat([ev("G", [55], 2, 2)]));
+  expect(e8 === "1:e(C) 1&:e(D) 2:e(E) 2&:e(F) 3:h(G)", `straight 8ths are unchanged (got "${e8}")`);
+}
+
 /* ---- iOS silent switch (2026-12-01): every OUTPUT player holds the "playback" audio session ---- */
 {
   const ui = fs.readFileSync(UI, "utf8");
