@@ -278,6 +278,17 @@ expect(/^ {2}C: x,1,x,2,3,x$/m.test(rich), `C voicing should mute absent strings
 // {hybrid}: G@beat1 (2 beats=half), C@beat3 (2 beats=half) → "bar1: 1:h(G) 3:h(C)"
 expect(/\{hybrid\b/.test(rich), `CSMPN should emit a {hybrid} block, got:\n${rich}`);
 expect(/^ {2}bar1: 1:h\(G\) 3:h\(C\)$/m.test(rich), `hybrid rhythm should place G/C as half-note slashes on beats 1 & 3, got:\n${rich}`);
+// {hybrid} positions count the METER's unit (CSMP spec: "meter-dependent up to numerator").
+// 12/8: four dotted-quarter pulses sit on eighths 1, 4, 7, 10 — quarter units wrote 1, 2&, 4, 5&
+// and squeezed the bar into its first half. 2/2: quarters on halves 1, 1&, 2, 2& — quarter
+// units wrote 3 and 4, which CSMP rejects as past a 2-unit bar.
+{
+const hev = (sym, qbeat, qdur, m) => ({ symbol: sym, beat: Math.floor(qbeat), durBeats: qdur, qbeat, qdur, midis: [m] });
+const s128 = eng.scoreToCSMPN({ timeSig: [12, 8], bars: [{ number: 1, events: [hev("C", 0, 3, 48), hev("F", 3, 3, 53), hev("G", 6, 3, 55), hev("C", 9, 3, 48)] }] }, { tab: false });
+expect(/^ {2}bar1: 1:q\(C\) 4:q\(F\) 7:q\(G\) 10:q\(C\)$/m.test(s128), `12/8 pulses should sit on eighths 1 4 7 10, got:\n${s128}`);
+const s22 = eng.scoreToCSMPN({ timeSig: [2, 2], bars: [{ number: 1, events: [hev("C", 0, 0.5, 48), hev("F", 0.5, 0.5, 53), hev("G", 1, 0.5, 55), hev("C", 1.5, 0.5, 48)] }] }, { tab: false });
+expect(/^ {2}bar1: 1:q\(C\) 1&:q\(F\) 2:q\(G\) 2&:q\(C\)$/m.test(s22), `2/2 quarters should sit on halves 1 1& 2 2&, got:\n${s22}`);
+}
 // opt-outs: the blocks can be suppressed (plain fakebook)
 const plain = eng.scoreToCSMPN(richScore, { title: "Plain", tab: false, hybrid: false });
 expect(!/\{tab\b/.test(plain) && !/\{hybrid\b/.test(plain), "tab:false/hybrid:false should suppress both blocks");
@@ -3883,6 +3894,19 @@ expect(!/hopSec: 0\.12, smoothSec: 0\.5, recoverGaps: true/.test(uiSrc), "the ch
     "UI: the idle engine worker is ended before Find bar 1, Guitar → Tab and Split (never with calls in flight)");
   expect(/transfer: true,\n\s*onStage:/.test(ui) && /BEAT_INFLIGHT = "ttp:beat:inflight"/.test(ui) && /localStorage\.removeItem\(BEAT_INFLIGHT\)/.test(ui) && /didn't finish — the page reloaded while/.test(ui),
     "UI: Find bar 1 hands its fresh mono copy over, shows the stage, and leaves a crash-rail mark the next load reports");
+}
+
+/* ---- Synth voice (2026-12-01): ▶ Play and 🎧 Check by ear share one audible voice ---- */
+{
+  const ui = fs.readFileSync(UI, "utf8");
+  // The old triangle voice measured 70 % of its energy below 300 Hz (−25 dBFS RMS): a hum on a phone.
+  expect(!/type = "triangle"/.test(engineSrc) && !/type = "triangle"/.test(ui), "no triangle synth voice left in playScore or Check by ear");
+  expect(/function synthVoice\(ctx, dest, midi, st, en, vol\)/.test(engineSrc) && /o\.type = "sawtooth"/.test(engineSrc) && /lp\.type = "lowpass"/.test(engineSrc),
+    "engine: the shared voice is a sawtooth through a closing low-pass (a pluck)");
+  expect(/ev\.midis\.forEach\(\(m\) => synthVoice\(ctx, master, m, st, en, vol\)\)/.test(engineSrc), "playScore plays the shared voice at the score's own pitches");
+  expect(/for \(const m of ev\.midis\) synthVoice\(ctx, synIn, m, a, en, vol\)/.test(ui) && /synthBus\(ctx, s\.synG, 1\.2\)/.test(ui),
+    "Check by ear plays the same voice, through its own peak catcher ahead of the balance gain");
+  expect(Math.abs(eng.synthVoiceGain(1) - 0.3) < 1e-9 && Math.abs(eng.synthVoiceGain(4) - 0.15) < 1e-9, "per-note gain falls as 1/√n (uncorrelated notes sum in power)");
 }
 
 if (fails.length) {

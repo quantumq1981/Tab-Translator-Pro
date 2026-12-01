@@ -961,6 +961,13 @@ Capo: n             ← score.capo (GP3/4/5; omitted when 0)
 Bb7 | Bb7_A7_D7 | Eb6 | % ← bars delimited by `|`, `||` at section/chart end; 4/row
 ```
 
+**`{hybrid}` positions count the METER's unit (fixed 2026-12-01).** CSMP's spec, parser, renderer and
+playback read a position in the denominator's unit — eighths in 6/8 · 9/8 · 12/8, halves in 2/2 — but
+this exporter wrote quarter positions (`_csmpnHybridPos(cumQ)`), squeezing a 12/8 bar's rhythm into its
+first half and writing 2/2 positions 3–4, which CSMP rejects. It now writes `_csmpnHybridPos(cumQ·den/4)`;
+4/4 and 3/4 are unchanged. `npm test` pins 12/8 dotted quarters → `1 4 7 10` and 2/2 quarters →
+`1 1& 2 2&` (mutation-checked). CSMP's own Guitar Pro importer had the same bug and was fixed with it.
+
 **CSMPN grammar — the native chordsheet.com syntax (updated 2026-07-06):** the export
 now emits the finishing app's **native chordsheet.com bar syntax** (CSMP Sprint 18) so a
 decoded chart reads identically to a chart authored by hand in chordsheet.com's language —
@@ -4358,3 +4365,17 @@ contract). Build strictly in this order; each wave depends on the prior.
 
 **Wave 4 — Visionary:** system-audio/polyphonic capture → Path B OMR (keep
 SEPARATE from Path A) → WebRTC collab → live Web MIDI / DAW I/O.
+
+## Synth voice — ▶ Play and 🎧 Check by ear (2026-12-01)
+
+Both players used a triangle oscillator. Rendered offline (Chromium OfflineAudioContext, Blue Sky rhythm
+part, 16 bars): RMS −25 dBFS, peak −14 dBFS, 70 % of the energy below 300 Hz — ≈ −37 dBFS through a
+phone-speaker model (4th-order high-pass at 400 Hz). Now one shared voice in the engine (browser-only
+glue next to `playScore`): `synthVoice` = sawtooth → low-pass that closes after the attack (pluck),
+`synthVoiceGain(n)` = 0.3/√n, `synthBus` = DynamicsCompressor peak catcher. **The pitches are the score's
+own and are never moved** (Check by ear compares them with the recording); only timbre and level changed.
+After: RMS −17.8 dBFS, peak −1.8 dBFS, energy above 300 Hz 30 → 55 %, +14.7 dB through the phone model.
+`npm test` guards: no triangle voice left, both players use the shared voice. Device check remaining:
+an iPhone speaker. (CSMP's ▶ Play was rebuilt the same day — lookahead scheduling, bass line, pulse; see
+its CLAUDE.md.)
+

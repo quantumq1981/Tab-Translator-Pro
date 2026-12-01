@@ -3284,8 +3284,12 @@ function scoreToCSMPN(score, opts = {}) {
 
   // {hybrid} — the REAL onset rhythm (qbeat/qdur, the decoder's true timing) as one
   // `barN:` line per bar, so CSMP's Slash-Rhythm View shows the actual strum/comp
-  // rhythm instead of even slashes. Beat position is in quarter units (matches the GP
-  // importer); duration is floor-mapped to the gap so CSMP never drops an event.
+  // rhythm instead of even slashes. Beat position counts the METER's unit, as CSMP's
+  // spec ("meter-dependent up to numerator"), parser, renderer and playback read it:
+  // eighths in 6/8 and 12/8, halves in 2/2 (2026-12-01; it was quarters, which squeezed
+  // a 12/8 bar's rhythm into its first half and made 2/2 positions 3–4 invalid).
+  // Durations stay letters (w h q e s, absolute); duration is floor-mapped to the gap
+  // so CSMP never drops an event.
   if (opts.hybrid !== false) {
     const hyb = [];
     score.bars.forEach((bar, bi) => {
@@ -3301,7 +3305,7 @@ function scoreToCSMPN(score, opts = {}) {
         // triplet-eighth notates as `e`, not its 1/3-quarter sounding `s`.
         let durQ = (e.qdur != null ? e.qdur : e.durBeats) * 4 / lbt;
         if (grouped) durQ *= tup / _csmpnTupNormal(tup);
-        const pos = _csmpnHybridPos(cumQ), dur = _csmpnDurLetter(durQ), sym = _csmpnSym(_ovSym(bar, e, ov));
+        const pos = _csmpnHybridPos(cumQ * lbt / 4), dur = _csmpnDurLetter(durQ), sym = _csmpnSym(_ovSym(bar, e, ov));
         return (e.midis && e.midis.length) ? `${pos}:${dur}(${sym})${grouped ? `t${tup}` : ""}` : `${pos}:r${dur}`;
       });
       if (toks.length) hyb.push(`  bar${bi + 1}: ${toks.join(" ")}`);
@@ -5258,24 +5262,45 @@ function scoreEventTimes(score, bpm) {
   });
   return { events, duration: t0 };
 }
+/* Shared synth voice — ▶ Play (playScore) and 🎧 Check by ear (2026-12-01).
+ * A band-limited sawtooth through a low-pass that closes after the attack: a pluck
+ * whose harmonics reach a phone speaker. The old voice was a triangle (harmonics
+ * fall at 1/n²); measured on Blue Sky's rhythm part, 70 % of its energy sat below
+ * 300 Hz at −25 dBFS RMS, which a phone speaker plays at roughly −37 dBFS. The
+ * PITCHES are the score's own and are never moved (Check by ear compares them with
+ * the recording); only the timbre and the level change. Browser only. */
+function synthVoiceGain(n) { return 0.3 / Math.max(1, Math.sqrt(n)); }
+function synthVoice(ctx, dest, midi, st, en, vol) {
+  const f = 440 * Math.pow(2, (midi - 69) / 12);
+  const o = ctx.createOscillator(); o.type = "sawtooth"; o.frequency.value = f;
+  const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.Q.value = 0.8;
+  const top = Math.min(9000, f * 12), floor = Math.min(top, Math.max(700, f * 4));
+  lp.frequency.setValueAtTime(top, st); lp.frequency.setTargetAtTime(floor, st + 0.005, 0.12);
+  const g = ctx.createGain(), a = st + 0.006;
+  g.gain.setValueAtTime(0, st); g.gain.linearRampToValueAtTime(vol, a);
+  g.gain.setTargetAtTime(vol * 0.35, a, 0.35);
+  g.gain.setTargetAtTime(0, Math.max(a, en - 0.02), 0.03);
+  o.connect(lp); lp.connect(g); g.connect(dest); o.start(st); o.stop(en + 0.25);
+}
+/* A peak catcher in front of the speakers, so the louder voice never clips. */
+function synthBus(ctx, out, level) {
+  const lim = ctx.createDynamicsCompressor();
+  lim.threshold.value = -9; lim.knee.value = 6; lim.ratio.value = 10; lim.attack.value = 0.003; lim.release.value = 0.15;
+  const g = ctx.createGain(); g.gain.value = level; lim.connect(g); g.connect(out);
+  return lim;
+}
 // Web Audio synth (browser only; no deps). Returns a controller with stop().
 function playScore(score, bpm, { onEvent, onEnd } = {}) {
   const AC = typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext);
   if (!AC) return null;
   const ctx = new AC();
   const { events, duration } = scoreEventTimes(score, bpm);
-  const master = ctx.createGain(); master.gain.value = 0.9; master.connect(ctx.destination);
+  const master = synthBus(ctx, ctx.destination, 1.2);
   const t0 = ctx.currentTime + 0.08;
   const timers = [];
   events.forEach((ev) => {
-    const st = t0 + ev.start, en = st + ev.dur, vol = 0.22 / Math.max(1, ev.midis.length);
-    ev.midis.forEach((m) => {
-      const o = ctx.createOscillator(); o.type = "triangle"; o.frequency.value = 440 * Math.pow(2, (m - 69) / 12);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0, st); g.gain.linearRampToValueAtTime(vol, st + 0.012);
-      g.gain.setValueAtTime(vol, Math.max(st + 0.012, en - 0.06)); g.gain.linearRampToValueAtTime(0.0001, en);
-      o.connect(g); g.connect(master); o.start(st); o.stop(en + 0.03);
-    });
+    const st = t0 + ev.start, en = st + ev.dur, vol = synthVoiceGain(ev.midis.length);
+    ev.midis.forEach((m) => synthVoice(ctx, master, m, st, en, vol));
     if (onEvent) timers.push(setTimeout(() => onEvent(ev.key), ev.start * 1000 + 80));
   });
   let done = false;
@@ -15311,6 +15336,7 @@ function classifyPdfText(strings) {
 }
 
 export {
+  synthVoice, synthVoiceGain, synthBus,
   sniffFile, classifyPdfText,
   readChord, SECTION_KINDS, sectionKind, waveformPeaks,
   chordOcrSplitRead,
