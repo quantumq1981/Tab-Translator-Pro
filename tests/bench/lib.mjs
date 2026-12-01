@@ -381,3 +381,39 @@ export function relabelForVocabulary(eng, sym, vocab) {
   const show = iv !== 0 && ((V.inversions[q.suffix] || []).includes(iv) || (V.foreign[q.suffix] || []).includes(iv));
   return eng.NOTE_SHARP[root] + q.suffix + (show ? "/" + eng.NOTE_SHARP[l.bass] : "");
 }
+
+/* ---- song-disjoint splits (music-eval rule 3, 2026-12-01) -------------------------------------------
+ * Two files (or two parts) of one song share its chord progression, so a song must sit on ONE side of the
+ * dev/test split. File names come in two styles: "Artist - Title (ver 2).gp4" and "artist-name-title_words.gp3",
+ * often for the same tune. A file's TITLE is the part after " - ", else the part after the last hyphen when
+ * that part has underscores (the slug style), else the whole name; versions ("ver.02", "(2)", " 2", "_1",
+ * "_gp_3") are dropped and only letters kept. Two files are one song when one's title is a suffix of the other's
+ * full name (titles of ≥ 6 letters). Each song takes the split of its first entry, so a single-entry song keeps
+ * the index-parity split it always had. */
+const _letters = (s) => s.toLowerCase().replace(/[^a-z]+/g, "");
+function _songNames(file) {
+  let f = file.replace(/\.(gp\d?|gpx|ptb|xml|musicxml)$/i, "")
+    .replace(/\((?:ver(?:sion)?\.?\s*\d+)\)|\bver\.?\s*\d+(?:\.\d+)?\b|\(\d+\)|[\s_]\d+$|_gp_\d+$/gi, "").trim();
+  const dash = f.lastIndexOf(" - ");
+  let title = f;
+  if (dash >= 0) title = f.slice(dash + 3);
+  else { const h = f.lastIndexOf("-"); if (h >= 0 && f.slice(h + 1).includes("_")) title = f.slice(h + 1); }
+  return { full: _letters(f), title: _letters(title) };
+}
+/** Group ids (0..n-1, by first appearance) for a list of file names: equal id = same song. */
+export function songGroups(files) {
+  const n = files.length, names = files.map(_songNames), parent = files.map((_, i) => i);
+  const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const same = (a, b) => (a.title.length >= 6 && b.full.endsWith(a.title)) || (b.title.length >= 6 && a.full.endsWith(b.title)) || a.full === b.full;
+  for (let i = 0; i < n; i++) for (let j = 0; j < i; j++) if (same(names[i], names[j])) parent[find(i)] = find(j);
+  return files.map((_, i) => find(i));
+}
+/** "dev" | "test" for each entry: the parity of its song's FIRST entry. */
+export function songSplits(files) {
+  const g = songGroups(files), first = new Map();
+  g.forEach((r, i) => { if (!first.has(r)) first.set(r, i); });
+  return g.map((r) => (first.get(r) % 2 === 0 ? "dev" : "test"));
+}
+/** The audio-chord corpus split (tests/bench/run.mjs and friends). */
+export const CORPUS_SPLIT = songSplits(CORPUS.map((c) => c[0]));
+export const splitOf = (i) => CORPUS_SPLIT[i];

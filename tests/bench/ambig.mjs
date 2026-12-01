@@ -6,7 +6,7 @@ const split = process.argv[2] || "dev"; const hist = { amb: [0, 0, 0, 0, 0], sur
 const at = (segs, t) => { for (const s of segs) if (t >= s.t0 && t < s.t1) return s.label; return null; };
 const same = (a, b) => a && b && a.root === b.root && (L.triadClass(a) || a.suffix) === (L.triadClass(b) || b.suffix);
 for (const cond of ["clean", "noise", "room", "detune", "bleed"]) for (let i = 0; i < L.CORPUS.length; i++) {
-  if ((split === "dev") === !!(i % 2)) continue;
+  if (L.splitOf(i) !== split) continue;
   const meta = JSON.parse(fs.readFileSync(path.join(cache, `${i}_${cond}.json`))); const b = fs.readFileSync(path.join(cache, `${i}_${cond}.f32`));
   const ds = L.boxDecimate(new Float32Array(b.buffer, b.byteOffset, b.byteLength / 4), meta.sr);
   for (const e of eng.analyzeAudioChords(ds.audio, ds.sr).events) {

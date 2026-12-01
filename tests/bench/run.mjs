@@ -1,4 +1,4 @@
-/* Benchmark runner:  node bench/run.mjs [--variants a,b] [--conds clean,noise,...] [--songs N]
+/* Benchmark runner:  node bench/run.mjs [--variants a,b] [--conds clean,noise,...] [--songs N] [--baselines]
  * Renders the corpus once (cached in bench/.cache), then scores each pipeline variant
  * on each condition. Prints per-condition means + an overall mean. */
 import fs from "node:fs"; import path from "node:path";
@@ -7,7 +7,7 @@ const args = Object.fromEntries(process.argv.slice(2).map((a, i, all) => a.start
 const eng = await L.loadEngine(args.engine ? path.resolve(args.engine) : undefined);
 const cacheDir = path.join(L.here, ".cache"); fs.mkdirSync(cacheDir, { recursive: true });
 const CONDS = (args.conds || "clean,noise,room,detune,bleed").split(",");
-const SONGS = L.CORPUS.map((c, i) => [...c, i]).filter(([, , , i]) => args.split === "dev" ? i % 2 === 0 : args.split === "test" ? i % 2 === 1 : true);
+const SONGS = L.CORPUS.map((c, i) => [...c, i]).filter(([, , , i]) => !args.split || args.split === "all" || L.splitOf(i) === args.split);
 
 async function getItem(file, part, inst, cond, idx) {
   const key = `${idx}-${cond}`.replace(/\W/g, "_");
@@ -56,7 +56,42 @@ if (eng.analyzeAudioChordsV2) {
   // ad-hoc: --opts '{"vocabulary":"chart","inversionPenalty":0.06}'
   VARIANTS.v2x = (x, sr) => eng.analyzeAudioChordsV2(x, sr, JSON.parse(args.opts || "{}"));
 }
+/* Baselines (music-eval rule 4 — every table carries them; they need no audio):
+ *  chance   — a chord name drawn uniformly from the TRUTH vocabulary (12 roots × the qualities it writes, + no
+ *             chord), redrawn every 0.5 s; the mean of 5 seeds.
+ *  majority — the most frequent label (by time) in the DEV split's truth at the same truth vocabulary, held for the
+ *             whole track. Taken from dev even when scoring test, so test never informs it. */
+const gtLabels = (it) => (args.gtvocab ? it.gt.map((g) => ({ ...g, label: L.relabelForVocabulary(eng, g.label, args.gtvocab) })) : it.gt);
+let majorityLabel = null;
+async function majority() {
+  if (majorityLabel !== null) return majorityLabel;
+  const dur = new Map();
+  for (const [file, part, inst, ci] of L.CORPUS.map((c, i) => [...c, i]).filter(([, , , i]) => L.splitOf(i) === "dev")) {
+    const it = await getItem(file, part, inst, "clean", ci); if (!it) continue;
+    for (const g of gtLabels(it)) dur.set(g.label, (dur.get(g.label) || 0) + (g.t1 - g.t0));
+  }
+  majorityLabel = [...dur].sort((a, b) => b[1] - a[1])[0][0];
+  return majorityLabel;
+}
+function chanceNames() {
+  const V = args.gtvocab ? eng.resolveChordVocabulary(args.gtvocab) : null;
+  const quals = V ? [...V.allow].filter((q) => !(q in (V.writeAs || {}))) : eng.QUALITIES.map((q) => q.suffix);
+  return [null, ...eng.NOTE_SHARP.flatMap((r) => quals.map((q) => r + q))];
+}
+const BASELINES = {
+  chance: (it, total) => {
+    const all = chanceNames(), runs = [];
+    for (let seed = 1; seed <= 5; seed++) {
+      const R = L.rng(seed * 7919), ev = [];
+      for (let t = 0; t < total; t += 0.5) { const n = all[Math.floor(R() * all.length)]; if (n) ev.push({ symbol: n, startSec: t, durSec: Math.min(0.5, total - t) }); }
+      runs.push(ev);
+    }
+    return runs;
+  },
+  majority: async (it, total) => [[{ symbol: await majority(), startSec: 0, durSec: total }]],
+};
 const names = (args.variants || Object.keys(VARIANTS).join(",")).split(",");
+if (args.baselines) names.unshift("chance", "majority");
 const resample = args.resample === "sinc" && eng.resampleTo ? (a, sr) => { const o = sr / Math.max(1, Math.floor(sr / 16000)); return { audio: eng.resampleTo(a, sr, o), sr: o }; } : (a, sr) => L.boxDecimate(a, sr, 16000);
 
 const metrics = ["root", "majmin", "sevenths", "pcs", "bass", "seg"];
@@ -73,9 +108,15 @@ for (const cond of CONDS) {
     const gt = args.gtvocab ? it.gt.map((g) => ({ ...g, label: L.relabelForVocabulary(eng, g.label, args.gtvocab) })) : it.gt;
     for (const v of names) {
       const t = Date.now();
-      const r = VARIANTS[v](ds.audio, ds.sr);
+      let s;
+      if (BASELINES[v]) {
+        const runs = await BASELINES[v](it, total), sc = runs.map((ev) => L.score(gt, ev, eng.QUALITIES, total));
+        s = Object.fromEntries(Object.keys(sc[0]).map((k) => [k, sc.reduce((a, x) => a + x[k], 0) / sc.length]));
+      } else {
+        const r = VARIANTS[v](ds.audio, ds.sr);
+        s = L.score(gt, r.events || [], eng.QUALITIES, total);
+      }
       const ms = Date.now() - t;
-      const s = L.score(gt, r.events || [], eng.QUALITIES, total);
       s.rtf = ms / 1000 / total;
       const k = `${v}|${cond}`;
       (agg[k] = agg[k] || []).push(s);

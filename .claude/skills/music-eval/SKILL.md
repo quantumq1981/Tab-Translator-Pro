@@ -28,21 +28,21 @@ measurement is missing, add it to the harness and commit it with the change.
 6. **Say what the test set shares with dev.** If the held-out data is not independent (below), say so
    next to the number, every time.
 
-## The splits as they are (2026-12-01)
+## The splits (song-disjoint since 2026-12-01)
 
 | Bench | Split | Independence |
 |---|---|---|
-| Audio chords (`run.mjs`, `sweep.mjs`, `calib.mjs`, `fullmix.mjs`…) — `CORPUS` in `lib.mjs` | even index = dev, odd = test | **Leaks 2 songs:** Steely Dan – *Peg* (#12 guitar dev, #13 piano test) and *I Heard It Through the Grapevine* (#17 guitar test, #18 organ dev). Every held-out chord number published so far includes them. Fixing it (move one track of each, or split by song) changes every reported number — the owner's call. |
-| Fingering (`fingering.mjs`, GP corpus) | even file = dev | by file; the same audit applies to arrangements of one song |
+| Audio chords (`run.mjs`, `sweep.mjs`, `calib.mjs`, `scorelink.mjs`, `formlink.mjs`, `rhythm-key.mjs`, `ambig.mjs`) — `CORPUS` in `lib.mjs` | **song-disjoint** since 2026-12-01: `L.splitOf(i)` — every track of one song on one side, a song takes the parity of its first entry (14 dev / 14 test) | independent at the song level. Numbers published BEFORE 2026-12-01 used the index-parity split, which leaked *Peg* and *I Heard It Through the Grapevine* across the line — quote only numbers measured on the new split. |
+| Fingering / tuning (`fingering.mjs`, `tuning.mjs`, the Guitar Pro files) | song-disjoint: `L.songSplits(files)` (43 dev / 35 test files, 57 songs) | the old file-parity split put 12 songs (two arrangements of one tune) on both sides |
 | GuitarSet (`guitarset.mjs`, `fingering.mjs --gs`) | players 0–2 dev, 3–5 test | **Not independent:** test players perform the same pieces as dev players. Quote the zero-shot row (prior trained without GuitarSet) as the generalisation claim. |
 | beat_this gate (`beatthis/`) | GuitarSet **solo** takes | held out from beat_this's training (it trained on comping takes); the comping numbers are training data — don't quote them |
 | Drums (`adt.mjs`) | E-GMD validation = dev, E-GMD test = test | E-GMD's own split (performances, not kits) |
 
 ## Workflow
 
-1. `audit_split.mjs`; note the commit (`git rev-parse --short HEAD`) and the exact options.
+1. `audit_split.mjs` (checks the audio-chord CORPUS and the Guitar Pro file split); note the commit (`git rev-parse --short HEAD`) and the exact options.
 2. Dev runs: `node tests/bench/run.mjs --split dev …` / `sweep.mjs` — iterate here only.
-3. Freeze. One test run: `node tests/bench/run.mjs --split test --variants <old>,<new> --resample sinc`.
+3. Freeze. One test run: `node tests/bench/run.mjs --split test --variants <old>,<new> --baselines --resample sinc`.
 4. Report with the template. If the change was decided after seeing test, label it `test (seen)`.
 
 ## Report template
@@ -62,10 +62,12 @@ Split: dev N / test N tracks (audit: song-disjoint | leaks: <songs>) · vocabula
 Synthetic stems: deltas are the read, absolutes are optimistic.
 ```
 
-## Not built yet
+## Baselines
 
-`run.mjs` does not compute the chance and majority rows: until it does, compute them from the same
-ground-truth timelines and vocabulary (and add that to the harness rather than to a scratch script).
+`node tests/bench/run.mjs --split test --variants <v> --baselines --gtvocab <vocab> --resample sinc` adds two rows
+that need no audio: **chance** (a name drawn uniformly from the truth vocabulary — 12 roots × its written
+qualities, + no chord — every 0.5 s, mean of 5 seeds) and **majority** (the most frequent dev-truth label, held for
+the whole track; always taken from dev). Same metrics, same truth vocabulary.
 
 ## Guardrails
 

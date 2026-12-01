@@ -20,7 +20,7 @@ const eng = await L.loadEngine(args.engine ? path.resolve(args.engine) : undefin
 const CONDS = (args.conds || "clean,bleed").split(",");
 const NB = +(args.bars || 16);
 const FORMS = (args.forms || "plain,ds,extra,cut").split(",");
-const SONGS = L.CORPUS.map((c, i) => [...c, i]).filter(([, , , i]) => args.split === "dev" ? i % 2 === 0 : args.split === "test" ? i % 2 === 1 : true).slice(0, +(args.songs || 99));
+const SONGS = L.CORPUS.map((c, i) => [...c, i]).filter(([, , , i]) => !args.split || args.split === "all" || L.splitOf(i) === args.split).slice(0, +(args.songs || 99));
 const orderOf = (f, n) => {
   const a = [...Array(n).keys()];
   if (f === "ds") return [...a, ...a.slice(4, 12)];

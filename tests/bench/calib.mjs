@@ -6,7 +6,7 @@ const eng = await L.loadEngine(); const cache = path.join(L.here, ".cache");
 const split = process.argv[2] || "dev", taus = (process.argv[3] || "0.03,0.05,0.08,0.12,0.2").split(",").map(Number);
 const items = [];
 for (const cond of ["clean", "bleed", "room", "noise", "detune"]) for (let i = 0; i < L.CORPUS.length; i++) {
-  if ((split === "dev") === !!(i % 2)) continue;
+  if (L.splitOf(i) !== split) continue;
   const key = `${i}_${cond}`; const meta = JSON.parse(fs.readFileSync(path.join(cache, key + ".json"))); const b = fs.readFileSync(path.join(cache, key + ".f32"));
   const ds = L.boxDecimate(new Float32Array(b.buffer, b.byteOffset, b.byteLength / 4), meta.sr, 16000);
   const beats = eng.detectBeats(ds.audio, ds.sr).beats; const fr = eng.nnlsChromagram(ds.audio, ds.sr, {});

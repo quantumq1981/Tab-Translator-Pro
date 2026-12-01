@@ -20,7 +20,7 @@ const cacheDir = path.join(L.here, ".cache-link"); fs.mkdirSync(cacheDir, { recu
 const CONDS = (args.conds || "clean,noise,bleed").split(",");
 const SEC = +(args.sec || 60);
 const WEIGHTS = (args.weights || "0.3").split(",").map(Number);   // 0.3 = Balanced, the app default (docs quote this)
-const SONGS = L.CORPUS.map((c, i) => [...c, i]).filter(([, , , i]) => args.split === "dev" ? i % 2 === 0 : args.split === "test" ? i % 2 === 1 : true).slice(0, +(args.songs || 99));
+const SONGS = L.CORPUS.map((c, i) => [...c, i]).filter(([, , , i]) => !args.split || args.split === "all" || L.splitOf(i) === args.split).slice(0, +(args.songs || 99));
 
 function warped(score) {
   const base = score.tempo || 100;
