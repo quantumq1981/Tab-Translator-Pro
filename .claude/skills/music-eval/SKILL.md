@@ -1,0 +1,74 @@
+---
+name: music-eval
+description: Evaluation hygiene for this repo's chord recognition, key, beat/downbeat, drum and audio→tab benchmarks — dev/test discipline, song-disjoint splits, chance and majority baselines, and honest reporting. Use whenever running a bench in tests/bench, tuning a decoder parameter or threshold, comparing pipelines, or writing accuracy numbers into a PR, CLAUDE.md or docs.
+---
+
+# Music-analysis evaluation protocol
+
+Accuracy claims in this repo must be falsifiable (SynHarmonics v2 §8). The benches already exist in
+`tests/bench/` (see its README) — **use them; don't write one-off evaluators in a scratch dir**. If a
+measurement is missing, add it to the harness and commit it with the change.
+
+## The rules
+
+1. **Tune on dev, report test.** Every parameter search, ablation, error analysis and confusion
+   matrix runs on the dev split. A test run is a single read of a frozen configuration.
+2. **No tuning after looking at test.** If you change anything after a test run, the next test number
+   on that split is labelled **`test (seen)`**, not held-out, until a fresh split exists.
+3. **Song-disjoint splits.** Two parts or two arrangements of one song share its chord progression;
+   they must sit on the same side. Run `node .claude/skills/music-eval/scripts/audit_split.mjs`
+   before trusting a held-out number (exit 1 = a song is on both sides).
+4. **Baselines in every table.** Report the candidate next to: the previous shipped configuration (the
+   delta is the read — the corpus is synthetic, so absolutes are optimistic), and **chance**
+   (1 / vocabulary size) and **majority** (always the most frequent label on dev) for the same metric
+   and vocabulary.
+5. **All the metrics, at a named vocabulary.** Chord results report root, majmin, sevenths, pcs, bass
+   and seg together, and say whether truth is the full oracle or the vocabulary level (`--gtvocab`).
+   Never quote one favourable column.
+6. **Say what the test set shares with dev.** If the held-out data is not independent (below), say so
+   next to the number, every time.
+
+## The splits as they are (2026-12-01)
+
+| Bench | Split | Independence |
+|---|---|---|
+| Audio chords (`run.mjs`, `sweep.mjs`, `calib.mjs`, `fullmix.mjs`…) — `CORPUS` in `lib.mjs` | even index = dev, odd = test | **Leaks 2 songs:** Steely Dan – *Peg* (#12 guitar dev, #13 piano test) and *I Heard It Through the Grapevine* (#17 guitar test, #18 organ dev). Every held-out chord number published so far includes them. Fixing it (move one track of each, or split by song) changes every reported number — the owner's call. |
+| Fingering (`fingering.mjs`, GP corpus) | even file = dev | by file; the same audit applies to arrangements of one song |
+| GuitarSet (`guitarset.mjs`, `fingering.mjs --gs`) | players 0–2 dev, 3–5 test | **Not independent:** test players perform the same pieces as dev players. Quote the zero-shot row (prior trained without GuitarSet) as the generalisation claim. |
+| beat_this gate (`beatthis/`) | GuitarSet **solo** takes | held out from beat_this's training (it trained on comping takes); the comping numbers are training data — don't quote them |
+| Drums (`adt.mjs`) | E-GMD validation = dev, E-GMD test = test | E-GMD's own split (performances, not kits) |
+
+## Workflow
+
+1. `audit_split.mjs`; note the commit (`git rev-parse --short HEAD`) and the exact options.
+2. Dev runs: `node tests/bench/run.mjs --split dev …` / `sweep.mjs` — iterate here only.
+3. Freeze. One test run: `node tests/bench/run.mjs --split test --variants <old>,<new> --resample sinc`.
+4. Report with the template. If the change was decided after seeing test, label it `test (seen)`.
+
+## Report template
+
+```markdown
+### <bench> — <commit>, <options>
+Split: dev N / test N tracks (audit: song-disjoint | leaks: <songs>) · vocabulary: <full | chart …> · truth: <oracle | vocab level>
+
+| | root | majmin | sevenths | pcs | bass | seg |
+|---|---|---|---|---|---|---|
+| chance (1/V) | … | … | … | — | … | — |
+| majority (<label>) | … | … | … | … | … | … |
+| previous (<commit / variant>) — test | … | … | … | … | … | … |
+| **candidate — dev** | … | … | … | … | … | … |
+| **candidate — test** | … | … | … | … | … | … |
+
+Synthetic stems: deltas are the read, absolutes are optimistic.
+```
+
+## Not built yet
+
+`run.mjs` does not compute the chance and majority rows: until it does, compute them from the same
+ground-truth timelines and vocabulary (and add that to the harness rather than to a scratch script).
+
+## Guardrails
+
+- Asked to "tune until test reaches X": tune on dev, then read test once.
+- Asked to fix specific test-set tracks: say it contaminates the split; later numbers on it are
+  `test (seen)`.
