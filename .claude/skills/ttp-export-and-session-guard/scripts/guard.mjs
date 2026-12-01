@@ -111,7 +111,9 @@ function checkScore(label, score, csmpn) {
       const upq = tsOf(b, score)[1] / 4;
       for (let i = 1; i < ev.length; i++) {
         const p = ev[i - 1], c = ev[i];
-        if (!(p.tup && p.tup === c.tup) && c.at > p.at && c.at < p.at + p.q * upq - 1e-9) fail('meter', 'event overlaps the next', `${at(k)} bar${l.bar}`, `"${p.t}" still sounds at "${c.t}"`);
+        // CSMP measures the SOUNDING length: a tuplet note lasts normal/N of its written value
+        const n = +p.tup || 0, sound = n > 1 ? p.q * (2 ** Math.floor(Math.log2(n))) / n : p.q;
+        if (!(p.tup && p.tup === c.tup) && c.at > p.at && c.at < p.at + sound * upq - 1e-9) fail('meter', 'event overlaps the next', `${at(k)} bar${l.bar}`, `"${p.t}" still sounds at "${c.t}"`);
       }
     });
   });

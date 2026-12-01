@@ -3949,6 +3949,12 @@ expect(!/hopSec: 0\.12, smoothSec: 0\.5, recoverGaps: true/.test(uiSrc), "the ch
   // The longer chord in the slot wins; a pitched event beats a rest.
   const b = hyb([ev("C", [48, 52, 55], 0, 0.25), ev("G", [43, 47, 50], 0.25, 3.75)]);
   expect(b === "1:w(G)", `the chord sounding longest in a slot names it (got "${b}")`);
+  // Codex review: a rest that opens the slot must not lend its length to the chord that replaces it.
+  const r2 = hyb([ev("—", [], 0, 0.25), ev("C", [48, 52, 55], 0.25, 0.0625), ev("G", [43, 47, 50], 0.3125, 0.1875), ev("F", [41, 45, 48], 1, 3)]);
+  expect(/^1:\w\(G\)/.test(r2), `the longer chord wins after a rest opened the slot (got "${r2}")`);
+  // Codex review: a triplet run ending before a straight note keeps its written value.
+  const h3 = hyb([ev("C", [48], 0, 4 / 3, { tuplet: 3 }), ev("D", [50], 4 / 3, 4 / 3, { tuplet: 3 }), ev("E", [52], 8 / 3, 4 / 3, { tuplet: 3 }), ev("F", [53], 4, 2)], [6, 4]);
+  expect(h3 === "1:h(C)t3 2:h(D)t3 3&:h(E)t3 5:h(F)", `the last triplet note before a straight note keeps its value (got "${h3}")`);
   const c = hyb([ev("—", [], 0, 0.25), ev("F", [41, 45, 48], 0.25, 3.75)]);
   expect(c === "1:w(F)", `a pitched event beats a rest in the same slot (got "${c}")`);
   // A triplet run keeps its shared slots (CSMP brackets it); straight 8ths are unchanged.

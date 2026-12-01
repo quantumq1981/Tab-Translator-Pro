@@ -3336,17 +3336,20 @@ function scoreToCSMPN(score, opts = {}) {
       for (const it of items) {
         const k = kept[kept.length - 1];
         if (k && it.slot <= k.slot && !(it.tup && it.tup === k.tup)) {
-          const win = (it.pitched && !k.pitched) || (it.pitched === k.pitched && it.durQ > k.durQ);
-          if (win) { k.sym = it.sym; k.pitched = it.pitched; k.tup = it.tup; }
+          // compared against the WINNING event's own duration, not the slot's total (a long rest that a short
+          // chord replaced must not make that chord unbeatable)
+          const win = (it.pitched && !k.pitched) || (it.pitched === k.pitched && it.durQ > k.winQ);
+          if (win) { k.sym = it.sym; k.pitched = it.pitched; k.tup = it.tup; k.winQ = it.durQ; }
           k.sumQ += it.durQ; k.durQ = Math.max(k.durQ, it.durQ);
           continue;
         }
-        kept.push({ ...it, sumQ: it.durQ });
+        kept.push({ ...it, sumQ: it.durQ, winQ: it.durQ });
       }
       const toks = kept.map((k, ki) => {
         let q = k.tup ? k.durQ : k.sumQ;
         const next = kept[ki + 1];
-        if (next && !(k.tup && k.tup === next.tup)) q = Math.min(q, (next.slot - k.slot) * 4 / lbt);
+        // the gap to the next slot is SOUNDING time; a tuplet note's q is its WRITTEN value (× N/normal)
+        if (next && !(k.tup && k.tup === next.tup)) q = Math.min(q, (next.slot - k.slot) * 4 / lbt * (k.tup ? k.tup / _csmpnTupNormal(k.tup) : 1));
         const dur = _csmpnDurLetter(q);
         return k.pitched ? `${k.pos}:${dur}(${k.sym})${k.tup ? `t${k.tup}` : ""}` : `${k.pos}:r${dur}`;
       });
