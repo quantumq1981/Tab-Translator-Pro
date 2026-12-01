@@ -357,6 +357,9 @@ import {
   waveformPeaks,
   sniffFile,
   classifyPdfText,
+  synthVoice,
+  synthVoiceGain,
+  synthBus,
 } from "./engine.tsx";
 import { createSessionStore } from "./session-store.js";
 
@@ -5431,19 +5434,14 @@ function CheckByEar({ C, score, getBuffer, onStart }) {
       const s = { ctx, buf };
       s.wavG = ctx.createGain(); s.wavP = ctx.createStereoPanner(); s.wavG.connect(s.wavP); s.wavP.connect(ctx.destination);
       s.synG = ctx.createGain(); s.synP = ctx.createStereoPanner(); s.synG.connect(s.synP); s.synP.connect(ctx.destination);
+      const synIn = synthBus(ctx, s.synG, 1.2); // the shared voice's peak catcher, ahead of the balance gain
       const t0 = ctx.currentTime + 0.1;
       s.src = ctx.createBufferSource(); s.src.buffer = buf; s.src.connect(s.wavG); s.src.start(t0);
       for (const ev of scoreRecordingTimes(score)) {
         const st0 = t0 + ev.start, en = st0 + ev.dur;
         if (en <= t0 || !ev.midis || !ev.midis.length) continue;
-        const vol = 0.22 / Math.max(1, ev.midis.length), a = Math.max(t0, st0);
-        for (const m of ev.midis) {
-          const o = ctx.createOscillator(); o.type = "triangle"; o.frequency.value = 440 * Math.pow(2, (m - 69) / 12);
-          const g = ctx.createGain();
-          g.gain.setValueAtTime(0, a); g.gain.linearRampToValueAtTime(vol, a + 0.012);
-          g.gain.setValueAtTime(vol, Math.max(a + 0.012, en - 0.06)); g.gain.linearRampToValueAtTime(0.0001, en);
-          o.connect(g); g.connect(s.synG); o.start(a); o.stop(en + 0.03);
-        }
+        const vol = synthVoiceGain(ev.midis.length), a = Math.max(t0, st0);
+        for (const m of ev.midis) synthVoice(ctx, synIn, m, a, en, vol);
       }
       s.src.onended = () => { if (st.current.src === s.src) stop(); };
       st.current = s; levels(s, split, bal); setOn(true);
