@@ -1,44 +1,40 @@
-// Audit the audio-chord benchmark's dev/test split for song-level leakage.
+// Audit the benches' dev/test splits for song-level leakage.
 //
 //   node .claude/skills/music-eval/scripts/audit_split.mjs [--json]
 //
-// The split (tests/bench/run.mjs) is by corpus INDEX: even = dev (tuning), odd = test (reported).
-// Two corpus entries from the same song (different parts, or two arrangements of one tune) share
-// the chord progression, so if they fall on both sides the held-out score has seen those changes
-// during tuning. Songs are matched by file and by a normalised title (version marks, numbers,
-// "(ver 2)" etc. removed). Exit code 1 if any song is on both sides.
+// Two entries of one song (different parts, or two arrangements of one tune) share its chord progression, so
+// if they fall on both sides the held-out score has seen those changes during tuning. Songs are matched by
+// tests/bench/lib.mjs songGroups() (title after " - " or the slug's underscored tail, versions dropped, matched as
+// a suffix of the other's full name). Checked:
+//   - the audio-chord CORPUS split the benches use (lib.mjs splitOf / CORPUS_SPLIT);
+//   - the file-level split of the Guitar Pro corpus (fingering.mjs, tuning.mjs: lib.mjs songSplits).
+// Exit code 1 if any song is on both sides of either split.
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
-const { CORPUS } = await import(pathToFileURL(path.join(root, 'tests/bench/lib.mjs')).href);
+const L = await import(pathToFileURL(path.join(root, 'tests/bench/lib.mjs')).href);
 
-const norm = (f) =>
-  f
-    .replace(/\.(gp\d?|gpx|ptb|xml|musicxml)$/i, '')
-    .replace(/\((?:ver(?:sion)?\.?\s*\d+)\)|\bver\.?\s*\d+(?:\.\d+)?\b|\(\d+\)|\s\d+$/gi, '')
-    .replace(/[^a-z]+/gi, ' ')
-    .trim()
-    .toLowerCase();
+function audit(name, files, splits, detail) {
+  const groups = L.songGroups(files), songs = new Map();
+  files.forEach((f, i) => { if (!songs.has(groups[i])) songs.set(groups[i], []); songs.get(groups[i]).push({ index: i, split: splits[i], file: f, ...(detail ? detail(i) : {}) }); });
+  const leaks = [...songs.values()].filter((t) => new Set(t.map((x) => x.split)).size > 1);
+  const dev = splits.filter((s) => s === 'dev').length;
+  return { name, entries: files.length, songs: songs.size, dev, test: files.length - dev, leaks };
+}
+const corpus = audit('audio-chord CORPUS (run.mjs, sweep, calib, fullmix, scorelink …)', L.CORPUS.map((c) => c[0]), L.CORPUS.map((_, i) => L.splitOf(i)), (i) => ({ part: L.CORPUS[i][1], kind: L.CORPUS[i][2] }));
+const gpFiles = fs.readdirSync(root).filter((f) => /\.(gp|gp3|gp4|gp5|gpx)$/i.test(f)).sort();
+const gp = audit('Guitar Pro files (fingering.mjs, tuning.mjs)', gpFiles, L.songSplits(gpFiles));
+const results = [corpus, gp];
 
-const songs = new Map();
-CORPUS.forEach(([file, part, kind], i) => {
-  const key = norm(file);
-  if (!songs.has(key)) songs.set(key, []);
-  songs.get(key).push({ index: i, split: i % 2 ? 'test' : 'dev', file, part, kind });
-});
-const leaks = [...songs.entries()].filter(([, t]) => new Set(t.map((x) => x.split)).size > 1);
-const dev = CORPUS.filter((_, i) => i % 2 === 0).length;
-const result = { tracks: CORPUS.length, songs: songs.size, dev, test: CORPUS.length - dev, leaks: leaks.map(([song, t]) => ({ song, tracks: t })) };
-
-if (process.argv.includes('--json')) console.log(JSON.stringify(result, null, 2));
-else {
-  console.log(`${result.tracks} tracks from ${result.songs} songs — dev ${result.dev}, test ${result.test}`);
-  if (!leaks.length) console.log('No song is on both sides: the split is song-disjoint.');
+if (process.argv.includes('--json')) console.log(JSON.stringify(results, null, 2));
+else for (const r of results) {
+  console.log(`${r.name}: ${r.entries} entries from ${r.songs} songs — dev ${r.dev}, test ${r.test}`);
+  if (!r.leaks.length) console.log('  No song is on both sides: the split is song-disjoint.');
   else {
-    console.log(`${leaks.length} song(s) on BOTH sides (held-out numbers include material tuned on):`);
-    for (const l of result.leaks)
-      console.log(`  ${l.song}: ` + l.tracks.map((t) => `#${t.index} ${t.split} (part ${t.part}, ${t.kind})`).join(', '));
+    console.log(`  ${r.leaks.length} song(s) on BOTH sides (held-out numbers include material tuned on):`);
+    for (const t of r.leaks) console.log('    ' + t.map((x) => `#${x.index} ${x.split} ${x.file}${x.kind ? ` (part ${x.part}, ${x.kind})` : ''}`).join(', '));
   }
 }
-process.exit(leaks.length ? 1 : 0);
+process.exit(results.some((r) => r.leaks.length) ? 1 : 0);

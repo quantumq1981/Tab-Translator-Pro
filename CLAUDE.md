@@ -4411,7 +4411,29 @@ the zero-shot row). `run.mjs` doesn't compute the chance/majority rows yet.
 - **`.claude/skills/ttp-export-and-session-guard/`** — `node .claude/skills/ttp-export-and-session-guard/scripts/guard.mjs
   [--corpus] [--repo <checkout>] [--update-golden]`: per-section `{hybrid}` blocks and bar numbers, positions inside
   each bar's meter, golden CSMPN for 7 scores (incl. its own 3-section 4/4 → 3/4 → 6/8 fixture), and the session
-  behaviour with a fake AudioContext. Known gaps B (meter changes: 55 of 217 corpus parts) and C (two onsets in one
-  slot: 519 bars) are reported, not blocking. Against `fc6355b` (before the section and session fixes) it fails 19
+  behaviour with a fake AudioContext. No known gaps remain (B and C fixed 2026-12-01, below). Against `fc6355b` (before the section and session fixes) it fails 19
   checks; on the fixed build 0. **Run it before merging any change to scoreToCSMPN, the parsers' section/meter
   capture, or anything that plays audio**; a golden diff means a behaviour change (review, then `--update-golden`).
+- **Gap C fixed (2026-12-01): one `{hybrid}` event per ½-unit slot.** Onsets that round to the same slot (16ths in
+  4/4) were both written and CSMP dropped the later one. `scoreToCSMPN` now merges them: the slot keeps the chord
+  that sounds longest in it (a pitched event over a rest), durations add, and every duration is capped at the next
+  slot. A run of one tuplet keeps its shared slots (CSMP brackets it). Guard corpus 447 → 0 findings; CSMP contract
+  overlap drops 29 parts → 1, and every part still failing the contract changes meter (gap B).
+- **Gap B fixed (2026-12-01): meter changes reach Chord Sheet Maker Pro.** `scoreToCSMPN` writes `3:4` (chordsheet.com
+  syntax) before the bar where the meter changes — before an ending prefix, which takes the next token as its chord;
+  `Time:` stays the opening meter. CSMP's bar model keeps the meter sticky from that bar (`bar.timeSig`, `meterChange`),
+  and its player, `{hybrid}` parser, both MusicXML exporters (`<time>` where it changes) and the slash-rhythm view
+  (the new meter in the staff) follow it. Contract corpus 52 failing parts → **0 of 217**; each side alone still fails
+  the contract's meter-change chart.
+- **Song-disjoint bench splits + baselines (2026-12-01, music-eval).** `tests/bench/lib.mjs` `songGroups` / `songSplits` /
+  `splitOf`: every track or file of one song sits on one side (title after " - " or the slug's underscored tail, versions
+  dropped, matched as a suffix of the other's full name; a song takes the parity of its first entry). Every bench uses it
+  (`run`, `sweep`, `calib`, `ambig`, `scorelink`, `formlink`, `rhythm-key`, `fingering`, `tuning`);
+  `.claude/skills/music-eval/scripts/audit_split.mjs` checks the audio CORPUS and the Guitar Pro file split (both clean).
+  The old index-parity split leaked *Peg* and *Grapevine* (audio) and 12 songs (GP files). `run.mjs --baselines` adds
+  **chance** and **majority** rows. Shipped `v2chart`, chart-level truth, 5 conditions, measured on the NEW split (old in
+  brackets): test root **73.7** (74.7) · majmin **75.6** (75.9) · sevenths **69.1** (69.5) · pcs **63.6** (65.4) · bass
+  **71.6** (72.5) · seg **79.0** (79.5); chance 7.9 / 3.1 / 0.9 / 0.6 / 8.3 / 36.2; majority 14.6 / 10.4 / 7.0 / 6.8 /
+  14.4 / 7.1. Quote only new-split numbers. **Fingering:** GP test 59.7 % (lowest fret 47.5 %) — but `FINGER_PRIOR` was
+  mined from the OLD dev files, 6 of which are now test, so that number is `test (seen)` until the prior is re-mined on
+  the new dev (a change to shipped weights — the owner's call).

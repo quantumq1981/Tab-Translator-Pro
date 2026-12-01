@@ -8,7 +8,7 @@
  *   2. Can the pitches alone tell the tuning?  `suggestGuitarTuning` on every 6-string guitar track
  *      whose tuning is one of GUITAR_TUNINGS: right answer, and — the number that matters most —
  *      how often it suggests a non-standard tuning for a STANDARD-tuned track.
- *  Split: even file index = dev (tune the margin here), odd = test (report only).
+ *  Split: song-disjoint (lib.mjs songSplits); dev = tune the margin here, test = report only.
  *
  *    node bench/tuning.mjs                    # both questions, both splits
  *    node bench/tuning.mjs --margin 0.8       # detector margin (per-note cost)
@@ -18,6 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadEngine } from "./lib.mjs";
+import * as L from "./lib.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
@@ -30,8 +31,9 @@ const presetOf = (t) => eng.GUITAR_TUNINGS.find((p) => p.midi.every((m, i) => m 
 async function loadCorpus() {
   const files = fs.readdirSync(repo).filter((f) => /\.(gp|gp3|gp4|gp5|gpx)$/i.test(f)).sort();
   const tracks = [];
+  const splits = L.songSplits(files); // song-disjoint: every file of one song on one side
   for (const [fi, file] of files.entries()) {
-    const split = fi % 2 === 0 ? "dev" : "test";
+    const split = splits[fi];
     const bytes = new Uint8Array(fs.readFileSync(path.join(repo, file)));
     let first;
     try { first = await eng.parseGuitarProOrXML(bytes, file, true, 0); } catch { continue; }

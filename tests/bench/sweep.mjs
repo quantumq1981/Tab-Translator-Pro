@@ -11,7 +11,7 @@ const split = opt("split", "dev");
 const cache = path.join(L.here, ".cache");
 const items = [];
 for (const cond of conds) for (let i = 0; i < L.CORPUS.length; i++) {
-  if (split === "dev" && i % 2) continue; if (split === "test" && !(i % 2)) continue;
+  if ((split === "dev" || split === "test") && L.splitOf(i) !== split) continue;
   const key = `${i}-${cond}`.replace(/\W/g, "_");
   if (!fs.existsSync(path.join(cache, key + ".json"))) continue;
   const meta = JSON.parse(fs.readFileSync(path.join(cache, key + ".json")));

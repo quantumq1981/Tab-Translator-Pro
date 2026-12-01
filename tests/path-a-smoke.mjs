@@ -219,8 +219,9 @@ expect(/^- Chart$/m.test(csmpn), "CSMPN should emit a section marker");
 // CSMPN native (chordsheet.com) grammar: bars are delimited by explicit `|` barlines
 // (`||` at the section/chart end), and a multi-chord bar joins chords with `_` (Bb7_A7),
 // NOT spaces (which CSMP's parseBarStructures would read as separate bars). mx bar1 =
-// {C,G} → "C_G"; bar2 override A7; bar3 F; last bar closes with `||`.
-expect(/^C_G \| A7 \| F \|\|$/m.test(csmpn), `CSMPN bars: pipe-delimited, multi-chord bar uses _ (got:\n${csmpn})`);
+// {C,G} → "C_G"; bar2 override A7; bar3 F (the fixture's 3/4 bar, so `3:4` before it — meter
+// changes are written where they happen, 2026-12-01); last bar closes with `||`.
+expect(/^C_G \| A7 \| 3:4 F \|\|$/m.test(csmpn), `CSMPN bars: pipe-delimited, multi-chord bar uses _ (got:\n${csmpn})`);
 // round-trip: feed the CSMPN bars back as MusicXML-free text — the chord grid survives.
 expect(!/\{start_of_grid\}/.test(csmpn), "CSMPN must NOT use ChordPro grid directives (native pipe bars only)");
 
@@ -3936,6 +3937,43 @@ expect(!/hopSec: 0\.12, smoothSec: 0\.5, recoverGaps: true/.test(uiSrc), "the ch
   expect(/for \(const m of ev\.midis\) synthVoice\(ctx, synIn, m, a, en, vol\)/.test(ui) && /synthBus\(ctx, s\.synG, 1\.2\)/.test(ui),
     "Check by ear plays the same voice, through its own peak catcher ahead of the balance gain");
   expect(Math.abs(eng.synthVoiceGain(1) - 0.3) < 1e-9 && Math.abs(eng.synthVoiceGain(4) - 0.15) < 1e-9, "per-note gain falls as 1/√n (uncorrelated notes sum in power)");
+}
+
+/* ---- {hybrid} one event per slot (contract gap C, 2026-12-01) ---- */
+{
+  const ev = (symbol, midis, qbeat, qdur, extra = {}) => ({ symbol, midis, beat: Math.floor(qbeat), durBeats: Math.max(1, Math.round(qdur)), qbeat, qdur, ...extra });
+  const hyb = (events, ts = [4, 4]) => { const out = eng.scoreToCSMPN({ timeSig: ts, bars: [{ number: 1, timeSig: ts, events }] }, { title: "t" }); return (out.match(/bar1: (.*)/) || [])[1]; };
+  // Two 16ths on beat 4 (A then C#), then A5 on 4&: one slot "4", the longer/first chord, durations added.
+  const a = hyb([ev("A", [45, 52, 57], 0, 3), ev("C", [48], 3, 0.25), ev("C#", [49], 3.25, 0.25), ev("A5", [45, 52], 3.5, 0.5)]);
+  expect(a === "1:h(A) 4:e(C) 4&:e(A5)", `two 16ths in one slot merge into one event (got "${a}")`);
+  // The longer chord in the slot wins; a pitched event beats a rest.
+  const b = hyb([ev("C", [48, 52, 55], 0, 0.25), ev("G", [43, 47, 50], 0.25, 3.75)]);
+  expect(b === "1:w(G)", `the chord sounding longest in a slot names it (got "${b}")`);
+  // Codex review: a rest that opens the slot must not lend its length to the chord that replaces it.
+  const r2 = hyb([ev("—", [], 0, 0.25), ev("C", [48, 52, 55], 0.25, 0.0625), ev("G", [43, 47, 50], 0.3125, 0.1875), ev("F", [41, 45, 48], 1, 3)]);
+  expect(/^1:\w\(G\)/.test(r2), `the longer chord wins after a rest opened the slot (got "${r2}")`);
+  // Codex review: a triplet run ending before a straight note keeps its written value.
+  const h3 = hyb([ev("C", [48], 0, 4 / 3, { tuplet: 3 }), ev("D", [50], 4 / 3, 4 / 3, { tuplet: 3 }), ev("E", [52], 8 / 3, 4 / 3, { tuplet: 3 }), ev("F", [53], 4, 2)], [6, 4]);
+  expect(h3 === "1:h(C)t3 2:h(D)t3 3&:h(E)t3 5:h(F)", `the last triplet note before a straight note keeps its value (got "${h3}")`);
+  const c = hyb([ev("—", [], 0, 0.25), ev("F", [41, 45, 48], 0.25, 3.75)]);
+  expect(c === "1:w(F)", `a pitched event beats a rest in the same slot (got "${c}")`);
+  // A triplet run keeps its shared slots (CSMP brackets it); straight 8ths are unchanged.
+  const t = hyb([ev("C", [48], 0, 1 / 3, { tuplet: 3 }), ev("D", [50], 1 / 3, 1 / 3, { tuplet: 3 }), ev("E", [52], 2 / 3, 1 / 3, { tuplet: 3 }), ev("F", [53], 1, 3)]);
+  expect(t === "1:e(C)t3 1:e(D)t3 1&:e(E)t3 2:h(F)", `a triplet run is left as it is (got "${t}")`);
+  const e8 = hyb([0, 0.5, 1, 1.5].map((q, i) => ev(["C", "D", "E", "F"][i], [48 + i], q, 0.5)).concat([ev("G", [55], 2, 2)]));
+  expect(e8 === "1:e(C) 1&:e(D) 2:e(E) 2&:e(F) 3:h(G)", `straight 8ths are unchanged (got "${e8}")`);
+}
+
+/* ---- meter changes written where they happen (contract gap B, 2026-12-01) ---- */
+{
+  const ev = (symbol, midis, qbeat, qdur) => ({ symbol, midis, beat: Math.floor(qbeat), durBeats: Math.max(1, Math.round(qdur)), qbeat, qdur });
+  const bar = (number, timeSig, extra = {}) => ({ number, timeSig, events: [ev("C", [48, 52, 55], 0, timeSig[0])], ...extra });
+  const sc = { timeSig: [4, 4], bars: [bar(1, [4, 4]), bar(2, [3, 4], { repeatStart: true }), bar(3, [3, 4], { ending: "1", repeatEnd: true }), bar(4, [6, 8], { ending: "2" }), bar(5, [4, 4])] };
+  const body = eng.scoreToCSMPN(sc, { title: "t" }).split("\n").filter((l) => l.includes("|")).join(" ");
+  expect(body === "C | |: 3:4 % | 1. % :| 6:8 2. % | 4:4 % ||", `meter tokens sit before the bar, before an ending prefix (got "${body}")`);
+  expect((eng.scoreToCSMPN(sc, { title: "t" }).match(/^Time: (.*)$/m) || [])[1] === "4/4", "the Time: header stays the opening meter");
+  const one = eng.scoreToCSMPN({ timeSig: [3, 4], bars: [bar(1, [3, 4]), bar(2, [3, 4])] }, { title: "t" });
+  expect(!/\b\d+:\d+\b/.test(one.split("\n").filter((l) => l.includes("|")).join(" ")), "a chart in one meter writes no meter token");
 }
 
 /* ---- iOS silent switch (2026-12-01): every OUTPUT player holds the "playback" audio session ---- */

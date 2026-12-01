@@ -6,7 +6,8 @@
  *  engine's `fingerSequence`, and count how many notes land on the written string.
  *
  *  Scope: standard-tuned 6-string tracks, no capo, events whose every pitch carries a fret.
- *  Split: even file index = dev (tune here), odd = test (report only) — same rule as run.mjs.
+ *  Split: song-disjoint (lib.mjs songSplits: every file of one song on one side; a song takes the parity
+ *  of its first file). Dev = tune here, test = report only.
  *
  *    node bench/fingering.mjs                         # engine defaults, both splits
  *    node bench/fingering.mjs --split test
@@ -21,6 +22,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadEngine } from "./lib.mjs";
+import * as L from "./lib.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
@@ -36,8 +38,9 @@ const baseOpts = JSON.parse(arg("--opts", "{}"));
 async function loadCorpus() {
   const files = fs.readdirSync(repo).filter((f) => /\.(gp|gp3|gp4|gp5|gpx)$/i.test(f)).sort();
   const tracks = [];
+  const splits = L.songSplits(files); // song-disjoint: every file of one song on one side
   for (const [fi, file] of files.entries()) {
-    const split = fi % 2 === 0 ? "dev" : "test";
+    const split = splits[fi];
     const bytes = new Uint8Array(fs.readFileSync(path.join(repo, file)));
     let first;
     try { first = await eng.parseGuitarProOrXML(bytes, file, true, 0); } catch { continue; }

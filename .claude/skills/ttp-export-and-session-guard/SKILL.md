@@ -24,7 +24,7 @@ Needs `npm ci` in `tests/` (for `@xmldom/xmldom`). Exit 0 = no failure beyond th
   `{hybrid}` blocks. Rhythm lives only in `{hybrid}`: `barN: pos:dur(chord)tN`, positions in the meter's unit
   on a ½-unit grid. There is no per-section "rhythm" or "meter" field — the gates check the CSMPN structure.
 - **CSMP's rules the export must follow:** the k-th `{hybrid}` block belongs to the k-th section, bars are
-  numbered inside it; one `Time:` per chart.
+  numbered inside it; `Time:` is the opening meter and a `3:4` token before a bar changes it from there on (sticky).
 - **Audio stack: Web Audio in Safari/Chrome** (a static web app, no React Native/Capacitor/Swift). The iOS
   silent switch is controlled by `navigator.audioSession.type` (Safari 16.4+): the default ("auto") is
   muted by the switch, `"playback"` is not. There is no `AVAudioSession` call to make from a web page.
@@ -40,17 +40,16 @@ Needs `npm ci` in `tests/` (for `@xmldom/xmldom`). Exit 0 = no failure beyond th
 | Gate | Checks (TTP's real `parseGuitarProOrXML` → `scoreToCSMPN`, the way ChartPanel sends a chart) |
 |---|---|
 | **sections** | `- ` markers = the score's labelled sections (a section-less chart gets one `- Chart`); bar count = the score's; one `{hybrid}` block per section group; every `barN` inside its section; a `barN:` line for every bar that has events |
-| **meter** | every `{hybrid}` position on the ½ grid and inside its bar's meter; a mid-song meter change written where it happens (known gap B); no two onsets in one slot (known gap C) |
+| **meter** | every `{hybrid}` position on the ½ grid and inside its bar's meter; no two onsets in one slot and no event still sounding at the next (CSMP drops it; a run of one tuplet may share slots); a mid-song meter change written where it happens (`3:4` before the bar) |
 | **golden** | CSMPN of 7 scores byte-identical to `fixtures/golden/*.csmpn`: `sections-meters` (this skill's own 3-section, 4/4 → 3/4 → 6/8 fixture), `sample`, `sample-multipart` part 2, House of the Rising Sun (6/8 Power Tab), Blue Sky rhythm part (2/4 + meter changes), Revelation (sections, repeats, endings), Anthropology (tuplets) |
 | **session** | behaviour with a fake AudioContext + `navigator.audioSession`: ▶ Play sets `"playback"` and restores it on stop; the session is held while a second player sounds and given back after the last; every `new AC()` left in the UI is a decode or microphone context; the tab view claims it |
+
+Gap B (meter changes) was fixed 2026-12-01: 55 corpus parts lost their changes before, 0 after. Gap C (two onsets in one slot) was fixed the same day: on the export before the fix this gate fails 447 checks across the corpus (443 slot collisions, 4 overlaps), after it 0.
 
 Known gaps are listed in `KNOWN_GAPS` at the top of `guard.mjs`. They are reported, not blocking; when one
 produces no finding the run fails until its entry is removed, so a fixed gap can't silently return.
 
-| Known gap | What breaks | Measured 2026-12-01 (`--corpus`, 217 parts / 78 files) |
-|---|---|---|
-| **B** meter change lost | one `Time:` per chart; CSMP's bar model and player also use one meter — fix both apps together | 55 parts |
-| **C** two onsets in one slot | two onsets round to the same ½-unit position; CSMP keeps the first | 519 bars |
+No known gaps remain (2026-12-01): A (one block per section), B (meter changes) and C (one event per slot) are fixed. A new one goes in `KNOWN_GAPS` with what breaks and its measured corpus count.
 
 ## Red / green (how this skill was validated)
 

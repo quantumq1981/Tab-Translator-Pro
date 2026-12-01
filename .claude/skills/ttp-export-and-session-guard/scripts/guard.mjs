@@ -31,8 +31,6 @@ for (const f of ['engine.tsx', 'TabDecoderPro.tsx']) if (!fs.existsSync(path.joi
 /* Known gaps: a check listed here is reported but doesn't fail the run. When a listed check passes
  * everywhere, the run fails and asks for the entry to be removed (so a fixed gap can't come back). */
 const KNOWN_GAPS = {
-  'meter change lost': 'B — CSMPN carries one Time: header; a mid-song meter change is not written (CSMP also reads one meter). Fix in both apps together.',
-  'two onsets in one slot': 'C — two onsets rounded to the same ½-unit {hybrid} slot; CSMP keeps the first. TTP export.',
 };
 
 // ---------- the engine, as the app runs it ----------
@@ -100,12 +98,22 @@ function checkScore(label, score, csmpn) {
     // 2. meter: positions inside each bar's meter, on the ½-unit grid; two onsets in one slot.
     blk.forEach((l) => {
       const b = g[l.bar - 1]; if (!b) return;
-      const num = tsOf(b, score)[0], seen = new Set();
+      const num = tsOf(b, score)[0], seen = new Map();
       for (const t of l.toks) {
         const pos = t.split(':')[0], v = posVal(pos);
         if (!(v >= 1 && v < num + 1)) fail('meter', 'position inside the meter', `${at(k)} bar${l.bar}`, `"${t}" in ${tsOf(b, score).join('/')}`);
-        if (seen.has(pos)) fail('meter', 'two onsets in one slot', `${at(k)} bar${l.bar}`, `position ${pos} written twice: ${l.toks.join(' ')}`);
-        seen.add(pos);
+        const tup = (t.match(/t(\d+)$/) || [])[1] || '';  // a run of one tuplet shares slots on purpose (CSMP keeps it)
+        if (seen.has(pos) && !(tup && seen.get(pos) === tup)) fail('meter', 'two onsets in one slot', `${at(k)} bar${l.bar}`, `position ${pos} written twice: ${l.toks.join(' ')}`);
+        seen.set(pos, tup);
+      }
+      // CSMP drops an event that starts before the previous one ends (a run of one tuplet excepted).
+      const ev = l.toks.map((t) => { const m = t.match(/^(\d+&?):r?([whqes])/); return m ? { t, at: posVal(m[1]), q: { w: 4, h: 2, q: 1, e: 0.5, s: 0.25 }[m[2]], tup: (t.match(/t(\d+)$/) || [])[1] || '' } : null; }).filter(Boolean);
+      const upq = tsOf(b, score)[1] / 4;
+      for (let i = 1; i < ev.length; i++) {
+        const p = ev[i - 1], c = ev[i];
+        // CSMP measures the SOUNDING length: a tuplet note lasts normal/N of its written value
+        const n = +p.tup || 0, sound = n > 1 ? p.q * (2 ** Math.floor(Math.log2(n))) / n : p.q;
+        if (!(p.tup && p.tup === c.tup) && c.at > p.at && c.at < p.at + sound * upq - 1e-9) fail('meter', 'event overlaps the next', `${at(k)} bar${l.bar}`, `"${p.t}" still sounds at "${c.t}"`);
       }
     });
   });
@@ -204,7 +212,7 @@ if (CORPUS) {
 
 // ---------- report ----------
 const known = fails.filter((f) => KNOWN_GAPS[f.check]), real = fails.filter((f) => !KNOWN_GAPS[f.check]);
-const fixed = Object.keys(KNOWN_GAPS).filter((c) => !fails.some((f) => f.check === c) && (c !== 'two onsets in one slot' || CORPUS));
+const fixed = Object.keys(KNOWN_GAPS).filter((c) => !fails.some((f) => f.check === c));
 const gates = ['sections', 'meter', 'golden', 'session'];
 const out = [`### TTP export & session guard — ${path.basename(repo)} @ ${(() => { try { return execSync('git rev-parse --short HEAD', { cwd: repo }).toString().trim(); } catch { return '?'; } })()}${CORPUS ? ' (+ corpus)' : ''}`, '',
   '| Gate | Result | Failures | Known gaps |', '| :--- | :---: | ---: | ---: |'];
@@ -214,7 +222,7 @@ if (corpus) out.push(`Corpus: ${corpus.parts} parts from ${corpus.files} files �
 const show = (list, title) => { if (!list.length) return; out.push('', `**${title}**`, ''); const by = {}; list.forEach((f) => (by[f.check] = by[f.check] || []).push(f));
   for (const [c, l] of Object.entries(by)) { out.push(`- **${c}** ×${l.length}${KNOWN_GAPS[c] ? ` — known gap ${KNOWN_GAPS[c]}` : ''}`); l.slice(0, 3).forEach((f) => out.push(`  - ${f.where}: ${f.detail}`)); } };
 show(real, 'Failures'); show(known, 'Known gaps (reported, not blocking)');
-const stale = fixed.filter((c) => c === 'meter change lost' ? true : CORPUS);
+const stale = fixed;
 if (stale.length) out.push('', `✳ No finding for known gap(s): ${stale.join(', ')} — if that is because it was fixed, remove it from KNOWN_GAPS in guard.mjs.`);
 out.push('', real.length ? `**${real.length} failure(s) — block the merge.**` : '**No failures beyond the known gaps.**');
 console.log(out.join('\n'));

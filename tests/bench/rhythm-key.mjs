@@ -14,7 +14,7 @@ const args = Object.fromEntries(process.argv.slice(2).map((a, i, all) => a.start
 const eng = await L.loadEngine();
 const cacheDir = path.join(L.here, ".cache");
 const CONDS = (args.conds || "clean,noise,room,detune,bleed").split(",");
-const SONGS = L.CORPUS.map((c, i) => [...c, i]).filter(([, , , i]) => args.split === "dev" ? i % 2 === 0 : args.split === "test" ? i % 2 === 1 : true);
+const SONGS = L.CORPUS.map((c, i) => [...c, i]).filter(([, , , i]) => !args.split || args.split === "all" || L.splitOf(i) === args.split);
 const JAZZ = /Parker|Coltrane|Robben Ford|cheryl|Anthropology/i;
 const vocab = args.vocab || "chart";
 
