@@ -1,0 +1,11 @@
+Title: Guard
+Key: G
+Time: 4/4
+Tempo: 100
+Tuning: Standard
+
+- Chart
+G ||
+{hybrid
+  bar1: 1:w(G)
+}

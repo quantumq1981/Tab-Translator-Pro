@@ -1,0 +1,106 @@
+Title: Guard
+Key: G
+Time: 4/4
+Tempo: 120
+Tuning: Standard
+
+G_G5_G_G5_Csus4/G_C5/G_Gsus4_Csus4/G | Csus4/G_G_Csus4/G_G_Csus4/G_G_Csus4/G_C/G | C/G_G | Gadd9_E_F_F# ||
+- Pre-Verse
+|: G_G5_G_G5_G_G5_G_G5 | G/B_G5_G_G5_G_G5 | C_C/G_F/C_C_C5_C_Esus4/B | Esus4/B_B_Esus4/B_B7_B_B7_B |
+F/C_C_C5_C_C5_G/D | 1. G/D_Bm/D_G/D_Fadd9/G_G | G | G_F_C/G_G :|
+2. G/D_D_G/D_D_Cdim7/Eb_D ||
+- Verse
+Em7_E_Em7_E_Em7_E_Gadd9/Eb | Gadd9/Eb_Eb_Gadd9/Eb_Eb_Gadd9/Eb_Eb_Bbm7 | Bbm7_Bb_E7♭9/F_G_C | C |
+G/D_Cadd9/E_C_Am7 | Am7_Gsus4/D_G | G | G_Am7 ||
+- Pre-Chorus
+Gadd9/B_Cmaj7 | G/D_Bm/D_Cdim7/Eb_F#dim/C_Cdim7/Eb_Em7 | Em7_Gadd9/Eb | Gadd9/Eb_G/D_Gadd9/Eb_G/D |
+Gadd9/B_Dsus4/A_Gadd9/B_Dsus4/A_Cmaj7_E5/B | G/D_Bm/D_G/B_Cadd9/D_C_Cadd9/D | Cadd9/D_G | G_Am7_C/G |
+Gadd9/B_Cmaj7_E5/B | G/D_G/B_Cdim7/Eb_F#dim/C_Cdim7/Eb_Em7 | Em7_Dsus2/E_Gadd9/Eb | Gadd9/Eb |
+G_G5_G_G5_G | G_Dsus4/A_G | G_Csus4/F_C/E_G | G ||
+{tab
+  G: 3,3,4,5,x,x
+  G5: x,x,x,x,5,3
+  Csus4/G: x,1,0,3,x,3
+  C5/G: x,1,0,x,x,x
+  Gsus4: x,1,0,0,x,3
+  C/G: x,1,0,2,x,3
+  Gadd9: 3,3,4,5,0,3
+  E: x,x,x,x,x,0
+  F: x,x,x,x,x,1
+  F#: x,x,x,x,x,2
+  G/B: 3,3,4,x,x,x
+  C: 8,8,9,10,10,8
+  F/C: x,10,10,10,x,8
+  C5: x,x,x,x,10,8
+  Esus4/B: x,x,9,7,x,7
+  B: x,x,x,x,x,7
+  B7: x,x,8,7,x,7
+  G/D: x,8,7,9,x,10
+  Bm/D: x,x,x,9,x,10
+  Fadd9/G: 8,10,10,x,10,x
+  D: x,x,x,x,x,10
+  Cdim7/Eb: x,10,11,10,x,11
+  Em7: x,12,12,12,x,12
+  Gadd9/Eb: x,12,12,12,12,11
+  Eb: x,x,x,x,x,11
+  Bbm7: x,6,6,6,x,6
+  Bb: x,x,x,x,x,6
+  E7♭9/F: x,9,9,9,8,x
+  Cadd9/E: 8,8,7,6,7,x
+  Am7: 5,5,5,5,x,5
+  Gsus4/D: 3,3,5,x,5,x
+  Gadd9/B: x,8,7,7,x,7
+  Cmaj7: x,x,9,9,x,8
+  F#dim/C: x,10,11,10,x,x
+  Dsus4/A: x,8,7,7,x,x
+  E5/B: x,x,9,9,x,x
+  Cadd9/D: x,8,9,10,x,10
+  Dsus2/E: x,x,x,12,x,12
+  Csus4/F: x,1,0,3,x,x
+  C/E: x,1,0,2,x,x
+}
+{hybrid
+  bar1: 1:e(G) 1&:e(G5) 2:e(G) 2&:e(G5) 3:e(Csus4/G) 3&:e(C5/G) 4:e(Gsus4) 4&:e(Csus4/G)
+  bar2: 1:e(Csus4/G) 1&:e(G) 2:e(Csus4/G) 2&:e(G) 3:e(Csus4/G) 3&:e(G) 4:e(Csus4/G) 4&:e(C/G)
+  bar3: 1:h(C/G) 4&:e(G)
+  bar4: 1:e(Gadd9) 1&:q(E) 2&:q(F) 3&:q(F#)
+}
+{hybrid
+  bar1: 1:e(G) 1&:e(G5) 2:e(G) 2&:e(G5) 3:e(G) 3&:e(G5) 4:e(G) 4&:e(G5)
+  bar2: 1:e(G/B) 1&:e(G5) 2:e(G) 2&:e(G5) 3:e(G) 3&:q(G5)
+  bar3: 1:e(C) 1&:e(C/G) 2:e(F/C) 2&:q(C) 3&:e(C5) 4:e(C) 4&:e(Esus4/B)
+  bar4: 1:e(Esus4/B) 1&:e(B) 2:q(Esus4/B) 3:e(B7) 3&:e(B) 4:e(B7) 4&:e(B)
+  bar5: 1:q(F/C) 2&:e(C) 3:e(C5) 3&:e(C) 4:e(C5) 4&:e(G/D)
+  bar6: 1:q(G/D) 2&:e(Bm/D) 3:s(G/D) 3:q(Fadd9/G) 4&:e(G)
+  bar7: 1:w(G)
+  bar8: 1:h(G) 3:q(F) 4:e(C/G) 4&:e(G)
+  bar9: 1:e(G/D) 1&:e(D) 2:e(G/D) 2&:e(D) 3:q(Cdim7/Eb) 4&:e(D)
+}
+{hybrid
+  bar1: 1:q(Em7) 2:e(E) 2&:e(Em7) 3:e(E) 3&:e(Em7) 4:e(E) 4&:e(Gadd9/Eb)
+  bar2: 1:q(Gadd9/Eb) 2:e(Eb) 2&:e(Gadd9/Eb) 3:e(Eb) 3&:e(Gadd9/Eb) 4:e(Eb) 4&:e(Bbm7)
+  bar3: 1:q(Bbm7) 2:e(Bb) 2&:q(E7♭9/F) 4:e(G) 4&:e(C)
+  bar4: 1:w(C)
+  bar5: 1:h(G/D) 3:q(Cadd9/E) 4:e(C) 4&:e(Am7)
+  bar6: 1:h(Am7) 3:q(Gsus4/D) 4&:e(G)
+  bar7: 1:w(G)
+  bar8: 1:h(G) 4:q(Am7)
+}
+{hybrid
+  bar1: 1:h(Gadd9/B) 4:q(Cmaj7)
+  bar2: 1:q(G/D) 2:q(Bm/D) 3:e(Cdim7/Eb) 3&:e(F#dim/C) 4:e(Cdim7/Eb) 4&:e(Em7)
+  bar3: 1:h(Em7) 4&:e(Gadd9/Eb)
+  bar4: 1:h(Gadd9/Eb) 3&:e(G/D) 4:e(Gadd9/Eb) 4&:e(G/D)
+  bar5: 1:q(Gadd9/B) 2&:e(Dsus4/A) 3:e(Gadd9/B) 3&:e(Dsus4/A) 4:e(Cmaj7) 4&:e(E5/B)
+  bar6: 1:q(G/D) 2:e(Bm/D) 2&:e(G/B) 3:e(Cadd9/D) 3&:e(C) 4:q(Cadd9/D)
+  bar7: 1:e(Cadd9/D) 1&:h(G)
+  bar8: 1:h(G) 4:e(Am7) 4&:e(C/G)
+  bar9: 1:h(Gadd9/B) 4:e(Cmaj7) 4&:e(E5/B)
+  bar10: 1:q(G/D) 2&:e(G/B) 3:e(Cdim7/Eb) 3&:e(F#dim/C) 4:e(Cdim7/Eb) 4&:e(Em7)
+  bar11: 1:h(Em7) 4:e(Dsus2/E) 4&:e(Gadd9/Eb)
+  bar12: 1:w(Gadd9/Eb)
+  bar13: 1:q(G) 2:e(G5) 2&:q(G) 4:e(G5) 4&:e(G)
+  bar14: 1:h(G) 3:q(Dsus4/A) 4&:e(G)
+  bar15: 1:h(G) 3:e(Csus4/F) 4:e(C/E) 4&:e(G)
+  bar16: 1:w(G)
+}

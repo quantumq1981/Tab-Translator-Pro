@@ -1,0 +1,16 @@
+Title: Guard
+Key: C
+Time: 4/4
+Tempo: 120
+Tuning: Standard
+
+- Chart
+C_G | Am | F ||
+{tab
+  C: x,x,0,2,3,x
+}
+{hybrid
+  bar1: 1:h(C) 3:h(G)
+  bar2: 1:w(Am)
+  bar3: 1:h(F)
+}

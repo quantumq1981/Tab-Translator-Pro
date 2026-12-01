@@ -206,6 +206,8 @@ import {
   scoreToMidi,
   scoreEventTimes,
   playScore,
+  openPlaybackContext,
+  claimPlaybackSession,
   freqToMidi,
   midiToFreq,
   midiToNoteName,
@@ -2040,8 +2042,8 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
     if (!s.buf) return;
     stopPlay(); // don't run the synth at the same time
     try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      const ctx = new AC(); const src = ctx.createBufferSource(); src.buffer = s.buf; src.connect(ctx.destination);
+      const ctx = openPlaybackContext(); if (!ctx) return;
+      const src = ctx.createBufferSource(); src.buffer = s.buf; src.connect(ctx.destination);
       const times = scoreEventTimes(tscore, bpm).events; // linear beat→sec map (fallback / when not auto-aligned)
       const segs = alignSegs;                            // DTW sec→key segments (when auto-aligned)
       src.onended = () => { if (refAudio.current.src === src) stopRef(); };
@@ -2710,7 +2712,7 @@ function LyricsSheetView({ C, score, title, overrides, playKey, getAudio, getBuf
     stopPlay();
     const ab = getBuffer && getBuffer(); if (!ab) return;
     try {
-      const AC = window.AudioContext || window.webkitAudioContext, ctx = new AC(), src = ctx.createBufferSource();
+      const ctx = openPlaybackContext(); if (!ctx) return; const src = ctx.createBufferSource();
       src.buffer = ab; src.connect(ctx.destination); const t0 = ctx.currentTime; src.start(0, Math.max(0, sec));
       src.onended = () => { if (player.current.src === src) stopPlay(); };
       player.current = { ctx, src };
@@ -2906,8 +2908,8 @@ function PracticePlayer({ C, score, getBuffer, bpm, onPlayKey }) {
     if (!region) return;
     try {
       const r = await render(); setStatus("");
-      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) { setStatus("Web Audio isn't available."); return; }
-      const ctx = new AC(); if (ctx.state === "suspended") { try { await ctx.resume(); } catch (_) {} }
+      const ctx = openPlaybackContext(); if (!ctx) { setStatus("Web Audio isn't available."); return; }
+      if (ctx.state === "suspended") { try { await ctx.resume(); } catch (_) {} }
       const buf = ctx.createBuffer(r.out.length, r.out[0].length, r.sr);
       r.out.forEach((c, i) => buf.copyToChannel ? buf.copyToChannel(c, i) : buf.getChannelData(i).set(c));
       const node = ctx.createBufferSource(); node.buffer = buf; node.connect(ctx.destination);
@@ -3635,6 +3637,12 @@ function TabView({ tex, title, C }) {
   const host = useRef(null), scroller = useRef(null), ctrl = useRef(null), root = useRef(null);
   const [st, setSt] = useState({ phase: "loading" });
   const [pl, setPl] = useState({ ready: false, playing: false, posSec: 0, endSec: 0 });
+  // iOS silent switch: alphaTab plays through its own context, so the tab view claims the "playback"
+  // session as ▶ is tapped and gives it back when the player stops or the view goes away.
+  const tabSession = useRef(null);
+  const dropTabSession = () => { if (tabSession.current) { tabSession.current(); tabSession.current = null; } };
+  useEffect(() => { if (!pl.playing) dropTabSession(); }, [pl.playing]); // eslint-disable-line
+  useEffect(() => dropTabSession, []); // eslint-disable-line
   const [profile, setProfile] = useState("score-tab");
   const [speed, setSpeed] = useState(1);
   const lib = typeof window !== "undefined" ? window.TTP_TAB_VIEW : null;
@@ -3675,7 +3683,7 @@ function TabView({ tex, title, C }) {
   return (
     <div ref={root} data-tab-view="" style={{ marginTop: 4 }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginBottom: 8 }}>
-        <button onClick={() => ctrl.current && ctrl.current.playPause()} disabled={!pl.ready} title={pl.ready ? "play the tab (tap a note to start there)" : "loading the sound font…"}
+        <button onClick={() => { if (!ctrl.current) return; if (!pl.playing && !tabSession.current) tabSession.current = claimPlaybackSession(); ctrl.current.playPause(); }} disabled={!pl.ready} title={pl.ready ? "play the tab (tap a note to start there)" : "loading the sound font…"}
           style={{ ...btn(pl.playing), opacity: pl.ready ? 1 : 0.5 }}>{pl.playing ? "⏸ Pause" : "▶ Play"}</button>
         <button onClick={() => ctrl.current && ctrl.current.stop()} disabled={!pl.ready} style={{ ...btn(false), opacity: pl.ready ? 1 : 0.5 }}>■</button>
         <select value={speed} onChange={(e) => setSpeed(+e.target.value)} title="playback speed" style={{ ...chip(C), padding: "3px 6px" }}>
@@ -5429,7 +5437,7 @@ function CheckByEar({ C, score, getBuffer, onStart }) {
     if (!buf || !score) return;
     if (onStart) onStart();
     try {
-      const AC = window.AudioContext || window.webkitAudioContext, ctx = new AC();
+      const ctx = openPlaybackContext(); if (!ctx) return;
       if (!ctx.createStereoPanner) { try { ctx.close(); } catch (_) {} return; }
       const s = { ctx, buf };
       s.wavG = ctx.createGain(); s.wavP = ctx.createStereoPanner(); s.wavG.connect(s.wavP); s.wavP.connect(ctx.destination);
@@ -6093,8 +6101,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
     if (playing) stopPlay();
     const at = Math.max(0, Math.min(s.audioBuf.duration - 0.05, seeking ? offset : 0));
     try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      const ctx = new AC();
+      const ctx = openPlaybackContext(); if (!ctx) return;
       const src = ctx.createBufferSource(); src.buffer = s.audioBuf; src.connect(ctx.destination);
       src.onended = () => { if (ref.current.src === src) stopPlay(); };
       src.start(0, at); s.ctx = ctx; s.src = src; s.startedAt = ctx.currentTime - at; setPlaying(true); setPos(at);
@@ -6867,7 +6874,7 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
     if (playing) { stop(); return; }
     if (!tracks) return;
     try {
-      const AC = window.AudioContext || window.webkitAudioContext, ctx = new AC();
+      const ctx = openPlaybackContext(); if (!ctx) return;
       const t0 = ctx.currentTime + 0.08, srcs = [], gains = [];
       for (const tr of tracks.list) {
         const b = ctx.createBuffer(2, tr.L.length, tracks.sampleRate);

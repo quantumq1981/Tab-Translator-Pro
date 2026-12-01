@@ -1,0 +1,224 @@
+Title: Guard
+Key: Am
+Time: 6/8
+Tempo: 78
+Tuning: Standard
+
+- Chart
+Am7 | C | Gmaj9/D | Fadd9 |
+Am7 | E7♯9 | Am7 | E7♯9 |
+Am7 | C | Gmaj9/D | Fadd9 |
+Am7 | Cadd9 | E7 | E7♯9 |
+Am7 | C | Gmaj9/D | Fadd9 |
+Am7 | E7♯9 | Am7 | C |
+Gmaj9/D | F | Am7 | E7♯9 |
+Am7 | E7♯9 | Am7 | C |
+Gmaj9/D | Fadd9 | Am7 | Cadd9 |
+E7 | E7♯9 | Am7 | C |
+Gmaj9/D | Fadd9 | Am7 | E7♯9 |
+Am7 | C | Gmaj9/D | Fadd9 |
+Am7 | E7♯9 | Am7 | E7♯9 |
+Am7 | C | Gmaj9/D | Fadd9 |
+Am7 | Cadd9 | E7 | E7♯9 |
+Am7 | C | Gmaj9/D | Fadd9 |
+Am7 | E7♯9 | Am7 | C |
+Gmaj9/D | Fadd9 | Am7 | E7♯9 |
+Am7 | E7♯9 | Am | C |
+D | F | Am | C |
+E7 | % | Am | C |
+D | F | Am | E7 |
+Am | C | D | F |
+Am | E7 | Am | E7 |
+Am7 | C | Gmaj9/D | Fadd9 |
+Am7 | Cadd9 | E7 | E7♯9 |
+Am7 | C | Gmaj9/D | Fadd9 |
+Am7 | E7♯9 | Am7 | C |
+Gmaj9/D | F | Am7 | E7♯9 |
+Am7 | E7♯9 | Am | C |
+D | F | Am | C |
+E7 | % | Am | C |
+D | F | Am | E7 |
+Am | C | D | F |
+Am | E7 | Am | E7 |
+Am | C | D | F |
+Am | C | E7 | % |
+Am | C | D | F |
+Am | E7 | Am | C |
+D | F | Am | E7 |
+Am | Dm | Am | Dm |
+Am | Dm | Am | Dm |
+Am | Dm | Am | % ||
+{hybrid
+  bar1: 1:h(Am7)
+  bar2: 1:h(C)
+  bar3: 1:h(Gmaj9/D)
+  bar4: 1:h(Fadd9)
+  bar5: 1:h(Am7)
+  bar6: 1:h(E7♯9)
+  bar7: 1:h(Am7)
+  bar8: 1:h(E7♯9)
+  bar9: 1:h(Am7)
+  bar10: 1:h(C)
+  bar11: 1:h(Gmaj9/D)
+  bar12: 1:h(Fadd9)
+  bar13: 1:h(Am7)
+  bar14: 1:h(Cadd9)
+  bar15: 1:h(E7)
+  bar16: 1:h(E7♯9)
+  bar17: 1:h(Am7)
+  bar18: 1:h(C)
+  bar19: 1:h(Gmaj9/D)
+  bar20: 1:h(Fadd9)
+  bar21: 1:h(Am7)
+  bar22: 1:h(E7♯9)
+  bar23: 1:h(Am7)
+  bar24: 1:h(C)
+  bar25: 1:h(Gmaj9/D)
+  bar26: 1:h(F)
+  bar27: 1:h(Am7)
+  bar28: 1:h(E7♯9)
+  bar29: 1:h(Am7)
+  bar30: 1:h(E7♯9)
+  bar31: 1:h(Am7)
+  bar32: 1:h(C)
+  bar33: 1:h(Gmaj9/D)
+  bar34: 1:h(Fadd9)
+  bar35: 1:h(Am7)
+  bar36: 1:h(Cadd9)
+  bar37: 1:h(E7)
+  bar38: 1:h(E7♯9)
+  bar39: 1:h(Am7)
+  bar40: 1:h(C)
+  bar41: 1:h(Gmaj9/D)
+  bar42: 1:h(Fadd9)
+  bar43: 1:h(Am7)
+  bar44: 1:h(E7♯9)
+  bar45: 1:h(Am7)
+  bar46: 1:h(C)
+  bar47: 1:h(Gmaj9/D)
+  bar48: 1:h(Fadd9)
+  bar49: 1:h(Am7)
+  bar50: 1:h(E7♯9)
+  bar51: 1:h(Am7)
+  bar52: 1:h(E7♯9)
+  bar53: 1:h(Am7)
+  bar54: 1:h(C)
+  bar55: 1:h(Gmaj9/D)
+  bar56: 1:h(Fadd9)
+  bar57: 1:h(Am7)
+  bar58: 1:h(Cadd9)
+  bar59: 1:h(E7)
+  bar60: 1:h(E7♯9)
+  bar61: 1:h(Am7)
+  bar62: 1:h(C)
+  bar63: 1:h(Gmaj9/D)
+  bar64: 1:h(Fadd9)
+  bar65: 1:h(Am7)
+  bar66: 1:h(E7♯9)
+  bar67: 1:h(Am7)
+  bar68: 1:h(C)
+  bar69: 1:h(Gmaj9/D)
+  bar70: 1:h(Fadd9)
+  bar71: 1:h(Am7)
+  bar72: 1:h(E7♯9)
+  bar73: 1:h(Am7)
+  bar74: 1:h(E7♯9)
+  bar75: 1:h(Am)
+  bar76: 1:h(C)
+  bar77: 1:h(D)
+  bar78: 1:h(F)
+  bar79: 1:h(Am)
+  bar80: 1:h(C)
+  bar81: 1:h(E7)
+  bar82: 1:h(E7)
+  bar83: 1:h(Am)
+  bar84: 1:h(C)
+  bar85: 1:h(D)
+  bar86: 1:h(F)
+  bar87: 1:h(Am)
+  bar88: 1:h(E7)
+  bar89: 1:h(Am)
+  bar90: 1:h(C)
+  bar91: 1:h(D)
+  bar92: 1:h(F)
+  bar93: 1:h(Am)
+  bar94: 1:h(E7)
+  bar95: 1:h(Am)
+  bar96: 1:h(E7)
+  bar97: 1:h(Am7)
+  bar98: 1:h(C)
+  bar99: 1:h(Gmaj9/D)
+  bar100: 1:h(Fadd9)
+  bar101: 1:h(Am7)
+  bar102: 1:h(Cadd9)
+  bar103: 1:h(E7)
+  bar104: 1:h(E7♯9)
+  bar105: 1:h(Am7)
+  bar106: 1:h(C)
+  bar107: 1:h(Gmaj9/D)
+  bar108: 1:h(Fadd9)
+  bar109: 1:h(Am7)
+  bar110: 1:h(E7♯9)
+  bar111: 1:h(Am7)
+  bar112: 1:h(C)
+  bar113: 1:h(Gmaj9/D)
+  bar114: 1:h(F)
+  bar115: 1:h(Am7)
+  bar116: 1:h(E7♯9)
+  bar117: 1:h(Am7)
+  bar118: 1:h(E7♯9)
+  bar119: 1:h(Am)
+  bar120: 1:h(C)
+  bar121: 1:h(D)
+  bar122: 1:h(F)
+  bar123: 1:h(Am)
+  bar124: 1:h(C)
+  bar125: 1:h(E7)
+  bar126: 1:h(E7)
+  bar127: 1:h(Am)
+  bar128: 1:h(C)
+  bar129: 1:h(D)
+  bar130: 1:h(F)
+  bar131: 1:h(Am)
+  bar132: 1:h(E7)
+  bar133: 1:h(Am)
+  bar134: 1:h(C)
+  bar135: 1:h(D)
+  bar136: 1:h(F)
+  bar137: 1:h(Am)
+  bar138: 1:h(E7)
+  bar139: 1:h(Am)
+  bar140: 1:h(E7)
+  bar141: 1:h(Am)
+  bar142: 1:h(C)
+  bar143: 1:h(D)
+  bar144: 1:h(F)
+  bar145: 1:h(Am)
+  bar146: 1:h(C)
+  bar147: 1:h(E7)
+  bar148: 1:h(E7)
+  bar149: 1:h(Am)
+  bar150: 1:h(C)
+  bar151: 1:h(D)
+  bar152: 1:h(F)
+  bar153: 1:h(Am)
+  bar154: 1:h(E7)
+  bar155: 1:h(Am)
+  bar156: 1:h(C)
+  bar157: 1:h(D)
+  bar158: 1:h(F)
+  bar159: 1:h(Am)
+  bar160: 1:h(E7)
+  bar161: 1:h(Am)
+  bar162: 1:h(Dm)
+  bar163: 1:h(Am)
+  bar164: 1:h(Dm)
+  bar165: 1:h(Am)
+  bar166: 1:h(Dm)
+  bar167: 1:h(Am)
+  bar168: 1:h(Dm)
+  bar169: 1:h(Am)
+  bar170: 1:h(Dm)
+  bar171: 1:h(Am)
+  bar172: 1:h(Am)
+}

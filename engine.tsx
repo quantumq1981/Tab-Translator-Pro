@@ -5305,11 +5305,40 @@ function synthBus(ctx, out, level) {
   const g = ctx.createGain(); g.gain.value = level; lim.connect(g); g.connect(out);
   return lim;
 }
-// Web Audio synth (browser only; no deps). Returns a controller with stop().
-function playScore(score, bpm, { onEvent, onEnd } = {}) {
+/* iOS SILENT SWITCH (2026-12-01). Safari's default audio session ("auto" = ambient) is muted by the
+ * ring/silent switch, so ▶ Play, Check by ear and every recording player were silent with it on. Each
+ * OUTPUT player claims navigator.audioSession.type = "playback" while it sounds and gives it back when
+ * its context closes. The count lives on globalThis so tab-view.js (alphaTab's player) shares it: the type
+ * returns to what it was only when the LAST player stops, so the microphone tools (Tuner, Live chords,
+ * lyrics capture) never find a session left on "playback". Best effort: no audioSession API (Safari
+ * < 16.4, Chrome, Firefox) = nothing happens. Microphone contexts don't call this. */
+function claimPlaybackSession() {
+  let as = null;
+  try { as = typeof navigator !== "undefined" ? navigator.audioSession : null; } catch (_) { as = null; }
+  if (!as) return () => {};
+  const g = (globalThis.__ttpAudioSession = globalThis.__ttpAudioSession || { holds: 0, prev: null });
+  try { if (g.holds === 0) { g.prev = as.type; if (as.type !== "playback") as.type = "playback"; } } catch (_) { return () => {}; }
+  g.holds++;
+  let released = false;
+  return () => {
+    if (released) return; released = true;
+    g.holds = Math.max(0, g.holds - 1);
+    if (g.holds === 0) { try { if (g.prev != null && as.type === "playback") as.type = g.prev; } catch (_) {} g.prev = null; }
+  };
+}
+/* An AudioContext for PLAYBACK: claims the session and gives it back when the context is closed
+ * (every player in the app closes its context on stop and at the natural end). null without Web Audio. */
+function openPlaybackContext() {
   const AC = typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext);
   if (!AC) return null;
-  const ctx = new AC();
+  const ctx = new AC(), release = claimPlaybackSession(), close = ctx.close.bind(ctx);
+  ctx.close = (...a) => { release(); return close(...a); };
+  return ctx;
+}
+// Web Audio synth (browser only; no deps). Returns a controller with stop().
+function playScore(score, bpm, { onEvent, onEnd } = {}) {
+  const ctx = openPlaybackContext();
+  if (!ctx) return null;
   const { events, duration } = scoreEventTimes(score, bpm);
   const master = synthBus(ctx, ctx.destination, 1.2);
   const t0 = ctx.currentTime + 0.08;
@@ -15564,6 +15593,8 @@ export {
   scoreToMidi,
   scoreEventTimes,
   playScore,
+  claimPlaybackSession,
+  openPlaybackContext,
   freqToMidi,
   midiToFreq,
   midiToNoteName,

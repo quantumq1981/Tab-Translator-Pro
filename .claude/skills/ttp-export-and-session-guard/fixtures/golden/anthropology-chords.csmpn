@@ -1,0 +1,42 @@
+Title: Guard
+Key: C
+Time: 4/4
+Tempo: 184
+Tuning: Standard
+
+- Chart
+F7sus4/Bb | Ebsus2 | Cm9/A | C7/G |
+Gm6 | Ebm6/F# | 1. Fdim/B | G7 :|
+2. Ebmaj9/G | F#dim/G | F#m9 | Ebm(maj7)/D |
+Dm9/A | A | A7sus4 | Cm9/G |
+Cm(maj7)/G | F | F7sus4/Bb | Ebsus2 |
+Cm9/A | C7/G | Gm6 | Ebm6/F# |
+Ebmaj9/G | C7/G ||
+{hybrid
+  bar1: 1:w(F7sus4/Bb)
+  bar2: 1:w(Ebsus2)
+  bar3: 1:w(Cm9/A)
+  bar4: 1:w(C7/G)
+  bar5: 1:w(Gm6)
+  bar6: 1:w(Ebm6/F#)
+  bar7: 1:w(Fdim/B)
+  bar8: 1:w(G7)
+  bar9: 1:w(Ebmaj9/G)
+  bar10: 1:w(F#dim/G)
+  bar11: 1:w(F#m9)
+  bar12: 1:w(Ebm(maj7)/D)
+  bar13: 1:w(Dm9/A)
+  bar14: 1:w(A)
+  bar15: 1:w(A7sus4)
+  bar16: 1:w(Cm9/G)
+  bar17: 1:w(Cm(maj7)/G)
+  bar18: 1:w(F)
+  bar19: 1:w(F7sus4/Bb)
+  bar20: 1:w(Ebsus2)
+  bar21: 1:w(Cm9/A)
+  bar22: 1:w(C7/G)
+  bar23: 1:w(Gm6)
+  bar24: 1:w(Ebm6/F#)
+  bar25: 1:w(Ebmaj9/G)
+  bar26: 1:w(C7/G)
+}
