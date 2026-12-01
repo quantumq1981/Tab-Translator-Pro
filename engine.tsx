@@ -4437,22 +4437,22 @@ function transposeScore(score, n, useSharp) {
  *    height, open-string preference, hand movement between consecutive shapes
  *    (cheaper across a rest), string crossing on a single-note line.
  *  - Scored against the WRITTEN fingering of the repo's Guitar Pro corpus
- *    (`tests/bench/fingering.mjs`, dev = even files, test = odd). Weights are
+ *    (`tests/bench/fingering.mjs`, song-disjoint dev/test split). Weights are
  *    tuned on dev only; see CLAUDE.md for the measured numbers.
  * Pure, deterministic, no deps. Tuning arrays are low→high (engine index 0 = low E). */
-/* Learned −log p tables (min-shifted), from the DEV halves only — the GP corpus' even files
+/* Learned −log p tables (min-shifted), from the DEV halves only — the GP corpus' dev songs (song-disjoint split, lib.mjs songSplits)
  * + GuitarSet players 0–2 (tests/bench/fingering.mjs --learn-prior --prior-parts cell,move).
  * cell[string][fret]: how often each position is written/played; move[d]: hand moves of d
  * frets (window model). Regenerate with the same command; never train on the test halves. */
 const FINGER_PRIOR = {
-  move: [0.014, 0.24, 0, 1.297, 2.665, 3.007, 4.612, 4.36, 5.613, 5.5, 6.306, 6.306, 5.787],
+  move: [0.096, 0.261, 0, 1.305, 2.718, 2.979, 4.554, 4.245, 5.736, 5.697, 5.985, 6.429, 5.985],
   cell: [
-    [0.426, 1.007, 1.244, 0, 0.755, 1.326, 1.138, 1.455, 1.758, 2.273, 2.383, 3.49, 3.515, 5.792, 5.233, 4.981, 7.179, 6.08, 6.08, 6.485, 7.179, 7.179, 7.179],
-    [0.273, 1.393, 0.098, 0, 0.1, 0.377, 0.132, 0.323, 0.786, 1.278, 1.866, 2.249, 2.464, 4.775, 3.928, 4.002, 5.18, 5.314, 5.468, 5.65, 5.65, 5.874, 4.957],
-    [0.309, 1.891, 0, 0.329, 0.466, 0.303, 0.082, 0.185, 0.303, 0.554, 0.815, 1.232, 1.534, 2.44, 2.264, 3.346, 3.661, 3.538, 4.157, 4.024, 4.717, 5.092, 4.122],
-    [0.409, 1.214, 0, 0.975, 0.426, 0.429, 0.357, 0.143, 0.644, 0.236, 1.027, 0.989, 1.288, 1.805, 2.643, 2.888, 2.807, 3.644, 4.62, 4.497, 4.983, 4.711, 4.118],
-    [0.716, 0.68, 0.809, 0, 0.859, 0.348, 0.525, 0.628, 0.239, 0.817, 0.531, 1.373, 0.795, 1.799, 2.046, 2.25, 3.769, 2.729, 4.695, 4.604, 4.695, 6.353, 3.55],
-    [0, 0.826, 0.509, 0.152, 0.607, 0.186, 0.686, 0.278, 0.415, 1.086, 0.63, 1.372, 0.951, 1.569, 1.849, 2.046, 2.341, 1.794, 4.105, 1.984, 3.817, 4.51, 2.423],
+    [0.296, 1.006, 1.147, 0, 0.773, 1.307, 1.229, 1.352, 1.748, 2.263, 2.3, 3.183, 3.239, 6.497, 5.244, 5.244, 7.19, 6.497, 7.19, 6.497, 7.19, 7.19, 7.19],
+    [0.116, 1.412, 0, 0.097, 0.106, 0.343, 0.152, 0.374, 0.878, 1.181, 1.807, 2.027, 2.303, 5.061, 4.04, 4.693, 5.467, 6.16, 7.258, 7.258, 7.258, 7.258, 5.179],
+    [0.372, 2.027, 0, 0.461, 0.568, 0.331, 0.203, 0.276, 0.453, 0.571, 0.775, 1.028, 1.39, 2.53, 1.926, 4.267, 4.709, 3.961, 4.554, 4.766, 5.807, 5.653, 4.508],
+    [0.372, 1.219, 0, 1.088, 0.445, 0.405, 0.555, 0.184, 0.735, 0.048, 1.09, 0.726, 1.161, 1.74, 2.781, 3.506, 3.035, 4.279, 5.224, 6.071, 7.863, 4.973, 4.685],
+    [0.694, 0.858, 0.769, 0, 0.94, 0.261, 0.614, 0.816, 0.181, 0.707, 0.493, 1.398, 0.687, 1.851, 1.94, 2.623, 3.886, 2.94, 5.13, 6.046, 5.44, 7.838, 3.812],
+    [0, 1.053, 0.605, 0.215, 0.776, 0.47, 0.922, 0.364, 0.483, 1.168, 0.634, 1.483, 0.761, 1.691, 1.871, 1.905, 2.076, 2.323, 4.269, 3.004, 3.981, 4.613, 3.143],
   ],
 };
 const FINGER_DEFAULTS = {
@@ -4467,7 +4467,7 @@ const FINGER_DEFAULTS = {
   cross: 0,        // per string crossed between consecutive single notes
   window: 3,       // the hand covers this many frets; moving within the window is free
   prior: FINGER_PRIOR, // corpus prior (null disables)
-  priorWeight: 1,  // scale on the prior tables
+  priorWeight: 1.5, // scale on the prior tables (chosen on dev, 2026-12-01)
 };
 
 function fingerCandidates(midi, tuning, maxFret = FINGER_DEFAULTS.maxFret) {
