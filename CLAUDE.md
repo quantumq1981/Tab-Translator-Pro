@@ -968,6 +968,14 @@ first half and writing 2/2 positions 3–4, which CSMP rejects. It now writes `_
 4/4 and 3/4 are unchanged. `npm test` pins 12/8 dotted quarters → `1 4 7 10` and 2/2 quarters →
 `1 1& 2 2&` (mutation-checked). CSMP's own Guitar Pro importer had the same bug and was fixed with it.
 
+**`{hybrid}` is ONE BLOCK PER SECTION (fixed 2026-12-01, contract gap A).** CSMP's `parseHybridChartFromCSMPN`
+maps the k-th `{hybrid}` block to the k-th section and numbers bars within it; this exporter wrote one block
+for the whole song (`bar1…barN`), so every bar after the first section lost its rhythm ("[Verse] bar3 does not
+exist"). Bars are now grouped exactly as the `- Label` markers are written (bars before the first label are their
+own section), each group gets a block numbered from 1, and an empty section keeps an empty block so later blocks
+stay with their sections. Found by CSMP's `ttp-csmp-contract` skill: corpus parts with the section warning
+82 → 0, parts failing any check 129 → 73 (the rest are gap B meter changes and gap C onset collisions).
+
 **CSMPN grammar — the native chordsheet.com syntax (updated 2026-07-06):** the export
 now emits the finishing app's **native chordsheet.com bar syntax** (CSMP Sprint 18) so a
 decoded chart reads identically to a chart authored by hand in chordsheet.com's language —

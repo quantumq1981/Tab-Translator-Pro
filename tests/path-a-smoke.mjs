@@ -289,6 +289,35 @@ expect(/^ {2}bar1: 1:q\(C\) 4:q\(F\) 7:q\(G\) 10:q\(C\)$/m.test(s128), `12/8 pul
 const s22 = eng.scoreToCSMPN({ timeSig: [2, 2], bars: [{ number: 1, events: [hev("C", 0, 0.5, 48), hev("F", 0.5, 0.5, 53), hev("G", 1, 0.5, 55), hev("C", 1.5, 0.5, 48)] }] }, { tab: false });
 expect(/^ {2}bar1: 1:q\(C\) 1&:q\(F\) 2:q\(G\) 2&:q\(C\)$/m.test(s22), `2/2 quarters should sit on halves 1 1& 2 2&, got:\n${s22}`);
 }
+// {hybrid} blocks per SECTION (2026-12-01, contract gap A): CSMP's parseHybridChartFromCSMPN maps
+// the k-th {hybrid} block to the k-th section and numbers bars within that section. One block
+// numbered over the whole song lost every bar after the first section ("[Verse] bar3 does not exist").
+{
+const sev = (sym, m) => ({ symbol: sym, beat: 0, durBeats: 4, qbeat: 0, qdur: 4, midis: [m] });
+const blocks = (s) => [...s.matchAll(/\{hybrid\n([\s\S]*?)\n?\}/g)].map((m) => m[1].trim());
+const secScore = { timeSig: [4, 4], bars: [
+  { number: 1, section: "Verse", events: [sev("C", 48)] },
+  { number: 2, events: [sev("G", 55)] },
+  { number: 3, section: "Chorus", events: [sev("F", 53)] },
+  { number: 4, events: [sev("C", 48)] },
+] };
+const sc = eng.scoreToCSMPN(secScore, { tab: false });
+const b = blocks(sc);
+expect(b.length === 2, `one {hybrid} block per section (2), got ${b.length}:\n${sc}`);
+expect(/^bar1: 1:w\(C\)\n\s*bar2: 1:w\(G\)$/.test(b[0]), `Verse block numbers its own bars 1–2, got:\n${b[0]}`);
+expect(/^bar1: 1:w\(F\)\n\s*bar2: 1:w\(C\)$/.test(b[1]), `Chorus block numbers its own bars 1–2 (not 3–4), got:\n${b[1]}`);
+expect(sc.indexOf("- Verse") < sc.indexOf("- Chorus"), "sections in order");
+// bars before the first section label form their own (unlabelled) section on the CSMP side
+const pre = eng.scoreToCSMPN({ timeSig: [4, 4], bars: [{ number: 1, events: [sev("D", 50)] }, ...secScore.bars.map((x, i) => ({ ...x, number: i + 2 }))] }, { tab: false });
+const bp = blocks(pre);
+expect(bp.length === 3 && /^bar1: 1:w\(D\)$/.test(bp[0]) && /^bar1: 1:w\(C\)/.test(bp[1]), `preamble bars get their own block first, got:\n${pre}`);
+// a section with no rhythm still gets an (empty) block, so the later blocks keep their section
+const gap = eng.scoreToCSMPN({ timeSig: [4, 4], bars: [secScore.bars[0], { number: 2, section: "Break", events: [] }, { ...secScore.bars[2], number: 3 }] }, { tab: false });
+const bg = blocks(gap);
+expect(bg.length === 3 && bg[1] === "" && /^bar1: 1:w\(F\)$/.test(bg[2]), `an empty section keeps an empty block in its place, got:\n${gap}`);
+// a section-less chart is still one block for the one "- Chart" section
+expect(blocks(eng.scoreToCSMPN({ timeSig: [4, 4], bars: [{ number: 1, events: [sev("C", 48)] }, { number: 2, events: [sev("G", 55)] }] }, { tab: false })).length === 1, "section-less chart: one block");
+}
 // opt-outs: the blocks can be suppressed (plain fakebook)
 const plain = eng.scoreToCSMPN(richScore, { title: "Plain", tab: false, hybrid: false });
 expect(!/\{tab\b/.test(plain) && !/\{hybrid\b/.test(plain), "tab:false/hybrid:false should suppress both blocks");

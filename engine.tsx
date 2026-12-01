@@ -3291,8 +3291,22 @@ function scoreToCSMPN(score, opts = {}) {
   // Durations stay letters (w h q e s, absolute); duration is floor-mapped to the gap
   // so CSMP never drops an event.
   if (opts.hybrid !== false) {
+    // ONE BLOCK PER SECTION, bars numbered within it: CSMP maps the k-th {hybrid} block to the
+    // k-th section (parseHybridChartFromCSMPN). Sections are grouped exactly as the `- Label`
+    // markers above are written (a label that differs from the current one opens a section;
+    // bars before the first label form their own). An empty section keeps an empty block so
+    // the blocks after it stay with their sections. One whole-song block used to lose every
+    // bar after the first section (contract gap A, 2026-12-01).
+    const groups = [];
+    let cur = null, label = null;
+    bars.forEach((bar) => {
+      const opens = !cur || (hasSections && bar.section && bar.section !== label);
+      if (opens) { cur = []; groups.push(cur); if (bar.section) label = bar.section; }
+      cur.push(bar);
+    });
+    const blocks = groups.map((group) => {
     const hyb = [];
-    score.bars.forEach((bar, bi) => {
+    group.forEach((bar, bi) => {
       const lbt = (bar.timeSig || score.timeSig)[1], evs = bar.events;
       const toks = evs.map((e, ei) => {
         const cumQ = (e.qbeat != null ? e.qbeat : e.beat) * 4 / lbt;
@@ -3310,7 +3324,9 @@ function scoreToCSMPN(score, opts = {}) {
       });
       if (toks.length) hyb.push(`  bar${bi + 1}: ${toks.join(" ")}`);
     });
-    if (hyb.length) { out.push("{hybrid"); hyb.forEach((l) => out.push(l)); out.push("}"); }
+    return hyb;
+    });
+    if (blocks.some((h) => h.length)) blocks.forEach((hyb) => { out.push("{hybrid"); hyb.forEach((l) => out.push(l)); out.push("}"); });
   }
   return out.join("\n") + "\n";
 }
