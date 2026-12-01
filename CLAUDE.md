@@ -4379,3 +4379,13 @@ After: RMS −17.8 dBFS, peak −1.8 dBFS, energy above 300 Hz 30 → 55 %, +14.
 an iPhone speaker. (CSMP's ▶ Play was rebuilt the same day — lookahead scheduling, bass line, pulse; see
 its CLAUDE.md.)
 
+
+## Evaluation protocol skill (2026-12-01)
+
+`.claude/skills/music-eval/` — dev/test discipline for every bench in `tests/bench`: tune on dev, read test once,
+chance + majority + previous-config rows in every table, all chord metrics at a named vocabulary.
+`node .claude/skills/music-eval/scripts/audit_split.mjs` checks the audio-chord `CORPUS` split is song-disjoint.
+**It is not:** *Peg* (#12 guitar dev / #13 piano test) and *I Heard It Through the Grapevine* (#18 organ dev /
+#17 guitar test) sit on both sides, so every held-out chord number so far includes material tuned on. Not
+fixed yet (it changes every reported number — owner's call). GuitarSet test players play the dev pieces (quote
+the zero-shot row). `run.mjs` doesn't compute the chance/majority rows yet.
