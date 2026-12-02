@@ -2918,14 +2918,18 @@ input**, and keeps written frets unless `overwrite`. It is what gives audio char
 
 | | GP dev | **GP test** | GS dev | **GS test** |
 |---|---|---|---|---|
-| lowest fret | 52.5 | 46.9 | — | — |
-| cost model only (`--no-prior`) | 56.7 | 51.4 | 71.5 | 65.4 |
-| + prior from GP dev only (`--prior-from gp --prior-parts cell,move`) | 64.6 | 57.0 | 72.2 | **67.7** (zero-shot) |
-| **shipped** (prior from GP dev + GS dev) | 64.8 | **57.5** | 75.8 | **72.5** |
+| lowest fret | 51.3 | 47.5 | — | — |
+| cost model only (`--no-prior`) | 55.0 | 52.8 | 71.5 | 65.4 |
+| + prior from GP dev only (`--prior-from gp --prior-parts cell,move`, weight 1.5) | 63.6 | 59.7 | 70.4 | **65.6** (zero-shot) |
+| **shipped** (prior from GP dev + GS dev, `priorWeight` 1.5) | 62.7 | **59.7** | 75.3 | **71.8** |
 
-GP = 569 standard-tuned tracks / 94,890 fretted notes (even file = dev). GS = GuitarSet's 360
+Re-measured 2026-12-01 on the song-disjoint split (`lib.mjs songSplits`; the old even/odd file split put
+12 songs on both sides). The prior was re-mined on the new dev songs and `priorWeight` 1 → 1.5 chosen on the
+dev objective (mean of GP dev and GS dev: w 1 → 68.4, 1.25 → 68.9, 1.5 → 69.0, 2 → 68.85). The old prior,
+mined partly from songs now on test, read GP test 59.7 / GS test 72.5 on this split. GP = 569 standard-tuned
+tracks; dev 289 tracks / 51,157 notes, test 280 / 43,733. GS = GuitarSet's 360
 annotated tracks (players 0–2 dev, 3–5 test). **Read the GS test number honestly:** test players
-perform the SAME pieces as dev players, so a GS-trained prior is flattered; the 67.7 zero-shot row
+perform the SAME pieces as dev players, so a GS-trained prior is flattered; the 65.6 zero-shot row
 is the claim to quote for unseen material. GP test is low because the corpus mixes jazz heads,
 comping and rock — three fingering cultures — not because the DP is broken.
 
@@ -4434,6 +4438,6 @@ the zero-shot row). `run.mjs` doesn't compute the chance/majority rows yet.
   **chance** and **majority** rows. Shipped `v2chart`, chart-level truth, 5 conditions, measured on the NEW split (old in
   brackets): test root **73.7** (74.7) · majmin **75.6** (75.9) · sevenths **69.1** (69.5) · pcs **63.6** (65.4) · bass
   **71.6** (72.5) · seg **79.0** (79.5); chance 7.9 / 3.1 / 0.9 / 0.6 / 8.3 / 36.2; majority 14.6 / 10.4 / 7.0 / 6.8 /
-  14.4 / 7.1. Quote only new-split numbers. **Fingering:** GP test 59.7 % (lowest fret 47.5 %) — but `FINGER_PRIOR` was
-  mined from the OLD dev files, 6 of which are now test, so that number is `test (seen)` until the prior is re-mined on
-  the new dev (a change to shipped weights — the owner's call).
+  14.4 / 7.1. Quote only new-split numbers. **Fingering:** `FINGER_PRIOR` re-mined on the new dev songs
+  (owner's go-ahead, 2026-12-01), `priorWeight` 1.5: GP test 59.7 % (lowest fret 47.5 %), GuitarSet test 71.8 %
+  (zero-shot 65.6 %). Clean held-out numbers now.
