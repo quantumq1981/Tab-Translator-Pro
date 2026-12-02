@@ -1,10 +1,11 @@
 /* Family chord-name grammar (docs/CHORD-GRAMMAR.md) — Tab-Translator-Pro side.
  *  1. the block in engine.tsx and chord-grammar-cases.json hash to the pins in the doc
- *     (chord-sheet-maker-pro checks the same pins against its own copies);
+ *     (chord-sheet-maker-pro and chord-sheet-maker check the same pins against their own copies);
  *  2. the grammar reads every conformance case as written there (hand-written intervals);
  *  3. every chord-name reader in this engine agrees with the grammar, and every name the
  *     engine WRITES reads back as the chord it meant;
- *  4. when a sibling chord-sheet-maker-pro checkout exists, its chordGrammar.js holds the same bytes. */
+ *  4. when a sibling chord-sheet-maker-pro or chord-sheet-maker checkout exists, its generated
+ *     grammar module holds the same bytes and its cases and doc are identical. */
 import fs from "node:fs"; import path from "node:path"; import crypto from "node:crypto"; import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { loadEngine } from "./bench/lib.mjs";
@@ -73,15 +74,22 @@ for (const q of E.QUALITIES) for (let r = 0; r < 12; r++) for (const bass of [nu
 // OCR spellings that the grammar ALSO reads: chordFromWritten's name is the same chord
 for (const n of valid) { const r = E.chordFromWritten(n); if (r && !r.noChord) ok(E.sameChordName(r.name, n), `chordFromWritten(${n}) = ${r.name}, same chord`); }
 
-/* ---- 4. the sibling repo holds the same block ---- */
-const sib = path.resolve(repo, "..", "chord-sheet-maker-pro");
-if (fs.existsSync(path.join(sib, "chordGrammar.js"))) {
-  const theirs = block(fs.readFileSync(path.join(sib, "chordGrammar.js"), "utf8"));
-  ok(theirs === myBlock, "chord-sheet-maker-pro/chordGrammar.js holds the same grammar block (run its scripts/sync-chord-grammar.mjs)");
+/* ---- 4. sibling repos hold the same block ---- */
+for (const [name, file] of [
+  ["chord-sheet-maker-pro", "chordGrammar.js"],
+  ["chord-sheet-maker", "src/chordGrammar/chordGrammar.js"],
+]) {
+  const sib = path.resolve(repo, "..", name);
+  if (!fs.existsSync(path.join(sib, file))) {
+    console.log(`(no sibling ${name} checkout — cross-repo identity checked by the ttp-csmp-contract skill)`);
+    continue;
+  }
+  const theirs = block(fs.readFileSync(path.join(sib, file), "utf8"));
+  ok(theirs === myBlock, `${name}/${file} holds the same grammar block (run its scripts/sync-chord-grammar.mjs)`);
   const theirCases = path.join(sib, "chord-grammar-cases.json"), theirDoc = path.join(sib, "docs/CHORD-GRAMMAR.md");
-  ok(fs.existsSync(theirCases) && fs.readFileSync(theirCases, "utf8") === casesText, "chord-sheet-maker-pro has the same chord-grammar-cases.json");
-  ok(fs.existsSync(theirDoc) && fs.readFileSync(theirDoc, "utf8") === doc, "chord-sheet-maker-pro has the same docs/CHORD-GRAMMAR.md");
-} else console.log("(no sibling chord-sheet-maker-pro checkout — cross-repo identity checked by the ttp-csmp-contract skill)");
+  ok(fs.existsSync(theirCases) && fs.readFileSync(theirCases, "utf8") === casesText, `${name} has the same chord-grammar-cases.json`);
+  ok(fs.existsSync(theirDoc) && fs.readFileSync(theirDoc, "utf8") === doc, `${name} has the same docs/CHORD-GRAMMAR.md`);
+}
 
 console.log(`chord-grammar: ${pass} passed, ${fail} failed (${D.cases.length} cases, ${written} engine-written names)`);
 process.exit(fail ? 1 : 0);
