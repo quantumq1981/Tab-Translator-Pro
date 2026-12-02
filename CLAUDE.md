@@ -1509,6 +1509,22 @@ message. The device-only seam is now filled by:
   from `onFile()` instead of the pre-16k-downsampled buffer (one-line change in
   `voices()`). See `docs/ML-NOTES.md` for the full write-up.
 
+### Voices (ML) on iPhone — off the GPU, in a worker (2026-12-02)
+
+**Report (iPhone):** "Note transcription failed: Failed to link vertex and fragment shaders." That string is
+thrown by TF.js's **WebGL backend** (`webgl_util.linkProgram`), which TF.js picked by default — basic-pitch ran on
+the page's GPU, on the main thread. On iOS a lost/starved WebGL context (the page had already run isolation,
+A/B clarity and the chord decode) fails every shader link. Not reproducible on a real iPhone GPU here; reproduced in
+Chromium by forcing `LINK_STATUS` false.
+- `note-model.js` (loader, Cancel + stall watch via `model-job.js`) → `note-worker.js` → `note-model-core.js`.
+  **WebKit (iPhone / iPad / Safari) → TF.js CPU backend; elsewhere WebGL, and a failed WebGL run is retried once on
+  CPU.** Main thread only when no module Worker can be built. Results cross the worker flat (`flattenRows`).
+- **Do not re-derive:** tfjs-backend-wasm 3.21.0 fails on basic-pitch's graph ("Unknown dtype undefined", Fill).
+  CPU (pure JS, V8): 30 s of audio in ~42 s — a phone is likely slower, hence the % progress + Cancel.
+- `pages.yml` ships + stamps `note-model.js?v=`. Guards: `tests/path-a-smoke.mjs`; real browser
+  `tests/bench/note-model-e2e.mjs --online esm.sh` (iPhone UA → CPU worker; forced link failure → CPU retry).
+  Device check remaining: the iPhone itself (speed on a full song).
+
 ### Voice separation — SATB heuristic on the ML notes (2026-08-22)
 
 > **Superseded as the DEFAULT on 2026-10-11** by the voice-leading split — see
