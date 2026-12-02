@@ -2431,20 +2431,44 @@ expect(/window\.TTP_NOTE_MODEL\s*=/.test(noteModelSrc),
   "note-model.js must publish window.TTP_NOTE_MODEL");
 expect(/async function TTP_NOTE_MODEL\s*\(/.test(noteModelSrc),
   "TTP_NOTE_MODEL must be async (loading + inference)");
-expect(/models\/basic-pitch\/model\.json/.test(noteModelSrc),
-  "note-model.js must load the vendored SAME-ORIGIN model (no third-party CDN for weights)");
-expect(/@spotify\/basic-pitch/.test(noteModelSrc) && /@tensorflow\/tfjs/.test(noteModelSrc),
-  "note-model.js must wrap Spotify's basic-pitch (which uses tfjs) — not a hand-rolled ONNX path");
-expect(/_ready\s*=\s*null/.test(noteModelSrc) && /_ready\s*=\s*_initModel\(\)/.test(noteModelSrc) && /catch\s*\(/.test(noteModelSrc),
-  "note-model.js init must be lazy, cached on success, and cleared on rejection so retries can actually retry");
+const noteCoreSrc = fs.readFileSync(path.join(repo, "note-model-core.js"), "utf8");
+const noteWorkerSrc = fs.readFileSync(path.join(repo, "note-worker.js"), "utf8");
+expect(/models\/basic-pitch\/model\.json/.test(noteCoreSrc),
+  "note-model-core.js must load the vendored SAME-ORIGIN model (no third-party CDN for weights)");
+expect(/@spotify\/basic-pitch@1\.0\.1/.test(noteCoreSrc) && /@tensorflow\/tfjs@3\.21\.0/.test(noteCoreSrc),
+  "note-model-core.js must wrap Spotify's basic-pitch (which uses tfjs), pinned");
+expect(/_mods = null; throw e/.test(noteCoreSrc),
+  "the TF.js / basic-pitch import is cached on success and cleared on rejection so retries can actually retry");
 expect(/typeof window !==\s*["']undefined["']/.test(noteModelSrc),
   "note-model.js must feature-detect window so a non-browser context (tests) is a no-op");
-expect(/frameRate:\s*BP_FRAME_RATE|frameRate:\s*22050\s*\/\s*256/.test(noteModelSrc)
-  && /minMidi:\s*BP_MIN_MIDI|minMidi:\s*21/.test(noteModelSrc),
-  "TTP_NOTE_MODEL must return the basic-pitch contract (86.13 fps, minMidi 21) engine.tsx notesFromActivations expects");
+expect(/frameRate:\s*BP_FRAME_RATE/.test(noteCoreSrc) && /minMidi:\s*BP_MIN_MIDI/.test(noteCoreSrc) && /BP_FRAME_RATE = 22050 \/ 256/.test(noteCoreSrc) && /BP_MIN_MIDI = 21/.test(noteCoreSrc),
+  "the note model must return the basic-pitch contract (86.13 fps, minMidi 21) engine.tsx notesFromActivations expects");
+/* iPhone 2026-12-02: "Note transcription failed: Failed to link vertex and fragment shaders." = TF.js's
+ * WebGL backend. The model now runs in a worker, on CPU on WebKit, with a CPU retry after a WebGL failure. */
+{
+  const nc = await import(pathToFileURL(path.join(repo, "note-model-core.js")).href);
+  const IPHONE = { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1" };
+  const IPAD = { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15" };
+  const CHROME_IOS = { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/140.0 Mobile/15E148 Safari/604.1" };
+  const CHROME = { userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36" };
+  expect(nc.pickTfBackend(IPHONE) === "cpu" && nc.pickTfBackend(IPAD) === "cpu" && nc.pickTfBackend(CHROME_IOS) === "cpu",
+    "Voices (ML) never uses WebGL on WebKit (iPhone, iPadOS desktop UA, Chrome on iOS)");
+  expect(nc.pickTfBackend(CHROME) === "webgl", "other browsers keep WebGL (with a CPU retry)");
+  const rows = [Float32Array.of(1, 2, 3), Float32Array.of(4, 5, 6)];
+  const flat = nc.flattenRows(rows), back = nc.unflattenRows(flat);
+  expect(flat.T === 2 && flat.P === 3 && back.length === 2 && back[1][2] === 6 && back[0][0] === 1, "onset/frame rows survive the worker's flat transfer");
+  expect(/if \(backend === "cpu"\) throw e;[\s\S]*useBackend\(tf, "cpu"\)/.test(noteCoreSrc), "a failed WebGL run is retried once on CPU");
+  expect(/new Worker\(WORKER_URL, \{ type: "module" \}\)/.test(noteModelSrc) && /createJobRunner\("note transcription"\)/.test(noteModelSrc) && /TTP_NOTE_MODEL\.cancel = cancelNotes/.test(noteModelSrc),
+    "the note model runs in a module worker, with Cancel + stall watch");
+  expect(/if \(!w\) \{/.test(noteModelSrc) && !/catch[^\n]*transcribeNotesPcm/.test(noteModelSrc), "main thread only when no worker can be built — a failed worker run is not retried there");
+  expect(/transcribeNotesPcm/.test(noteWorkerSrc) && /onsets\.data\.buffer, frames\.data\.buffer/.test(noteWorkerSrc), "note-worker.js runs the core and transfers flat results");
+  expect(/cp note-model\.js note-model-core\.js note-worker\.js _site\//.test(pagesYml) && /note-model\.js\?v=\$\{BUILD\}/.test(pagesYml),
+    "Pages ships the note worker + core and stamps note-model.js");
+  expect(/onProgress: \(p\) => setMlProg\(p\)/.test(uiSrc) && /model=\{window\.TTP_NOTE_MODEL\}/.test(uiSrc), "Voices (ML) shows progress and a Cancel button");
+}
 expect(/<script type="module" async src="\.\/note-model\.js"/.test(htmlSrc),
   "index.html must load note-model.js as a module so window.TTP_NOTE_MODEL is installed at boot");
-expect(/cp\s+note-model\.js\s+_site/.test(pagesYml),
+expect(/cp\s+note-model\.js\s[^\n]*_site/.test(pagesYml),
   "Pages deploy must ship note-model.js");
 expect(/models\/basic-pitch\/model\.json\s+_site\/models\/basic-pitch\//.test(pagesYml)
   && /models\/basic-pitch\/group1-shard1of1\.bin\s+_site\/models\/basic-pitch\//.test(pagesYml),

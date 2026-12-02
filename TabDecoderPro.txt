@@ -5614,6 +5614,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
   const [mlNotes, setMlNotes] = useState(null);      // raw ML notes, kept so voice-count/voice-index can re-derive without re-inference
   const [gtrNotes, setGtrNotes] = useState(null);    // guitar CRNN notes (🎸 Guitar → Tab), re-scored on ♩=/meter changes without re-inference
   const [gtrProg, setGtrProg] = useState(null);
+  const [mlProg, setMlProg] = useState(null);                   // Voices (ML): fraction done, null when idle
   const [gtrTuning, setGtrTuning] = useState("standard"); // the guitar's tuning for Guitar → Tab (GUITAR_TUNINGS id)
   const [gtrCapo, setGtrCapo] = useState(0);          // capo fret: frets are written relative to it (sounding = tuning + capo + fret)
   const [stemVocals, setStemVocals] = useState(null);  // the stems panel's vocal line (recording seconds) — refines linked lyrics
@@ -5915,11 +5916,12 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
     const s = ref.current; if (!s.cur) { setErr("Upload audio first."); return; }
     const model = typeof window !== "undefined" ? window.TTP_NOTE_MODEL : null;
     if (typeof model !== "function") { setErr("Per-voice note transcription needs an ML note model (basic-pitch) — not configured on this build. See docs/ML-NOTES.md."); return; }
-    setBusy(true); setErr(""); setMlNotes(null); setVoiceIdx(0);
+    setBusy(true); setErr(""); setMlNotes(null); setVoiceIdx(0); setMlProg(0); setJobStall(0);
     try {
       // Run the model ONCE and cache its raw onset/frame matrices, so changing
       // sensitivity (a post-model threshold) re-derives notes without re-inference.
-      const out = await model(s.cur, s.sr, {});
+      _releaseEngineWorker();                                  // the model runs in its own worker (CPU on iPhone/iPad)
+      const out = await model(s.cur, s.sr, { onProgress: (p) => setMlProg(p), onStall: setJobStall });
       if (!out || !out.frames || !out.onsets) throw new Error("model produced no output");
       s.mlRaw = out;
       const notes = applySens(sens);
@@ -5927,8 +5929,8 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
       // together for a meaningful share of the sung time) — the user can override.
       if (notes && notes.length) { const sug = suggestVoiceCount(notes); setVoiceCount(Math.max(1, Math.min(4, sug.count))); setLeadVoice(0); }
     }
-    catch (e) { setErr("Note transcription failed: " + (e && e.message ? e.message : "unknown")); }
-    setBusy(false);
+    catch (e) { setErr(isCancelled(e) ? "Cancelled." : "Note transcription failed: " + (e && e.message ? e.message : "unknown")); }
+    setMlProg(null); setJobStall(0); setBusy(false);
   };
   /* 🎸 Guitar → Tab: the guitar note CRNN (guitar-model.js → worker → engine.transcribeGuitar,
    * validated note-for-note against the Python reference), then fingerScore assigns every
@@ -6228,7 +6230,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
         <br />No file? <b>🖥 Capture a tab</b> records a song playing in another browser tab (desktop Chrome/Edge — tick “Share tab audio”), or <b>🎙 Record</b> from the mic. Have a <b>full mix</b>? <b>✂ Split this mix into stems</b> below charts every instrument.
         <br /><span style={{ color: C.dim }}>Already have real stems? A <b>ListenHub / Mureka</b> <code>listenhub music stem --audio song.mp3</code> split (per-instrument stems) drops straight in here — that separated stem is the cleanest possible input. <b>⚖ A/B clarity</b> tells you whether the separation actually helped before you commit to charting it.</span>
       </HowItWorks>
-      {busy && <div style={{ fontSize: 13, color: C.amber, marginBottom: 12 }}>{kind === "drums" ? `⏳ Reading the drums…${drumProg && drumProg.total ? ` ${Math.round((100 * drumProg.done) / drumProg.total)}%` : ""}` : gtrProg ? `⏳ Transcribing guitar… ${gtrProg.total ? `${gtrProg.done}/${gtrProg.total} × 10 s` : "loading the model"}` : "⏳ Analyzing… (FFT over the whole stem)"}{kind === "drums" && drumML ? <JobCancel C={C} model={window.TTP_DRUM_MODEL} stall={jobStall} label="the drum model" /> : gtrProg ? <JobCancel C={C} model={window.TTP_GUITAR_MODEL} stall={jobStall} label="the guitar model" /> : null}</div>}
+      {busy && <div style={{ fontSize: 13, color: C.amber, marginBottom: 12 }}>{kind === "drums" ? `⏳ Reading the drums…${drumProg && drumProg.total ? ` ${Math.round((100 * drumProg.done) / drumProg.total)}%` : ""}` : gtrProg ? `⏳ Transcribing guitar… ${gtrProg.total ? `${gtrProg.done}/${gtrProg.total} × 10 s` : "loading the model"}` : mlProg != null ? `⏳ Reading the notes… ${mlProg > 0 ? `${Math.round(100 * mlProg)}%` : "loading the model"}` : "⏳ Analyzing… (FFT over the whole stem)"}{kind === "drums" && drumML ? <JobCancel C={C} model={window.TTP_DRUM_MODEL} stall={jobStall} label="the drum model" /> : gtrProg ? <JobCancel C={C} model={window.TTP_GUITAR_MODEL} stall={jobStall} label="the guitar model" /> : mlProg != null ? <JobCancel C={C} model={window.TTP_NOTE_MODEL} stall={jobStall} label="the note model" /> : null}</div>}
       {err && <div style={{ fontSize: 12, color: C.red, marginBottom: 12 }}>{err}</div>}
 
       {/* 🥁 the recording sounds like drums: offer the drum reader (the chord decoder names drums' pitch as chords) */}

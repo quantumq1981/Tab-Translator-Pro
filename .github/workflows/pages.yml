@@ -69,7 +69,7 @@ jobs:
           cp -r vendor/pdfjs-4.10.38/. _site/vendor/pdfjs-4.10.38/
           # Optional ML note-transcription (Spotify basic-pitch). Ships the
           # browser-only inference glue + the vendored TF.js graph model.
-          cp note-model.js _site/
+          cp note-model.js note-model-core.js note-worker.js _site/
           mkdir -p _site/models/basic-pitch
           cp models/basic-pitch/model.json _site/models/basic-pitch/
           cp models/basic-pitch/group1-shard1of1.bin _site/models/basic-pitch/
@@ -124,6 +124,8 @@ jobs:
           BUILD="${GITHUB_SHA::7}"
           sed -i "s#src=\"./stem-model.js\"#src=\"./stem-model.js?v=${BUILD}\"#" _site/index.html
           grep -q "src=\"./stem-model.js?v=${BUILD}\"" _site/index.html
+          sed -i "s#src=\"./note-model.js\"#src=\"./note-model.js?v=${BUILD}\"#" _site/index.html
+          grep -q "src=\"./note-model.js?v=${BUILD}\"" _site/index.html
           sed -i "s#src=\"./guitar-model.js\"#src=\"./guitar-model.js?v=${BUILD}\"#" _site/index.html
           grep -q "src=\"./guitar-model.js?v=${BUILD}\"" _site/index.html
           sed -i "s#src=\"./drum-model.js\"#src=\"./drum-model.js?v=${BUILD}\"#" _site/index.html
