@@ -3028,6 +3028,13 @@ Tab = onset ±50 ms + pitch + STRING, strings from the shipped `fingerScore`):
 | Tab F1, GP-only prior (zero-shot strings) — test | **57.8** | 56.8 |
 | Tab F1, cost model only — test | 54.9 | — |
 
+**Re-run 2026-12-02 with the re-mined prior** (song-disjoint split, `priorWeight` 1.5). Notes from the SHIPPED int8
+model (`models/guitar-crnn/guitar-gaps.w8.onnx` via `transcribeGuitar` in Node, onnxruntime-node 1.23.2; note F1 dev
+81.7 / test 86.2), every row scored on the same notes, Tab F1 dev / test: old prior (weight 1) 58.7 / 62.0 · **new prior
+58.6 / 61.4** · GP-only prior (zero-shot) 54.8 / 56.2 · no prior 55.3 / 55.2. The 0.6-point test drop matches the
+oracle-MIDI drop (72.5 → 71.8): the old prior had learned from songs now on test. Zero-shot strings no longer beat the
+cost model on held-out players (56.2 vs 55.2).
+
 For orientation only (metric definitions not verified to match, so not a like-for-like comparison): TART reports 81.35 F50
 and 54.08 end-to-end Tab F1 zero-shot. Noise robustness is the model's — −0.5 F50 at 20 dB. The
 gap between note F1 (~86) and Tab F1 (~58–62) is all Stage 3: **string choice is now the
