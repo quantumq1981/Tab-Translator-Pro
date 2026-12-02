@@ -2590,23 +2590,15 @@ function _classOf(suf) {
 }
 function _parseSym(symbol) {
   if (!symbol) return { pc: null };
-  const parts = String(symbol).split("/");
-  const mm = parts[0].match(/^([A-G][#b♯♭]?)(.*)$/);
-  if (!mm) return { pc: null };
-  const root = mm[1].replace("♯", "#").replace("♭", "b");
-  const pc = _PC_BY_NAME[root];
-  if (pc === undefined) return { pc: null };
-  /* The SLASH BASS is a real functional cue — the sounding bass note is what tells a
-   * player (and the key analysis) where a chord points; `Eb6/9/F` in a B♭ tune is an
-   * F13sus by another name, i.e. the dominant. It is carried alongside (never instead
-   * of) the root: `bassPc` is null for a root-position chord, and "sus2"/"sus4" are
-   * suffixes, not slashes, so only a trailing NOTE name counts. */
-  let bassPc = null;
-  if (parts.length > 1) {
-    const bm = parts[parts.length - 1].match(/^([A-G][#b♯♭]?)$/);
-    if (bm) { const b = _PC_BY_NAME[bm[1].replace("♯", "#").replace("♭", "b")]; if (b !== undefined && b !== pc) bassPc = b; }
-  }
-  return { pc, bassPc, suffix: mm[2], cls: _classOf(mm[2]) };
+  /* Root, suffix and SLASH BASS from the shared chord-name grammar (splitChordName), so the key
+   * analysis reads a name exactly as every other reader in the family does. The slash bass is a
+   * real functional cue — `Eb6/9/F` in a B♭ tune is an F13sus by another name, i.e. the dominant.
+   * It rides alongside (never instead of) the root: `bassPc` is null for a root-position chord,
+   * and 6/9 · 7/9 · sus2/4 are suffixes, not slashes — only a trailing NOTE name is a bass. */
+  const sp = splitChordName(symbol);
+  if (!sp || sp.noChord) return { pc: null };
+  const suffix = sp.written;
+  return { pc: sp.rootPc, bassPc: sp.bassPc, suffix, cls: _classOf(suffix) };
 }
 /* Quality compatibility at a scale degree: does the chord's third/fifth match what the
  * key builds on that degree? (power/sus chords have no third → they fit either.) */
@@ -2889,7 +2881,7 @@ function scoreToMusicPrompt(score, opts = {}) {
  *
  * The load-bearing decision is chord-vs-word disambiguation. `_parseSym` is too
  * loose for this (its suffix is `.*`, so it treats the word "Cab" as C+"ab"), so
- * we use a STRICT chord matcher (`_CHORD_RE`, a tight suffix alphabet) and then
+ * we use the shared chord-name grammar in STRICT mode (isChordToken; `_CHORD_RE` is the old regex, kept for reference) and then
  * classify at LINE level: a line is a chord line only when EVERY token is a chord
  * or a repeat/barline marker — so a single ordinary word protects the whole lyric
  * line. Ambiguity note: a lone `[A]`/`[B]` is both a valid chord and a possible
@@ -2911,7 +2903,9 @@ const _CHORD_LINE_MARK = /^(?:x\d+|\d+x|\(x?\d+x?\)|N\.?C\.?|\||\|\||:\||\|:|:|-
 function isChordToken(tok) {
   if (tok == null) return false;
   const t = String(tok).trim();
-  return t !== "" && _CHORD_RE.test(t);
+  // the shared chord-name grammar in strict mode (A–G roots, no whitespace, no bare "o"):
+  // the same names Chord Sheet Maker Pro reads, and still no lyric word (Add, Cab, Bad …)
+  return t !== "" && isChordName(t, { strict: true });
 }
 // The content of a whole-line bracket is "just chords" (drop it) when every part is
 // a chord — including a compound/sequence beat written `G_C` (CSMPN `_`-join) or a
@@ -11357,62 +11351,102 @@ function lyricMapToText(map) {
  * ========================================================================== */
 const _VC_OPEN = [40, 45, 50, 55, 59, 64];            // E2 A2 D3 G3 B3 E4 — engine idx 0 = low E
 const VOICING_DICT_KEYS = ["C", "Csharp", "D", "Eb", "E", "F", "Fsharp", "G", "Ab", "A", "Bb", "B"]; // chords.json key, by pc
-const _VC_MAX_FRET = 15;
-const _VC_PC = { C: 0, "B#": 0, "C#": 1, Db: 1, D: 2, "D#": 3, Eb: 3, E: 4, Fb: 4, "E#": 5, F: 5, "F#": 6, Gb: 6,
+/* >>> CHORD-NAME GRAMMAR v1 >>>
+ * ONE chord-name grammar for the app family. This block is BYTE-IDENTICAL in
+ * Tab-Translator-Pro/engine.tsx and chord-sheet-maker-pro/chordGrammar.js; its SHA-256 is
+ * pinned in docs/CHORD-GRAMMAR.md (the same file in both repos) and checked by each repo's
+ * tests and by the ttp-csmp-contract skill. Change it in both repos in one go (TTP first,
+ * then `node scripts/sync-chord-grammar.mjs --ttp <TTP root>` in CSMP), update the pin and
+ * the case corpus (chord-grammar-cases.json) together. Plain ES2015: no imports, exports,
+ * DOM or names from either app.
+ *
+ *   chord   := no-chord | root suffix [ "/" bass ]
+ *   no-chord:= "N.C." | "NC" | "N.C" | "—"   (an optional "(…)" after N.C. names the implied chord)
+ *   root    := letter [ "#" | "b" | "♯" | "♭" ]      bass := the same; a "/" + note letter at the
+ *              very end is the only bass (6/9, 7/9 and sus2/4 are suffixes)
+ *   letter  := A–G, or a–g = MINOR when nothing or only digits / "-" follow (chordsheet.com rule:
+ *              "a" = Am, "e7" = Em7, "bb" = Bbm); strict mode (text detection) takes A–G only
+ *   suffix  := whole-suffix alias (CG_SUFFIX_ALIASES, case-sensitive: M7 ≠ m7), else the
+ *              European/Guitar-Pro spellings (7M, m7M, 7-9, 7/9, /5+, 9-, 7dim, sus2/4), else the
+ *              interval grammar: [quality] [6 | 7 | 9 | 11 | 13 | 6/9] { sus2 | sus4 | add2/4/6/9/11/13
+ *              | addb9… | b5 | #5 | b9 | #9 | #11 | b13 | maj7 | 6 | 7 | 9 | 11 | 13 | no3 | no5 },
+ *              parentheses and commas ignored: 7(b9,#11) = 7b9#11.
+ * An altered degree replaces the natural one its number implies (13b9 has no natural 9).
+ */
+const CHORD_GRAMMAR_VERSION = 1;
+
+const CG_NOTE_PC = { C: 0, "B#": 0, "C#": 1, Db: 1, D: 2, "D#": 3, Eb: 3, E: 4, Fb: 4, "E#": 5, F: 5, "F#": 6, Gb: 6,
   G: 7, "G#": 8, Ab: 8, A: 9, "A#": 10, Bb: 10, B: 11, Cb: 11 };
-const _VC_GENERIC_LABEL = ["R", "b9", "9", "b3", "3", "11", "#11", "5", "b13", "6", "b7", "7"];
 
-/* Parser aliases (the lead-sheet spellings a player writes → the parser's canonical
- * suffix). The list the feature was specified with, plus the spellings this engine
- * itself emits (m7♭5, m(maj7), 7♭9 …) and common Real-Book variants. Anything not
- * listed still parses through the interval grammar in voicingFormula. */
-const CHORD_SUFFIX_ALIASES = {
-  "": "", maj: "", major: "", M: "", Maj: "",
-  m: "m", min: "m", "-": "m", minor: "m", mi: "m",
-  m7: "m7", min7: "m7", "-7": "m7", mi7: "m7",
-  maj7: "maj7", "Δ7": "maj7", "Δ": "maj7", "^7": "maj7", "^": "maj7", M7: "maj7", Maj7: "maj7", ma7: "maj7",
-  dim: "dim", "°": "dim", o: "dim",
-  dim7: "dim7", "°7": "dim7", o7: "dim7",
-  aug: "aug", "+": "aug",
-  m7b5: "m7b5", "ø": "m7b5", "ø7": "m7b5", "-7b5": "m7b5", min7b5: "m7b5",
-  sus: "sus4", sus4: "sus4", sus2: "sus2",
-  "7#5": "aug7", "7+5": "aug7", "+7": "aug7", aug7: "aug7",
-  "9#5": "aug9", "9+5": "aug9", "+9": "aug9", aug9: "aug9",
-  "6/9": "69", "69": "69", "m6/9": "m69", m69: "m69", "-69": "m69", "-6/9": "m69",
-  mmaj7: "mmaj7", "m(maj7)": "mmaj7", mM7: "mmaj7", "-Δ7": "mmaj7", "-Δ": "mmaj7", "m^7": "mmaj7", minmaj7: "mmaj7", "-maj7": "mmaj7",
-  "-6": "m6", min6: "m6", "-9": "m9", min9: "m9", "-11": "m11", min11: "m11", "-13": "m13", min13: "m13",
-  "Δ9": "maj9", "^9": "maj9", M9: "maj9", "Δ13": "maj13", "^13": "maj13", M13: "maj13",
-  "Δ7#11": "maj7#11", "Δ#11": "maj7#11", "^7#11": "maj7#11", "maj7+11": "maj7#11",
-  "7alt": "alt", alt: "alt",
-  add2: "add9", "m(add9)": "madd9", "-add9": "madd9", add4: "add11",
-};
-/* canonical suffix → chords.json suffix name, where they differ */
-const _VC_DICT_NAME = { "": "major", m: "minor", "7#5": "aug7", "9#5": "aug9",
-  alt: null };   // chords.json "alt" files C-E-G♭ (a ♭5 triad), not a 7alt — never route a lead-sheet alt there
-
-function _vcClean(s) {
+/* Unicode → the grammar's ASCII alphabet; whitespace removed. */
+function cgClean(s) {
   return String(s == null ? "" : s)
-    .replace(/♭/g, "b").replace(/♯/g, "#").replace(/∆/g, "Δ").replace(/[−–]/g, "-")
+    .replace(/♭/g, "b").replace(/♯/g, "#").replace(/[∆△]/g, "Δ").replace(/[−–]/g, "-")
     .replace(/[º˚]/g, "°").replace(/Ø/g, "ø").replace(/\s+/g, "");
 }
 
-/* Interval grammar: a chord suffix → its tones. Returns
- *   { tones:[{semi,label}], required:[semi], requireAny:[semi]|null, core4:[semi]|null }
- * or null when the suffix isn't a chord this grammar knows. `required` is what a grip
- * must sound to BE the chord (the unaltered 5th and lower extensions are optional,
- * as every voicing book voices them); `core4` is the four-tone set the drop-2/drop-3
- * generator builds from (guide tones first, then colour, then root, then 5th). */
-function voicingFormula(suffix) {
-  let s = _vcClean(suffix).replace(/[(),]/g, "");
-  if (s === "major" || s === "maj" || s === "M" || s === "Maj") s = "";
-  else if (s === "minor") s = "m";
-  else if (s === "sus") s = "sus4";
-  if (s === "Δ" || s === "^") s = "maj7";
-  if (s === "alt" || s === "7alt") {
-    return _vcBuild({ third: 4, fifth: null, seventh: 10, exts: [[1, "b9"], [3, "#9"], [6, "#11"], [8, "b13"]],
+/* "Bb", "B♭", "f#" → pitch class 0–11, else null. */
+function cgNotePc(name) {
+  const m = /^([A-Ga-g])([#b]?)$/.exec(cgClean(name));
+  if (!m) return null;
+  const pc = CG_NOTE_PC[m[1].toUpperCase() + m[2]];
+  return pc === undefined ? null : pc;
+}
+
+/* Whole-suffix aliases → the canonical suffix the interval grammar reads. Exact and
+ * case-sensitive on purpose: M7 (major 7th) and m7 (minor 7th) differ by case alone. */
+const CG_SUFFIX_ALIASES = {
+  "": "", maj: "", major: "", Major: "", MAJ: "", M: "", Maj: "",
+  Ma: "", MA: "",
+  m: "m", min: "m", Min: "m", MIN: "m", "-": "m", minor: "m", Minor: "m", mi: "m", Mi: "m", MI: "m",
+  m7: "m7", min7: "m7", Min7: "m7", "-7": "m7", mi7: "m7", Mi7: "m7", MI7: "m7",
+  maj7: "maj7", "Δ7": "maj7", "Δ": "maj7", "^7": "maj7", "^": "maj7", M7: "maj7", Maj7: "maj7", MAJ7: "maj7",
+  ma7: "maj7", Ma7: "maj7", MA7: "maj7",
+  dim: "dim", "°": "dim", o: "dim",
+  dim7: "dim7", "°7": "dim7", o7: "dim7",
+  aug: "aug", "+": "aug", aug5: "aug",
+  m7b5: "m7b5", "ø": "m7b5", "ø7": "m7b5", "-7b5": "m7b5", min7b5: "m7b5", "m7-5": "m7b5", halfdim: "m7b5",
+  sus: "sus4", sus4: "sus4", sus2: "sus2", "4": "sus4", "2": "add9",
+  "7sus": "7sus4", "9sus": "9sus4", "13sus": "13sus4",
+  "7#5": "aug7", "7+5": "aug7", "+7": "aug7", aug7: "aug7",
+  "9#5": "aug9", "9+5": "aug9", "+9": "aug9", aug9: "aug9",
+  "6/9": "69", "69": "69", "6-9": "69", "m6/9": "m69", m69: "m69", "-69": "m69", "-6/9": "m69",
+  mmaj7: "mmaj7", "m(maj7)": "mmaj7", mM7: "mmaj7", "-Δ7": "mmaj7", "-Δ": "mmaj7", "m^7": "mmaj7", minmaj7: "mmaj7",
+  "-maj7": "mmaj7", mmaj: "mmaj7",
+  "-6": "m6", min6: "m6", "-9": "m9", min9: "m9", "-11": "m11", min11: "m11", "-13": "m13", min13: "m13",
+  "Δ9": "maj9", "^9": "maj9", M9: "maj9", Maj9: "maj9", "Δ13": "maj13", "^13": "maj13", M13: "maj13",
+  "Δ7#11": "maj7#11", "Δ#11": "maj7#11", "^7#11": "maj7#11", "maj7+11": "maj7#11",
+  "7alt": "alt", alt: "alt",
+  add2: "add9", majadd9: "add9", "m(add9)": "madd9", "-add9": "madd9", add4: "add11",
+};
+
+/* European / Guitar Pro / Ultimate Guitar spellings → interval-grammar form. A sign or a "/"
+ * after a DEGREE alters or adds that degree ("C#m7/5+" = C#m7#5, "E7/9" = E9, "A7-9" = A7b9);
+ * "7M" is the major 7th ("D7M" = Dmaj7, "Em7M" = Em(maj7)). A minus right after the root is
+ * still minor ("C-7"): these rules only fire after a digit or a slash. */
+function cgEuropean(q) {
+  return q.replace(/\/(5|9|11|13)([+-])/g, (_, d, s) => (s === "+" ? "#" : "b") + d)
+    .replace(/^(m?7)\/(9|11|13)(?=$|[#b])/, (_, a, d) => (a === "m7" ? "m" : "") + d)
+    .replace(/(\d)([+-])(5|9|11|13)/g, (_, a, s, d) => a + (s === "+" ? "#" : "b") + d)
+    .replace(/^(m?)9([+-])(?=$|[#b(]|add|sus)/, (_, mm, sg) => mm + "7" + (sg === "+" ? "#" : "b") + "9")
+    .replace(/^7dim$/, "dim7").replace(/^sus2\/?4$|^sus4\/?2$/, "sus2sus4")
+    .replace(/^m(7|9|11|13)M(?=$|[#b(]|add|sus)/, (_, d) => "mmaj7" + (d === "7" ? "" : d))
+    .replace(/^(7|9|11|13)M(?=$|[#b(]|add|sus)/, "maj$1")
+    .replace(/^(7sus4|9sus4|13sus4)\(?b7\)?$/, "$1");
+}
+
+/* Interval grammar: canonical suffix → { tones:[{semi,label}], required:[semi],
+ * requireAny:[semi]|null, core4:[semi]|null }, or null when the suffix is not a chord.
+ * `required` = what a voicing must sound to BE the chord (unaltered 5th and lower
+ * extensions optional); `core4` = the four tones drop-2/drop-3 voicings build from. */
+function chordSuffixFormula(suffix) {
+  let s = cgClean(suffix).replace(/[(),]/g, "");
+  if (Object.prototype.hasOwnProperty.call(CG_SUFFIX_ALIASES, s)) s = CG_SUFFIX_ALIASES[s];
+  if (s === "alt") {
+    return cgBuild({ third: 4, fifth: null, seventh: 10, exts: [[1, "b9"], [3, "#9"], [6, "#11"], [8, "b13"]],
       requireAny: [1, 3, 6, 8], fifthOptional: true });
   }
-  if (s === "5") return _vcBuild({ third: null, fifth: 7, power: true });
+  if (s === "5") return cgBuild({ third: null, fifth: 7, power: true });
   const st = { third: 4, fifth: 7, seventh: null, sixth: false, exts: [], majSev: false, dimSev: false,
     sus4: false, sus2: false, no3: false, no5: false, fifthAltered: false, thirdOptional: false };
   let r = s, m;
@@ -11428,11 +11462,13 @@ function voicingFormula(suffix) {
   else if (num === "69" || num === "6/9") { st.sixth = true; st.exts.push([2, "9"]); }
   else if (num) {
     st.seventh = st.majSev ? 11 : st.dimSev && num === "7" ? 9 : 10;
-    if (num === "9" || num === "11" || num === "13") st.exts.push([2, "9", num !== "9"]);
-    if (num === "11") { st.exts.push([5, "11"]); if (st.third === 4) st.thirdOptional = true; }
-    if (num === "13") { st.exts.push([5, "11", true]); st.exts.push([9, "13"]); }   // 11 optional: dictionaries voice it
+    if (num === "9" || num === "11" || num === "13") st.exts.push([2, "9", num !== "9", true]);
+    if (num === "11") { st.exts.push([5, "11", false, true]); if (st.third === 4) st.thirdOptional = true; }
+    if (num === "13") { st.exts.push([5, "11", true, true]); st.exts.push([9, "13", false, true]); }
   }
   const SEV = () => { if (st.seventh == null && !st.sixth) st.seventh = st.majSev ? 11 : 10; };
+  // an altered degree replaces the natural one the chord number implied (13b9: no natural 9)
+  const alter = (semi, label, natural) => { st.exts = st.exts.filter((e) => !(e[0] === natural && e[3])); st.exts.push([semi, label]); };
   while (r.length) {
     if ((m = r.match(/^sus2sus4|^sus24/))) { st.sus2 = st.sus4 = true; }
     else if ((m = r.match(/^sus4|^sus(?!2)/))) st.sus4 = true;
@@ -11440,12 +11476,16 @@ function voicingFormula(suffix) {
     else if ((m = r.match(/^add(9|2)/))) st.exts.push([2, "9"]);
     else if ((m = r.match(/^add(11|4)/))) st.exts.push([5, "11"]);
     else if ((m = r.match(/^add(13|6)/))) st.exts.push([9, st.seventh != null ? "13" : "6"]);
+    else if ((m = r.match(/^add(b|-)9/))) alter(1, "b9", 2);
+    else if ((m = r.match(/^add(#|\+)9/))) alter(3, "#9", 2);
+    else if ((m = r.match(/^add(#|\+)11/))) alter(6, "#11", 5);
+    else if ((m = r.match(/^add(b|-)13/))) alter(8, "b13", 9);
     else if ((m = r.match(/^(b|-)5/))) { st.fifth = 6; st.fifthAltered = true; }
     else if ((m = r.match(/^(#|\+)5/))) { st.fifth = 8; st.fifthAltered = true; }
-    else if ((m = r.match(/^(b|-)9/))) { SEV(); st.exts.push([1, "b9"]); }
-    else if ((m = r.match(/^(#|\+)9/))) { SEV(); st.exts.push([3, "#9"]); }
-    else if ((m = r.match(/^(#|\+)11/))) { SEV(); st.exts.push([6, "#11"]); }
-    else if ((m = r.match(/^(b|-)13/))) { SEV(); st.exts.push([8, "b13"]); }
+    else if ((m = r.match(/^(b|-)9/))) { SEV(); alter(1, "b9", 2); }
+    else if ((m = r.match(/^(#|\+)9/))) { SEV(); alter(3, "#9", 2); }
+    else if ((m = r.match(/^(#|\+)11/))) { SEV(); alter(6, "#11", 5); }
+    else if ((m = r.match(/^(b|-)13/))) { SEV(); alter(8, "b13", 9); }
     else if ((m = r.match(/^(maj7|M7|Δ7|Δ|\^7)/))) { st.seventh = 11; }
     else if ((m = r.match(/^13/))) { SEV(); st.exts.push([9, "13"]); }
     else if ((m = r.match(/^11/))) { SEV(); st.exts.push([5, "11"]); }
@@ -11458,9 +11498,10 @@ function voicingFormula(suffix) {
     r = r.slice(m[0].length);
   }
   if (st.sus4 || st.sus2 || st.no3) st.third = null;
-  return _vcBuild(st);
+  return cgBuild(st);
 }
-function _vcBuild(st) {
+
+function cgBuild(st) {
   const tones = [], req = new Set(), has = (semi) => tones.some((t) => t.semi === semi);
   const add = (semi, label, required) => { if (has(semi)) return; tones.push({ semi, label }); if (required) req.add(semi); };
   add(0, "R", true);
@@ -11497,31 +11538,105 @@ function _vcBuild(st) {
   if (tones.length < 4) core4 = null;
   return { tones, required: [...req], requireAny, core4 };
 }
-const _vcTonesSig = (f) => f.tones.map((t) => t.semi).sort((a, b) => a - b).join(",");
 
-/* Lead-sheet symbol → { ok, display, lookup, root, rootPc, suffix, bass, bassPc, formula }.
- * The slash bass is preserved for DISPLAY ("C7/E") while the lookup runs on the main
- * chord ("C7"). `6/9` is a suffix, not an inversion — only a trailing note name is a bass. */
-function parseChordSymbolForVoicings(symbol) {
-  const original = String(symbol == null ? "" : symbol).trim();
-  if (!original || original === "—" || /^N\.?C\.?$/i.test(original)) return { ok: false, original, error: "NO_CHORD" };
-  let main = original, bass = null;
-  const sm = original.match(/^(.*)\/([A-Ga-g][#b♯♭]?)$/);
-  if (sm && sm[1]) { main = sm[1]; bass = sm[2][0].toUpperCase() + _vcClean(sm[2].slice(1)); }
-  const rm = main.match(/^([A-Ga-g])([#b♯♭]?)(.*)$/);
-  if (!rm) return { ok: false, original, error: "INVALID_ROOT" };
-  const root = rm[1].toUpperCase() + _vcClean(rm[2]);
-  const rootPc = _VC_PC[root];
-  const raw = _vcClean(rm[3]);
-  const bare = raw.replace(/[()]/g, "");
-  const suffix = CHORD_SUFFIX_ALIASES[raw] ?? CHORD_SUFFIX_ALIASES[bare] ?? CHORD_SUFFIX_ALIASES[raw.toLowerCase()] ?? bare;
-  const formula = voicingFormula(suffix);
-  const bassPc = bass != null ? _VC_PC[bass] : null;
-  if (rootPc == null) return { ok: false, original, error: "INVALID_ROOT" };
-  if (!formula) return { ok: false, original, root, rootPc, suffix, error: "UNKNOWN_QUALITY" };
-  return { ok: true, original, display: original, lookup: root + rm[3], root, rootPc, suffix,
-    bass, bassPc: bassPc === rootPc ? null : bassPc ?? null, formula };
+/* Suffix → the canonical suffix name (alias table, then the European spellings). */
+function canonicalChordSuffix(suffix) {
+  const raw = cgClean(suffix), bare = raw.replace(/[()]/g, "");
+  const own = (k) => Object.prototype.hasOwnProperty.call(CG_SUFFIX_ALIASES, k);
+  if (own(raw)) return CG_SUFFIX_ALIASES[raw];
+  if (own(bare)) return CG_SUFFIX_ALIASES[bare];
+  const eu = cgEuropean(raw), euBare = eu.replace(/[()]/g, "");
+  if (own(eu)) return CG_SUFFIX_ALIASES[eu];
+  if (own(euBare)) return CG_SUFFIX_ALIASES[euBare];
+  return eu === raw ? bare : euBare;
 }
+
+/* Root / suffix / bass of a chord name, without validating the suffix.
+ * → { noChord:true } | { root, rootPc, written, bass, bassPc, impliedMinor } | null */
+function splitChordName(text, opts) {
+  const strict = !!(opts && opts.strict);
+  const original = String(text == null ? "" : text).trim();
+  if (!original) return null;
+  if (original === "—" || /^N\.?C\.?(?:\(.*\))?$/i.test(cgClean(original))) return { noChord: true };
+  if (strict && /\s/.test(original)) return null;
+  let t = cgClean(original), bass = null, bassPc = null;
+  const sm = /^(.+)\/([A-Ga-g][#b]?)$/.exec(t);
+  if (sm && (!strict || /^[A-G]/.test(sm[2]))) { t = sm[1]; bass = sm[2][0].toUpperCase() + sm[2].slice(1); bassPc = CG_NOTE_PC[bass]; }
+  const rm = (strict ? /^([A-G])([#b]?)(.*)$/ : /^([A-Ga-g])([#b]?)(.*)$/).exec(t);
+  if (!rm) return null;
+  const root = rm[1].toUpperCase() + rm[2], rootPc = CG_NOTE_PC[root];
+  if (rootPc === undefined || bassPc === undefined) return null;
+  let written = rm[3], impliedMinor = false;
+  if (rm[1] !== rm[1].toUpperCase() && (written === "" || /^\d/.test(written))) { impliedMinor = true; written = "m" + written; }
+  return { root, rootPc, written, bass, bassPc: bassPc == null || bassPc === rootPc ? null : bassPc, impliedMinor };
+}
+
+/* The grammar's one parser.
+ * → { ok, original, root, rootPc, written, suffix (canonical), bass, bassPc, impliedMinor,
+ *     formula, intervals:[semitones], pcs:[pitch classes], display, lookup }
+ *   or { ok:false, original, noChord?, error: "NO_CHORD" | "INVALID_ROOT" | "UNKNOWN_QUALITY" }.
+ * opts.strict: A–G roots only, no whitespace, no bare "o" for dim — for spotting chords in prose. */
+function parseChordName(text, opts) {
+  const original = String(text == null ? "" : text).trim();
+  const sp = splitChordName(original, opts);
+  if (sp && sp.noChord) return { ok: false, original, noChord: true, error: "NO_CHORD" };
+  if (!sp) return { ok: false, original, error: "INVALID_ROOT" };
+  if (opts && opts.strict && /^o$/.test(sp.written)) return { ok: false, original, root: sp.root, rootPc: sp.rootPc, error: "UNKNOWN_QUALITY" };
+  const suffix = canonicalChordSuffix(sp.written);
+  const formula = chordSuffixFormula(suffix);
+  if (!formula) return { ok: false, original, root: sp.root, rootPc: sp.rootPc, suffix, error: "UNKNOWN_QUALITY" };
+  const intervals = formula.tones.map((x) => x.semi).sort((a, b) => a - b);
+  const pcs = intervals.map((x) => (x + sp.rootPc) % 12).sort((a, b) => a - b);
+  return { ok: true, original, display: original, lookup: sp.root + sp.written, root: sp.root, rootPc: sp.rootPc,
+    written: sp.written, suffix, bass: sp.bass, bassPc: sp.bassPc, impliedMinor: sp.impliedMinor, formula, intervals, pcs };
+}
+
+function isChordName(text, opts) { return parseChordName(text, opts).ok; }
+
+/* Canonical WRITTEN spelling of each canonical suffix (the family's exchange spelling). */
+const CG_CANONICAL_SPELLING = { aug7: "7#5", aug9: "9#5", "69": "6/9", m69: "m6/9", mmaj7: "m(maj7)", madd9: "m(add9)",
+  alt: "7alt", sus2sus4: "sus2sus4" };
+
+/* Canonical name: root as written (ASCII), canonical suffix, "/bass" when it differs from the root.
+ * opts.unicode: ♭/♯ on altered degrees (m7♭5, 7♯9) — Tab-Translator-Pro's display style. */
+function formatChordName(text, opts) {
+  const p = parseChordName(text);
+  if (!p.ok) return p.noChord ? "N.C." : null;
+  let suf = Object.prototype.hasOwnProperty.call(CG_CANONICAL_SPELLING, p.suffix) ? CG_CANONICAL_SPELLING[p.suffix] : p.suffix;
+  if (opts && opts.unicode) suf = suf.replace(/([\d(,]|^)b(?=\d)/g, "$1♭").replace(/([\d(,]|^)#(?=\d)/g, "$1♯");
+  return p.root + suf + (p.bassPc != null ? "/" + p.bass : "");
+}
+
+/* Two names for the same chord: same root, same bass, same pitch classes (spelling ignored). */
+function sameChordName(a, b) {
+  const x = parseChordName(a), y = parseChordName(b);
+  if (x.noChord || y.noChord) return !!(x.noChord && y.noChord);
+  return x.ok && y.ok && x.rootPc === y.rootPc && x.bassPc === y.bassPc && x.pcs.join() === y.pcs.join();
+}
+
+const CHORD_GRAMMAR = { VERSION: CHORD_GRAMMAR_VERSION, NOTE_PC: CG_NOTE_PC, SUFFIX_ALIASES: CG_SUFFIX_ALIASES,
+  clean: cgClean, notePc: cgNotePc, european: cgEuropean, canonicalSuffix: canonicalChordSuffix,
+  formula: chordSuffixFormula, split: splitChordName, parse: parseChordName, isChord: isChordName,
+  format: formatChordName, same: sameChordName };
+/* <<< CHORD-NAME GRAMMAR v1 <<< */
+
+/* The voicing code's historical names for the shared grammar (above). */
+const _VC_PC = CG_NOTE_PC;
+const CHORD_SUFFIX_ALIASES = CG_SUFFIX_ALIASES;
+const _vcClean = cgClean;
+const _vcBuild = cgBuild;
+function voicingFormula(suffix) { return chordSuffixFormula(suffix); }
+/* Lead-sheet symbol → the grammar's parse: { ok, display, lookup, root, rootPc, suffix, bass, bassPc, formula, … }. */
+function parseChordSymbolForVoicings(symbol) { return parseChordName(symbol); }
+
+const _VC_MAX_FRET = 15;
+const _VC_GENERIC_LABEL = ["R", "b9", "9", "b3", "3", "11", "#11", "5", "b13", "6", "b7", "7"];
+
+/* canonical suffix → chords.json suffix name, where they differ */
+const _VC_DICT_NAME = { "": "major", m: "minor", "7#5": "aug7", "9#5": "aug9",
+  alt: null };   // chords.json "alt" files C-E-G♭ (a ♭5 triad), not a 7alt — never route a lead-sheet alt there
+
+const _vcTonesSig = (f) => f.tones.map((t) => t.semi).sort((a, b) => a - b).join(",");
 
 /* chords.json suffix for a parsed chord: the exact name, a known rename, else the
  * dictionary suffix with the SAME tone set (so "min7", "-7", "m7" all reach "m7"). */
@@ -14472,6 +14587,7 @@ function chordFromWritten(raw) {
   const m = t.match(/^([A-G][#b]?)(.*?)(?:\/([A-G][#b]?))?$/);
   if (!m) return null;
   let [, root, q, bass] = m;
+  q = q.replace(/^(m?)6-9$/, "$16/9");   // the hyphen in "6-9" is a separator (the family grammar: C6-9 = C6/9), not a flat
   // Ultimate Guitar / Guitar Pro (European) spellings, before anything reads a "/" or a "-" as something else:
   // an altered degree written after a slash ("C#m7/5+", "G7/5-", "A7/9-") is the alteration, not a bass note;
   // a plain "/9" "/11" "/13" after a 7th adds that degree ("E7/9" = E9, "Am7/11" = Am11); a sign after a
@@ -15412,6 +15528,9 @@ function classifyPdfText(strings) {
 }
 
 export {
+  CHORD_GRAMMAR_VERSION, CG_NOTE_PC, CG_SUFFIX_ALIASES, cgClean, cgNotePc, cgEuropean, chordSuffixFormula, cgBuild,
+  canonicalChordSuffix, splitChordName, parseChordName, isChordName, CG_CANONICAL_SPELLING, formatChordName,
+  sameChordName, CHORD_GRAMMAR,
   synthVoice, synthVoiceGain, synthBus,
   sniffFile, classifyPdfText,
   readChord, SECTION_KINDS, sectionKind, waveformPeaks,
