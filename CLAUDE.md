@@ -2903,6 +2903,40 @@ Full write-up: `docs/WHISPER-BENCH.md`; bench `tests/bench/whisper/` (transforme
   (`alignLyrics` spread Peg's verse lines into the chorus), not the text source.
 - Promising, untested: Whisper as forced alignment for a PASTED sheet (needs real lyric sheets as truth — not in the repo).
 
+### Lyric line timing — `alignLyrics` as a segmentation of the sung phrases (2026-12-06)
+
+The Whisper bench showed line timing, not the text source, limits lyric-aware sections (`alignLyrics` spread Peg's verse
+lines into the chorus). Bench: `tests/bench/lyricalign.mjs` — truth = every line's first syllable in the 5 Guitar Pro lyric
+files + the Bach chorales, a voice rendered from those notes on a ±5 % drifting tempo, a breath before 85 % of lines and
+inside 8 % of long notes; conditions clean / bleed (strums at −16 dB through the gaps) / backing (a harmony + "ooh"s on
+repeated lines). Split song-disjoint: GP dev = Hotel California, Schism; GP test = Heart Shaped Box, Black Cow, Power of
+Love; chorales even/odd (24 each). `--engine <file>` runs another engine as the previous row.
+- **Three causes, three fixes:** (1) `voicedPhrases` bridged gaps < 0.25 s, so most breaths between lines vanished →
+  0.12 s; (2) a stem that sings nearly all the time read its own singing as the noise floor → no phrases → the threshold
+  is now at most the loudest − 15 dB; (3) the aligner: `_lineSegmentDP` — lines = a monotonic segmentation of the phrases
+  (starts on phrase starts or 0.5 s points inside long phrases), costs: sung time vs syllables × rate (log ratio, σ 0.45,
+  quadratic then linear — never capped, or the last line swallows the song), silences inside a line (0.03/s, +2.5 over
+  4 s), unclaimed singing (0.35/s), a start inside a phrase (1.1), a stanza's first line without a gap before it; rate
+  re-estimated ≤ 3 times within 1.5× of sung time ÷ syllables. A line holds ≤ 25 s of SUNG time — first written as 30 s
+  of clock time, which made Peg's 35 s solo uncrossable and every line landed after it. `opts.method: "proportional"` =
+  the old reading; `opts.alignParams` overrides the costs.
+- **Held-out test, read once** (previous = main's engine; lines starting within 1 s of the truth, mean per song):
+
+  | | GP songs clean | GP songs backing | GP songs bleed | chorales clean | chorales bleed |
+  |---|---|---|---|---|---|
+  | lines spread by syllables over the sung span | 6.3 | 6.3 | 10.2 | 56.2 | 57.8 |
+  | previous (main) | 34.4 | 20.2 | **13.5** | 53.5 | 51.4 |
+  | **new** | **50.9** | **36.5** | 10.1 | **78.9** | **75.4** |
+
+  Median error GP clean 2.49 → 1.51 s, chorales 2.15 → 0.65 s. Right stanza: GP clean 81.7 → 83.9 %, GP bleed
+  **62.9 → 54.0 %** (worse). Dev (tuned on): GP clean 34.5 → 76.6, chorales 46.7 → 77.4. Synthetic voice: deltas are the read.
+- **Peg (real vocal stem, section-level truth; seen — used to debug):** lyric-aware sections from perfect placeholder text
+  boundary F 30 → **63**, roles 69 → 79 % (audio only 14 · 73 %; lines spread inside the annotated sections 75).
+- **Do not re-derive:** σ 0.3 won the chorale-heavy dev mean (+6) but broke Schism (clean 0.73 → 15 s median) — real
+  pop lines vary in pace. A lower voice threshold (loudest − 14…20 dB) fixed the synthetic bleed but cost Peg 63 → 35–48
+  boundary F; the real stem wins. Bleed through the gaps is the open limit (a separated stem with loud leakage).
+- Guard: `tests/workbench.mjs` "alignLyrics puts each line on its phrase across a long solo" (fails on the old reading).
+
 ### `describeScore` — local chart summary (music-skill `describe` analog, 2026-07-24)
 
 The ListenHub **music** skill (Music/skill.md — the Mureka toolkit: generate / remix /
@@ -3516,8 +3550,8 @@ inside `npm test`, 191 checks) + one real-app e2e per WO (`tests/bench/*-e2e.mjs
 ### WO-3 — lyric alignment + chords-over-lyrics sheet
 - **Line-level, by design** (syllables aren't separable from a vocal stem without a phoneme model):
   `voicedPhrases` (RMS vs the stem's own floor, hysteresis) → `countSyllables` (Intl.Segmenter, vowel
-  groups) → `alignLyrics` (proportional syllable model snapped to phrase starts by a monotonic DP, free
-  lines allowed, section labels as hard anchors, beat snap; no recording → spread over the bars at low
+  groups) → `alignLyrics` (since 2026-12-06 a segmentation of the sung phrases — see "Lyric line timing"; was a
+  proportional syllable model snapped to phrase starts, still `method: "proportional"`; section labels as hard anchors, beat snap; no recording → spread over the bars at low
   confidence). Every line carries a confidence and can be nudged (`nudgeLyricLine`).
 - Exporters: `lyricsToLRC`, `scoreToChordProWithLyrics` (round-trips through `parseLyrics`),
   `scoreToLyricsSheet` / `lyricSheetRows` (chords over words, collision padding — the later chord wins).

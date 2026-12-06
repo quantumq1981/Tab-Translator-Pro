@@ -347,6 +347,18 @@ section("WO-3 lyrics");
   expect(map.lines.every((l, i) => i === 0 || l.startSec > map.lines[i - 1].startSec) && map.lines.every((l) => l.endSec > l.startSec), "line times are strictly increasing with positive lengths");
   expect(map.lines.every((l) => l.startBar >= 1 && l.startBeat >= 1 && l.startBeat <= 4), "every line knows its bar and beat");
   expect(Math.abs(map.lines[2].startSec - truth[2]) < 1.2, `a line sung in the same breath as the one before still lands near its start (${map.lines[2].startSec.toFixed(2)} vs ${truth[2].toFixed(2)})`);
+  // segmentation aligner (2026-12-06): each line on its own phrase, the stanza after a 40 s solo starts after it
+  {
+    const sh = "one two three four five six\nseven eight nine ten eleven twelve\n\nthirteen fourteen fifteen sixteen\nseventeen eighteen nineteen twenty\nalpha beta gamma delta epsilon\nzeta eta theta iota kappa";
+    const ph2 = [[10, 13], [14.5, 17.5], [60, 63], [63.6, 66.6], [67.2, 70.2], [70.8, 73.8]].map(([a, b]) => ({ startSec: a, endSec: b }));
+    const m2 = eng.alignLyrics(eng.parseLyrics(sh), chart, { phrases: ph2 }, { bpm: 120, useSections: false, snapBeats: false });
+    expect(m2.lines.map((l) => l.startSec).join(" ") === "10 14.5 60 63.6 67.2 70.8", `alignLyrics puts each line on its phrase across a long solo (${m2.lines.map((l) => l.startSec).join(" ")})`);
+  }
+  expect(eng.voicedPhrases(new Float32Array(sr * 4), sr).length === 0, "voicedPhrases: a silent stem has no phrases");
+  {
+    const m3 = eng.alignLyrics(eng.parseLyrics("a b c\nd e f\ng h i\nj k l"), chart, { phrases: [{ startSec: 2, endSec: 4 }] }, { bpm: 120, useSections: false, snapBeats: false });
+    expect(m3.lines.map((l) => l.startSec).join(" ") === "2 2.5 3 3.5", `more lines than candidate starts: spread by syllables over the phrase (${m3.lines.map((l) => l.startSec).join(" ")})`);
+  }
   // no recording → the chart's bars, low confidence
   const g = eng.alignLyrics(parsed, chart, null, { bpm: 120 });
   expect(g.source === "grid" && g.confidence < 0.4 && g.lines.every((l, i) => i === 0 || l.startSec > g.lines[i - 1].startSec), "no recording: lines spread over the chart, monotonic, low confidence");
@@ -356,7 +368,7 @@ section("WO-3 lyrics");
   const nd = eng.nudgeLyricLine(map, 1, 0.5);
   expect(Math.abs(nd.lines[1].startSec - map.lines[1].startSec - 0.5) < 1e-6 && nd.lines[0].endSec <= nd.lines[1].startSec && nd.lines[1].manual && map.lines[1].manual === undefined, "nudgeLyricLine moves one line, keeps order, doesn't mutate");
   const nb = eng.nudgeLyricLine(map, 1, 2.0, chart, 120);
-  expect(nb.lines[1].startBar === Math.floor(nb.lines[1].startSec / 2) + 1, "nudgeLyricLine refreshes the bar/beat when given the chart");
+  expect(nb.lines[1].startBar === Math.floor(Math.round(nb.lines[1].startSec * 2) / 4) + 1, `nudgeLyricLine refreshes the bar/beat when given the chart (start ${nb.lines[1].startSec}s → bar ${nb.lines[1].startBar}; the nearest beat names it)`);
   expect(eng.lyricLineAt(map, map.lines[3].startSec + 0.1) === 3 && eng.lyricLineAt(map, 0) === -1, "lyricLineAt");
   // LRC
   const lrc = eng.lyricsToLRC(map, { title: "River", artist: "Test" });

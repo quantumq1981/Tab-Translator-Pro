@@ -13086,14 +13086,18 @@ function practiceTargets(score, region, bpm) {
  *  is the LINE, and every line carries a confidence and can be nudged.
  *
  *    1. voicedPhrases — the vocal stem's sung phrases: frame RMS (20 ms hop) against a
- *       level read from the stem itself (noise floor + 12 dB, ≥ the loudest − 30 dB), with
- *       hysteresis, short gaps bridged, blips dropped.
+ *       level read from the stem itself (noise floor + 12 dB, ≥ the loudest − 30 dB, and at most
+ *       the loudest − 15 dB so a stem that sings nearly all the time still has phrases), with
+ *       hysteresis, gaps under 0.12 s bridged (a breath between lines is ~0.2–0.4 s), blips dropped.
  *    2. countSyllables — vowel-group heuristic per word (Intl.Segmenter for word breaks;
  *       diacritics folded; CJK counts characters).
- *    3. alignLyrics — each line's PROPORTIONAL start (its syllable share of the voiced
- *       time) is snapped to a nearby phrase start by a monotonic DP (a line may also stay
- *       "free" at its proportional time for a fixed cost); lines between two snapped
- *       anchors are re-proportioned inside that interval. Section labels the chart and the
+ *    3. alignLyrics — the lines are a SEGMENTATION of the sung phrases (_lineSegmentDP,
+ *       since 2026-12-06): each line starts on a phrase start or a point inside a long phrase;
+ *       its sung time is costed against syllables × the song's rate, unclaimed singing and a
+ *       start inside a phrase cost extra, a stanza's first line prefers a gap before it, and a
+ *       line holds at most 25 s of SUNG time (the silence after it is free — Peg's 35 s solo).
+ *       opts.method "proportional" = the older reading (each line's syllable share of the voiced
+ *       time snapped to a nearby phrase start); bench/lyricalign.mjs measures both. Section labels the chart and the
  *       sheet share ("Chorus") are hard anchors. Starts snap to the nearest beat of the
  *       chart. With no recording, lines spread over the chart's bars (low confidence).
  *  Output: LyricMap { lines:[{ text, section, startSec, endSec, startBar, startBeat, endBar,
@@ -13131,9 +13135,10 @@ function voicedPhrases(samples, sampleRate, opts = {}) {
   const db = [];
   for (let s = 0; s + win <= samples.length; s += hop) { let e = 0; for (let i = 0; i < win; i++) e += samples[s + i] * samples[s + i]; db.push(10 * Math.log10(e / win + 1e-12)); }
   if (!db.length) return out;
-  const sorted = db.slice().sort((a, b) => a - b), floor = sorted[Math.floor(sorted.length * 0.1)], peak = sorted[Math.floor(sorted.length * 0.95)];
-  const on = Math.max(floor + (opts.aboveFloorDb || 12), peak - (opts.belowPeakDb || 30)), off = on - 6;
-  const gap = opts.minGapSec != null ? opts.minGapSec : 0.25, minLen = opts.minPhraseSec != null ? opts.minPhraseSec : 0.25, dt = hop / sampleRate;
+  const sorted = db.slice().sort((a, b) => a - b), floor = sorted[Math.floor(sorted.length * (opts.floorPct != null ? opts.floorPct : 0.1))], peak = sorted[Math.floor(sorted.length * 0.95)];
+  if (peak < (opts.silenceDb != null ? opts.silenceDb : -90)) return out;   // a silent stem has no phrases (the cap below would call it all sung)
+  const on = Math.min(Math.max(floor + (opts.aboveFloorDb || 12), peak - (opts.belowPeakDb || 30)), peak - (opts.capBelowPeakDb != null ? opts.capBelowPeakDb : 15)), off = on - 6;
+  const gap = opts.minGapSec != null ? opts.minGapSec : 0.12, minLen = opts.minPhraseSec != null ? opts.minPhraseSec : 0.25, dt = hop / sampleRate;
   let cur = null;
   db.forEach((v, k) => {
     const t = k * dt;
@@ -13163,6 +13168,87 @@ function _beatGrid(score, bpm) {
   return { beats, at, end: tm.duration, tm, bars: L.bars };
 }
 const _secNorm = (s) => String(s || "").toLowerCase().replace(/[^a-z]/g, "").replace(/(verse|chorus|bridge|intro|outro|prechorus|refrain|hook|solo|interlude|tag|coda).*/, "$1");
+/* Lines → sung phrases as a segmentation (2026-12-06). Every line starts on a candidate boundary: a phrase
+ * start (a breath/silence before it) or a point inside a long phrase (lines sung without a gap, backing vocals
+ * filling the gaps). A line's cost: its sung (voiced) length against syllables × the song's rate (log ratio),
+ * the silences INSIDE it (a line rarely spans a long rest), sung time it leaves unclaimed after its end (bleed,
+ * an "ooh"), a start inside a phrase, and — for the first line of a stanza (a blank line in the sheet) — a small
+ * gap before it. A line holds at most maxLineSec of SUNG time (the rest before the next line is free). The rate is
+ * re-estimated from the result (at most rateIter passes, within rateClamp× of total sung time ÷ syllables). Returns { starts, strong, conf } per line. */
+function _lineSegmentDP(lines, phrases, g, opts = {}) {
+  const P = { sig: 0.45, gapIn: 0.03, gapCap: 3, longGap: 4, longGapCost: 2.5, junk: 0.35, weak: 1.1, weakStep: 0.5, stanzaGap: 1.6, stanzaScale: 2.5, maxLineSec: 25, rateIter: 3, rateClamp: 1.5, ...(opts.alignParams || {}) };
+  const n = lines.length, ph = phrases.slice().sort((a, b) => a.startSec - b.startSec);
+  // no usable path (no phrases, or fewer candidate starts than lines): spread the lines by syllables over the sung time
+  const spread = () => { const ck = _voicedClock(ph.length ? ph : [{ startSec: g.t0, endSec: Math.max(g.t0 + 1, g.t1 || g.t0 + 1) }]), sy = lines.map((l) => Math.max(1, l.syllables || 1)), tot = sy.reduce((a, b) => a + b, 0); let acc = 0; return { starts: sy.map((x) => { const t = ck.toReal((acc / tot) * ck.total); acc += x; return t; }), strong: lines.map(() => false), conf: lines.map(() => 0.2) }; };
+  if (!ph.length) return spread();
+  // candidate boundaries
+  const B = [];
+  ph.forEach((p, k) => {
+    B.push({ t: p.startSec, strong: true, gapBefore: k ? p.startSec - ph[k - 1].endSec : Infinity, seg: k });
+    for (let t = p.startSec + 1.0; t < p.endSec - 0.6; t += P.weakStep) B.push({ t, strong: false, gapBefore: 0, seg: k });
+  });
+  const tEnd = Math.max(ph[ph.length - 1].endSec, g.t1 != null && isFinite(g.t1) ? Math.min(g.t1, ph[ph.length - 1].endSec) : 0);
+  // voiced prefix
+  const V = (t) => { let a = 0; for (const p of ph) { if (t <= p.startSec) break; a += Math.min(t, p.endSec) - p.startSec; } return a; };
+  const VB = B.map((b) => V(b.t)), Vend = V(tEnd);
+  // span [B[p], end) → the line's sung part ends at one of the phrase ends inside; returns per-k (voiced, gapcost, junk)
+  const spanOpts = (p, endT) => {
+    const out = []; const segs = [];
+    for (let k = B[p].seg; k < ph.length; k++) { const a = Math.max(ph[k].startSec, B[p].t), b = Math.min(ph[k].endSec, endT); if (a >= endT) break; if (b > a) segs.push([a, b]); }
+    if (!segs.length) return out;
+    let v = 0, gc = 0; const total = V(endT) - VB[p];
+    segs.forEach((sg, j) => {
+      if (j) { const gp = sg[0] - segs[j - 1][1]; gc += P.gapIn * Math.min(gp, P.gapCap) + (gp > P.longGap ? P.longGapCost : 0); }
+      v += sg[1] - sg[0];
+      out.push({ v, gc, junk: Math.max(0, total - v), end: sg[1] });
+    });
+    return out;
+  };
+  const syl = lines.map((l) => Math.max(1, l.syllables || 1));
+  const stz = lines.map((l, i) => (i === 0 ? !!opts.firstIsBreak : (l.sectionIndex !== lines[i - 1].sectionIndex || l.stanza !== lines[i - 1].stanza)));
+  const S = syl.reduce((a, b) => a + b, 0);
+  const rate0 = Math.max(0.12, Vend / S); let rate = rate0;
+  let res = null;
+  for (let it = 0; it < 3; it++) {
+    const lineCost = (i, p, endT) => {
+      const opts2 = spanOpts(p, endT); if (!opts2.length) return { c: Infinity };
+      const e = syl[i] * rate; let best = { c: Infinity };
+      for (const o of opts2) { const lr = Math.abs(Math.log(Math.max(0.05, o.v) / e) / P.sig), c = (lr < 2 ? 0.5 * lr * lr : 2 * lr - 2) + o.gc + P.junk * o.junk; if (c < best.c) best = { c, v: o.v, end: o.end }; }
+      const b = B[p];
+      best.c += b.strong ? 0 : P.weak;
+      if (stz[i]) best.c += P.stanzaGap * Math.exp(-Math.min(b.gapBefore, 30) / P.stanzaScale);
+      return best;
+    };
+    const NB = B.length, INF = Infinity;
+    const dp = Array.from({ length: n }, () => new Float64Array(NB).fill(INF)), from = Array.from({ length: n }, () => new Int32Array(NB).fill(-1));
+    // line 0: junk before it
+    for (let p = 0; p < NB; p++) dp[0][p] = P.junk * VB[p] + (p === 0 ? 0 : 0);
+    const cost = (i, p, q) => lineCost(i, p, q < NB ? B[q].t : tEnd);
+    for (let i = 0; i + 1 < n; i++) for (let p = 0; p < NB; p++) {
+      if (!isFinite(dp[i][p])) continue;
+      for (let q = p + 1; q < NB && VB[q] - VB[p] <= P.maxLineSec; q++) {
+        if (NB - q < n - i - 1) break;
+        const c = cost(i, p, q).c; if (!isFinite(c)) continue;
+        const v = dp[i][p] + c; if (v < dp[i + 1][q]) { dp[i + 1][q] = v; from[i + 1][q] = p; }
+      }
+    }
+    let bestP = -1, bestV = INF;
+    for (let p = 0; p < NB; p++) { if (!isFinite(dp[n - 1][p])) continue; const v = dp[n - 1][p] + cost(n - 1, p, NB).c; if (v < bestV) { bestV = v; bestP = p; } }
+    if (bestP < 0) break;
+    const pick = new Array(n); pick[n - 1] = bestP; for (let i = n - 1; i > 0; i--) pick[i - 1] = from[i][pick[i]];
+    const vs = pick.map((p, i) => cost(i, p, i + 1 < n ? pick[i + 1] : NB).v || 0);
+    res = { pick, vs };
+    const ratios = vs.map((v, i) => v / syl[i]).filter((x) => x > 0).sort((a, b) => a - b);
+    const nr = ratios.length ? ratios[ratios.length >> 1] : rate;
+    const lim = Math.min(rate0 * P.rateClamp, Math.max(rate0 / P.rateClamp, nr));
+    if (it + 1 >= P.rateIter || Math.abs(lim - rate) / rate < 0.03) break;
+    rate = lim;
+  }
+  if (!res) return spread();
+  const starts = res.pick.map((p) => B[p].t), strong = res.pick.map((p) => B[p].strong);
+  const conf = res.pick.map((p, i) => { const lr = Math.abs(Math.log(Math.max(0.05, res.vs[i]) / (syl[i] * rate))); return +Math.max(0.3, Math.min(0.9, (B[p].strong ? 0.85 : 0.55) - 0.3 * lr)).toFixed(3); });
+  return { starts, strong, conf };
+}
 /** Align a parsed lyric sheet to a recording (evidence = { samples, sampleRate } or
  *  { phrases }) or, with no evidence, to the chart's bars. opts: { bpm, snapBeats (true),
  *  useSections (true) }. → LyricMap. */
@@ -13203,6 +13289,11 @@ function alignLyrics(parsed, score, evidence, opts = {}) {
     const S = idx.reduce((a, i) => a + lines[i].syllables, 0) || 1;
     let acc = 0; const prop = idx.map((i) => { const t = clock.toReal((acc / S) * clock.total); acc += lines[i].syllables; return t; });
     if (source === "grid") { idx.forEach((i, k) => { starts[i] = prop[k]; }); continue; }
+    if (opts.method !== "proportional") {
+      const r = _lineSegmentDP(idx.map((i) => lines[i]), use, g, { ...opts, firstIsBreak: g.from > 0 });
+      idx.forEach((i, k) => { starts[i] = r.starts[k]; snapped[i] = r.strong[k]; conf[i] = r.conf[k]; });
+      continue;
+    }
     // DP: each line either snaps to a phrase start near its proportional time or stays free
     const meanDur = clock.total / Math.max(1, idx.length), W = Math.max(2, 1.5 * meanDur), sig = Math.max(0.8, 0.6 * meanDur), FREE = 1.1;
     const cands = idx.map((i, k) => {

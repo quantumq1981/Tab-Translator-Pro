@@ -340,3 +340,14 @@ node bench/scan-pdf-e2e.mjs --pdf Revelation.pdf --section "Pre-Verse" --ocr
 ## Whisper on vocal stems (`whisper/`)
 
 Speech recognition as a source of timed lyric lines for song structure — measured, not shipped. See `whisper/README.md` and `docs/WHISPER-BENCH.md`.
+
+## Lyric line timing (`lyricalign.mjs`)
+
+How well `alignLyrics` times a pasted lyric sheet on a vocal stem. Truth = each line's first syllable in the Guitar Pro
+lyric files and the Bach chorales; the stem is rendered from those notes (drifting tempo, breaths between most lines).
+Conditions clean / bleed / backing; GP songs and chorales reported separately. See CLAUDE.md, "Lyric line timing".
+
+```sh
+node bench/lyricalign.mjs --split dev [--conds clean,bleed,backing] [--opts '{"alignParams":{"sig":0.45}}'] [--show] [--chorales 24]
+node bench/lyricalign.mjs --split test --engine /path/to/old/engine.tsx   # the previous configuration
+```

@@ -50,6 +50,7 @@ Non-lyric tags ("[Music]", "(soft music)", "♪") must be stripped.
 | Whisper base fp32 | 33 · 59 % | 40 · 58 % |
 | Whisper small q8 | 57 · **78 %** | 12 · 64 % |
 | perfect text, timed by `alignLyrics` (plain / [labels]) | — | 30 · 69 % / 35 · 64 % |
+| perfect text, timed by the NEW `alignLyrics` (2026-12-06, plain / [labels]; seen — Peg was used to debug it) | — | **63 · 79 %** / 63 · 79 % |
 | **perfect text, lines placed inside the right sections** | — | **75** · 71 % |
 
 Perfect text = placeholder lines of unique made-up words with Peg's real line and repeat pattern (no lyrics in the repo).
@@ -79,6 +80,8 @@ own session (as the guitar/drum/beat models do).
 
 1. **Line timing is the lever.** Improve `alignLyrics` on real vocals (it spread Peg's 12 verse lines over 16–79 s, into
    the chorus). That helps every source — pasted sheets, linked scores, and any later speech model.
+   **Done 2026-12-06** — `alignLyrics` is now a segmentation of the sung phrases; measured on a line-timing bench
+   (`tests/bench/lyricalign.mjs`) and on Peg (row above). See CLAUDE.md, "Lyric line timing".
 2. **Whisper as forced alignment for a PASTED sheet** (match sheet lines to Whisper's text to time them) is the promising
    use and untested here: scoring it needs real lyric sheets as truth, which can't go in the repo. The owner could keep a
    few locally (path not committed) and run it.
