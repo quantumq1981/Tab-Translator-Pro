@@ -336,3 +336,7 @@ node bench/scan-pdf-e2e.mjs --pdf Room_335.pdf --expect "Dmaj7,C#m7#5,Bm7" --met
 node bench/scan-pdf-e2e.mjs --pdf Revelation.pdf --section "Pre-Verse" --ocr
 ```
 
+
+## Whisper on vocal stems (`whisper/`)
+
+Speech recognition as a source of timed lyric lines for song structure — measured, not shipped. See `whisper/README.md` and `docs/WHISPER-BENCH.md`.

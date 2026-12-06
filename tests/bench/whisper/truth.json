@@ -1,0 +1,5 @@
+{
+ "_note": "Hand annotation (Claude, 2026-12-06) from the Whisper small transcript + the stems' sung stretches; boundaries ±2 s. Not ground truth from the artists.",
+ "audio/peg.wav": [["Intro",0,16],["Verse",16,42],["Verse",42,66],["Chorus",66,85],["Instrumental",85,118],["Verse",118,156],["Chorus",156,223],["Outro",223,240.3]],
+ "audio/heart.wav": [["Chorus",0,32],["Verse",32,46],["Verse",46,62],["Chorus",62,77]]
+}

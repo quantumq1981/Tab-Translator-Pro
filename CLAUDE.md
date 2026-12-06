@@ -2890,6 +2890,18 @@ pasted sheet, `linkedLyricMap` from a linked score; later a speech model).
   a separated vocal stem fixes that. Tests: `tests/lyric-sections.mjs` (in `npm test`, mutation-checked:
   break guard, refrain-in-run guard, bridge threshold); browser: `bench/lyricsections-e2e.mjs` 7/7.
 
+### Whisper (speech recognition) for song structure — measured, NOT shipped (2026-12-06)
+
+Full write-up: `docs/WHISPER-BENCH.md`; bench `tests/bench/whisper/` (transformers.js, not in `npm test`). Do not re-derive:
+- small q8 reads sung lyrics well (~249 MB, 1.6 GB peak); base q8 recognisable (~77 MB, ~1 GB); **tiny q8 is unusable**
+  (loops / "[Music]"). transformers.js 3.8.1 returns EMPTY output for `.en` models with timestamps — multilingual only.
+- **Timing is the problem**: segments are whole seconds holding 2–6 lines; WORD timestamps are worse (30 s off on Heart of
+  Rock & Roll). Splitting segments / snapping to sung onsets made sections worse.
+- Sections on 2 hand-annotated songs: inconsistent (small: Heart 60 → 78 % roles, Peg 73 → 64 %). Upper bounds on Peg:
+  perfect text timed by `alignLyrics` boundary F 30–35, **perfect text + perfect times 75** (audio only 14) — so the lever is
+  LINE TIMING (`alignLyrics` spread Peg's verse lines into the chorus), not the text source.
+- Promising, untested: Whisper as forced alignment for a PASTED sheet (needs real lyric sheets as truth — not in the repo).
+
 ### `describeScore` — local chart summary (music-skill `describe` analog, 2026-07-24)
 
 The ListenHub **music** skill (Music/skill.md — the Mureka toolkit: generate / remix /

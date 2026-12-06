@@ -1,0 +1,10 @@
+import { createRequire } from "node:module"; import { pathToFileURL } from "node:url";
+const TJ = await import(pathToFileURL(createRequire(process.cwd() + "/").resolve("@huggingface/transformers")).href); const { pipeline, env } = TJ.pipeline ? TJ : TJ.default;   // installed in the work dir (see README) import fs from "node:fs";
+env.cacheDir = "./hfcache"; env.backends.onnx.wasm.numThreads = 1;
+const [model, dtype] = process.argv.slice(2);
+const b = fs.readFileSync("audio/peg.wav"); const n = (b.length - 44) / 2; const x = new Float32Array(n); for (let i = 0; i < n; i++) x[i] = b.readInt16LE(44 + 2 * i) / 32768;
+let peak = 0; setInterval(() => { peak = Math.max(peak, process.memoryUsage().rss); }, 100).unref();
+const asr = await pipeline("automatic-speech-recognition", model, { dtype, device: "cpu", session_options: { intraOpNumThreads: 1, interOpNumThreads: 1 } });
+const clip = x.subarray(48 * 16000, 108 * 16000), t = Date.now();
+const r = await asr(clip, { return_timestamps: true, chunk_length_s: 30, stride_length_s: 5, language: "english", task: "transcribe" });
+console.log(model, dtype, "native 1-thread RTF", ((Date.now() - t) / 1000 / 60).toFixed(2), "peak MB", Math.round(peak / 1e6), "|", r.text.slice(0, 80));
