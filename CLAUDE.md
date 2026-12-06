@@ -2934,7 +2934,17 @@ Love; chorales even/odd (24 each). `--engine <file>` runs another engine as the 
   boundary F 30 → **63**, roles 69 → 79 % (audio only 14 · 73 %; lines spread inside the annotated sections 75).
 - **Do not re-derive:** σ 0.3 won the chorale-heavy dev mean (+6) but broke Schism (clean 0.73 → 15 s median) — real
   pop lines vary in pace. A lower voice threshold (loudest − 14…20 dB) fixed the synthetic bleed but cost Peg 63 → 35–48
-  boundary F; the real stem wins. Bleed through the gaps is the open limit (a separated stem with loud leakage).
+  boundary F; the real stem wins.
+- **Bleed fix (2026-12-06, same day):** under leakage every strum in an instrumental passage was a "phrase", so lines
+  landed in intros and solos. `voicedPhrases` now drops a phrase shorter than `decayMaxSec` 1 s whose level falls faster
+  than `decaySlope` −25 dB/s (least squares over its frames; `decaySlope: null` = off). Measured: every leaked strum on
+  the bench falls 27–77 dB/s; real vocal phrases (Peg, Heart of Rock & Roll, the 3-part backing stem) 0–20 dB/s. Test
+  (second read of this split; tuned on dev + Peg only), lines within 1 s: GP songs bleed **10.1 → 45.5 %**, right stanza
+  54.0 → 94.7 %, median 10.9 → 1.3 s; chorales bleed 75.4 → 74.3 % (≤ 2 s 87.8 → 80.9 — the cost); clean and backing
+  identical. Dev GP bleed 30.3 → 60.9 %. Peg (seen) unchanged at 63 · 79 %. No extra run time.
+  **Do not re-derive:** a pitch-clarity check (a voice is one clear pitch, a strum a chord) won dev (+27) but real
+  vocals read unclear (reverb, harmony: Peg's chorus phrases 6–20 % clear frames) — Peg 63 → 25. Splitting a phrase at a
+  ≥ 6–12 dB level dip (breaths under leakage) cost Peg 63 → 33–35. Remaining limit: breaths merged under loud bleed.
 - Guard: `tests/workbench.mjs` "alignLyrics puts each line on its phrase across a long solo" (fails on the old reading).
 
 ### `describeScore` — local chart summary (music-skill `describe` analog, 2026-07-24)
