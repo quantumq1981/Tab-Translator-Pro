@@ -354,6 +354,11 @@ section("WO-3 lyrics");
     const m2 = eng.alignLyrics(eng.parseLyrics(sh), chart, { phrases: ph2 }, { bpm: 120, useSections: false, snapBeats: false });
     expect(m2.lines.map((l) => l.startSec).join(" ") === "10 14.5 60 63.6 67.2 70.8", `alignLyrics puts each line on its phrase across a long solo (${m2.lines.map((l) => l.startSec).join(" ")})`);
   }
+  expect(eng.voicedPhrases(new Float32Array(sr * 4), sr).length === 0, "voicedPhrases: a silent stem has no phrases");
+  {
+    const m3 = eng.alignLyrics(eng.parseLyrics("a b c\nd e f\ng h i\nj k l"), chart, { phrases: [{ startSec: 2, endSec: 4 }] }, { bpm: 120, useSections: false, snapBeats: false });
+    expect(m3.lines.map((l) => l.startSec).join(" ") === "2 2.5 3 3.5", `more lines than candidate starts: spread by syllables over the phrase (${m3.lines.map((l) => l.startSec).join(" ")})`);
+  }
   // no recording → the chart's bars, low confidence
   const g = eng.alignLyrics(parsed, chart, null, { bpm: 120 });
   expect(g.source === "grid" && g.confidence < 0.4 && g.lines.every((l, i) => i === 0 || l.startSec > g.lines[i - 1].startSec), "no recording: lines spread over the chart, monotonic, low confidence");

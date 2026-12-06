@@ -13136,6 +13136,7 @@ function voicedPhrases(samples, sampleRate, opts = {}) {
   for (let s = 0; s + win <= samples.length; s += hop) { let e = 0; for (let i = 0; i < win; i++) e += samples[s + i] * samples[s + i]; db.push(10 * Math.log10(e / win + 1e-12)); }
   if (!db.length) return out;
   const sorted = db.slice().sort((a, b) => a - b), floor = sorted[Math.floor(sorted.length * (opts.floorPct != null ? opts.floorPct : 0.1))], peak = sorted[Math.floor(sorted.length * 0.95)];
+  if (peak < (opts.silenceDb != null ? opts.silenceDb : -90)) return out;   // a silent stem has no phrases (the cap below would call it all sung)
   const on = Math.min(Math.max(floor + (opts.aboveFloorDb || 12), peak - (opts.belowPeakDb || 30)), peak - (opts.capBelowPeakDb != null ? opts.capBelowPeakDb : 15)), off = on - 6;
   const gap = opts.minGapSec != null ? opts.minGapSec : 0.12, minLen = opts.minPhraseSec != null ? opts.minPhraseSec : 0.25, dt = hop / sampleRate;
   let cur = null;
@@ -13177,7 +13178,9 @@ const _secNorm = (s) => String(s || "").toLowerCase().replace(/[^a-z]/g, "").rep
 function _lineSegmentDP(lines, phrases, g, opts = {}) {
   const P = { sig: 0.45, gapIn: 0.03, gapCap: 3, longGap: 4, longGapCost: 2.5, junk: 0.35, weak: 1.1, weakStep: 0.5, stanzaGap: 1.6, stanzaScale: 2.5, maxLineSec: 25, rateIter: 3, rateClamp: 1.5, ...(opts.alignParams || {}) };
   const n = lines.length, ph = phrases.slice().sort((a, b) => a.startSec - b.startSec);
-  if (!ph.length) return { starts: lines.map(() => g.t0), strong: lines.map(() => false), conf: lines.map(() => 0.2) };
+  // no usable path (no phrases, or fewer candidate starts than lines): spread the lines by syllables over the sung time
+  const spread = () => { const ck = _voicedClock(ph.length ? ph : [{ startSec: g.t0, endSec: Math.max(g.t0 + 1, g.t1 || g.t0 + 1) }]), sy = lines.map((l) => Math.max(1, l.syllables || 1)), tot = sy.reduce((a, b) => a + b, 0); let acc = 0; return { starts: sy.map((x) => { const t = ck.toReal((acc / tot) * ck.total); acc += x; return t; }), strong: lines.map(() => false), conf: lines.map(() => 0.2) }; };
+  if (!ph.length) return spread();
   // candidate boundaries
   const B = [];
   ph.forEach((p, k) => {
@@ -13241,7 +13244,7 @@ function _lineSegmentDP(lines, phrases, g, opts = {}) {
     if (it + 1 >= P.rateIter || Math.abs(lim - rate) / rate < 0.03) break;
     rate = lim;
   }
-  if (!res) return { starts: lines.map(() => g.t0), strong: lines.map(() => false), conf: lines.map(() => 0.2) };
+  if (!res) return spread();
   const starts = res.pick.map((p) => B[p].t), strong = res.pick.map((p) => B[p].strong);
   const conf = res.pick.map((p, i) => { const lr = Math.abs(Math.log(Math.max(0.05, res.vs[i]) / (syl[i] * rate))); return +Math.max(0.3, Math.min(0.9, (B[p].strong ? 0.85 : 0.55) - 0.3 * lr)).toFixed(3); });
   return { starts, strong, conf };
