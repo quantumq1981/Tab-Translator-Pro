@@ -356,6 +356,19 @@ section("WO-3 lyrics");
   }
   expect(eng.voicedPhrases(new Float32Array(sr * 4), sr).length === 0, "voicedPhrases: a silent stem has no phrases");
   {
+    // a stem that leaks strummed chords through an instrumental passage, then sings: the strums die away
+    // (≥ 25 dB/s) and are not phrases; the sung notes hold their level and are
+    const x = new Float32Array(sr * 12);
+    for (let k = 0; k < 6; k++) {                      // strums at 0, 1, … 5 s: four strings, decay τ 0.12 s, 0.6 s long
+      const s0 = Math.round(k * sr);
+      for (const f of [130.8, 164.8, 196, 261.6]) for (let i = 0; i < 0.6 * sr; i++) x[s0 + i] += 0.08 * Math.exp(-i / sr / 0.12) * Math.sin(2 * Math.PI * f * i / sr);
+    }
+    for (const [t0, t1] of [[6.5, 7], [7.5, 9.5], [10, 11.5]]) for (let i = Math.round(t0 * sr); i < t1 * sr; i++) x[i] += 0.2 * Math.sin(2 * Math.PI * 220 * i / sr);
+    const ph = eng.voicedPhrases(x, sr), off = eng.voicedPhrases(x, sr, { decaySlope: null });
+    expect(ph.length === 3 && Math.abs(ph[0].startSec - 6.5) < 0.05, `voicedPhrases: leaked strums are not phrases, sung notes are (${ph.map((p) => p.startSec).join(" ")})`);
+    expect(off.length > ph.length && off[0].startSec < 0.1, `voicedPhrases: decaySlope null keeps the strums (${off.length} phrases)`);
+  }
+  {
     const m3 = eng.alignLyrics(eng.parseLyrics("a b c\nd e f\ng h i\nj k l"), chart, { phrases: [{ startSec: 2, endSec: 4 }] }, { bpm: 120, useSections: false, snapBeats: false });
     expect(m3.lines.map((l) => l.startSec).join(" ") === "2 2.5 3 3.5", `more lines than candidate starts: spread by syllables over the phrase (${m3.lines.map((l) => l.startSec).join(" ")})`);
   }

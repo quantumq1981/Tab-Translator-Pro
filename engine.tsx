@@ -13088,7 +13088,8 @@ function practiceTargets(score, region, bpm) {
  *    1. voicedPhrases — the vocal stem's sung phrases: frame RMS (20 ms hop) against a
  *       level read from the stem itself (noise floor + 12 dB, ≥ the loudest − 30 dB, and at most
  *       the loudest − 15 dB so a stem that sings nearly all the time still has phrases), with
- *       hysteresis, gaps under 0.12 s bridged (a breath between lines is ~0.2–0.4 s), blips dropped.
+ *       hysteresis, gaps under 0.12 s bridged (a breath between lines is ~0.2–0.4 s), blips dropped,
+       and a short phrase that dies away faster than 25 dB/s dropped (leaked strums, 2026-12-06).
  *    2. countSyllables — vowel-group heuristic per word (Intl.Segmenter for word breaks;
  *       diacritics folded; CJK counts characters).
  *    3. alignLyrics — the lines are a SEGMENTATION of the sung phrases (_lineSegmentDP,
@@ -13129,7 +13130,13 @@ function lyricLines(parsed) {
   })));
   return out;
 }
-/** Sung phrases of a (vocal) signal: [{ startSec, endSec }]. */
+/** Sung phrases of a (vocal) signal: [{ startSec, endSec }].
+ *  A separated stem leaks the band through the gaps; by level alone every strum or piano chord in an
+ *  instrumental passage becomes a "phrase" (2026-12-06, bench/lyricalign.mjs "bleed"). A struck or plucked
+ *  sound dies away; a sung phrase holds its level. So a phrase shorter than decayMaxSec (1 s) whose level
+ *  falls faster than decaySlope (−25 dB/s, least-squares over its frames) is dropped. Measured on the bench:
+ *  every leaked strum falls 27–77 dB/s; real vocal phrases (Peg, Heart of Rock & Roll, a 3-part backing stem)
+ *  0–20 dB/s. decaySlope: null turns it off. */
 function voicedPhrases(samples, sampleRate, opts = {}) {
   const hop = Math.max(1, Math.round(sampleRate * (opts.hopSec || 0.02))), win = hop * 2, out = [];
   const db = [];
@@ -13142,14 +13149,23 @@ function voicedPhrases(samples, sampleRate, opts = {}) {
   let cur = null;
   db.forEach((v, k) => {
     const t = k * dt;
-    if (!cur && v >= on) cur = { startSec: t, endSec: t + dt };
-    else if (cur && v >= off) cur.endSec = t + dt;
+    if (!cur && v >= on) cur = { startSec: t, endSec: t + dt, k0: k, k1: k };
+    else if (cur && v >= off) { cur.endSec = t + dt; cur.k1 = k; }
     else if (cur && t - cur.endSec > gap) { out.push(cur); cur = null; }
   });
   if (cur) out.push(cur);
   const merged = [];
-  for (const p of out) { const l = merged[merged.length - 1]; if (l && p.startSec - l.endSec < gap) l.endSec = p.endSec; else merged.push({ ...p }); }
-  return merged.filter((p) => p.endSec - p.startSec >= minLen).map((p) => ({ startSec: +p.startSec.toFixed(3), endSec: +(p.endSec + win / sampleRate / 2).toFixed(3) }));
+  for (const p of out) { const l = merged[merged.length - 1]; if (l && p.startSec - l.endSec < gap) { l.endSec = p.endSec; l.k1 = p.k1; } else merged.push({ ...p }); }
+  const slopeMax = opts.decaySlope === undefined ? -25 : opts.decaySlope, decayMax = opts.decayMaxSec != null ? opts.decayMaxSec : 1;
+  const struck = (p) => {
+    if (slopeMax == null || p.endSec - p.startSec >= decayMax) return false;
+    const n = p.k1 - p.k0 + 1; if (n < 3) return false;
+    let my = 0; for (let k = p.k0; k <= p.k1; k++) my += db[k]; my /= n;
+    const mx = (n - 1) / 2; let sxy = 0, sxx = 0;
+    for (let i = 0; i < n; i++) { sxy += (i - mx) * (db[p.k0 + i] - my); sxx += (i - mx) * (i - mx); }
+    return sxy / sxx / dt < slopeMax;
+  };
+  return merged.filter((p) => p.endSec - p.startSec >= minLen && !struck(p)).map((p) => ({ startSec: +p.startSec.toFixed(3), endSec: +(p.endSec + win / sampleRate / 2).toFixed(3) }));
 }
 /* voiced-time ↔ real-time over a phrase list */
 function _voicedClock(phrases) {
