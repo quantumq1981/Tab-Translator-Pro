@@ -1,7 +1,8 @@
-/* Upper bounds on Peg with PERFECT text (no lyrics: placeholder lines of unique made-up words, with Peg's real line
+/* Peg with PERFECT text (no lyrics: placeholder lines of unique made-up words, with Peg's real line
  * and repeat pattern — V1 · V2 · Chorus · solo · V2 · Chorus ×3):
  *   plain / labels — the sheet timed by the app's own aligner (alignLyrics on the vocal stem), with and without [names];
- *   timed          — every line at its true time (from truth.json's sections), i.e. what the structure step can do.
+ *   timed          — each section's lines spread evenly over its annotated time (truth.json has section times only), an
+ *                    80 % sung share per line: SYNTHETIC times, not perfect timing and not an upper bound.
  *   WB=<work dir> node oracle.mjs        (needs <work dir>/audio/peg.wav — see README) */
 import fs from "node:fs"; import * as L from "../lib.mjs"; import { uniq } from "./words.mjs";
 const E = await L.loadEngine();
@@ -28,4 +29,4 @@ for (const lab of [false, true]) {
 }
 const at = [[16, 42], [42, 66], [66, 85], [118, 156], [156, 175], [175, 194], [194, 213]], lines = [];
 form.forEach(([, ls], k) => { const [s, e] = at[k], d = (e - s) / ls.length; ls.forEach((t, i) => lines.push({ text: t, startSec: s + i * d, endSec: s + (i + 0.8) * d })); });
-console.log("perfect text + time ", score(E.sectionsWithLyrics(audio, { lines }, { duration: dur }).sections));
+console.log("perfect text, spread in sections", score(E.sectionsWithLyrics(audio, { lines }, { duration: dur }).sections));

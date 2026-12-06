@@ -2897,9 +2897,10 @@ Full write-up: `docs/WHISPER-BENCH.md`; bench `tests/bench/whisper/` (transforme
   (loops / "[Music]"). transformers.js 3.8.1 returns EMPTY output for `.en` models with timestamps — multilingual only.
 - **Timing is the problem**: segments are whole seconds holding 2–6 lines; WORD timestamps are worse (30 s off on Heart of
   Rock & Roll). Splitting segments / snapping to sung onsets made sections worse.
-- Sections on 2 hand-annotated songs: inconsistent (small: Heart 60 → 78 % roles, Peg 73 → 64 %). Upper bounds on Peg:
-  perfect text timed by `alignLyrics` boundary F 30–35, **perfect text + perfect times 75** (audio only 14) — so the lever is
-  LINE TIMING (`alignLyrics` spread Peg's verse lines into the chorus), not the text source.
+- Sections on 2 hand-annotated songs: inconsistent (small: Heart 60 → 78 % roles, Peg 73 → 64 %). Perfect text on Peg
+  (placeholder lines): timed by `alignLyrics` boundary F 30–35; **lines spread evenly inside the annotated sections 75**
+  (audio only 14) — synthetic times, not an upper bound (no line-level truth exists) — so the lever looks like LINE TIMING
+  (`alignLyrics` spread Peg's verse lines into the chorus), not the text source.
 - Promising, untested: Whisper as forced alignment for a PASTED sheet (needs real lyric sheets as truth — not in the repo).
 
 ### `describeScore` — local chart summary (music-skill `describe` analog, 2026-07-24)

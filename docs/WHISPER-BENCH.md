@@ -6,8 +6,9 @@ straight from the vocal stem?
 
 **Answer: not yet — don't ship it for structure.** Whisper reads sung lyrics surprisingly well (small), but its timing
 is too coarse, and the measured section gains are inconsistent. The measurement also showed WHERE the loss is: line
-timing, not text. With perfect text and perfect line times the structure step reaches boundary F 75 on Peg (audio only:
-14); with perfect text timed by our own aligner it gets 30–35; Whisper's segments 12–40.
+timing, not text. With perfect text whose lines are placed inside the right sections (spread evenly over each
+annotated section — not real line timing) the structure step reaches boundary F 75 on Peg (audio only: 14); with perfect
+text timed by our own aligner it gets 30–35; Whisper's segments 12–40.
 
 Bench: `tests/bench/whisper/` (README). Runtime: transformers.js 3.8.1 (Apache-2.0) on onnxruntime-node 1.21, CPU, this
 4-core container. Models `onnx-community/whisper-{tiny,base,small}` (multilingual, MIT weights), language forced to English.
@@ -49,12 +50,17 @@ Non-lyric tags ("[Music]", "(soft music)", "♪") must be stripped.
 | Whisper base fp32 | 33 · 59 % | 40 · 58 % |
 | Whisper small q8 | 57 · **78 %** | 12 · 64 % |
 | perfect text, timed by `alignLyrics` (plain / [labels]) | — | 30 · 69 % / 35 · 64 % |
-| **perfect text, perfect line times** | — | **75** · 71 % |
+| **perfect text, lines placed inside the right sections** | — | **75** · 71 % |
 
 Perfect text = placeholder lines of unique made-up words with Peg's real line and repeat pattern (no lyrics in the repo).
+**The last row is synthetic, not perfect timing and not an upper bound:** `truth.json` has section times only, so each
+section's lines are spaced evenly across it with an arbitrary 80 % sung share per line. Those made-up times feed the
+boundary moves, pruning and sung coverage in `sectionsWithLyrics`, so the row shows what lines placed in the right
+sections give — evidence that section-level line timing matters more than the text source, not a measured ceiling.
+Real line timing needs line-level annotation.
 Whisper improves boundaries on Peg for tiny/base but loses section names; small helps Heart and hurts Peg. Peg's
 failure with small: merged segments make the verses' similar last lines pair up as a "chorus" while the real chorus
-lines hide inside multi-line segments. The "+time" row still names the repeated second verse "Refrain" (a naming
+lines hide inside multi-line segments. The last row still names the repeated second verse "Refrain" (a naming
 limit of `sectionsWithLyrics` on a verse that repeats word for word).
 
 ## Cost
