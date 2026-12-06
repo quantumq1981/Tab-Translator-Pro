@@ -5644,6 +5644,8 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
   const [sections, setSections] = useState([]);      // song structure (intro/verse/chorus…), editable
   const [secBusy, setSecBusy] = useState(false);
   const [secSens, setSecSens] = useState("balanced");// how finely to cut the song
+  const [useLyr, setUseLyr] = useState(true);         // let timed lyrics name the sections (engine sectionsWithLyrics)
+  const [secLyrInfo, setSecLyrInfo] = useState(null); // { lines, from } of the last detection that used lyrics
   const [vocab, setVocab] = useChordVocab();          // which chord names the decode may write (Chart by default)
   const [sixNine, setSixNine] = useSixNine();        // how a detected 6/9 is written (maj9 by default)
   /* How the chords are READ: the song's key (the user's — "" = the decoder reads it), how strictly
@@ -6122,15 +6124,29 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
    * ride into CSMPN (`- Chorus`), ChordSlashML (`[Chorus]`), MusicXML rehearsal marks
    * and the Chord Sheet Maker Pro handoff with no extra plumbing. */
   const barOf = (sec) => timelineBarAt(tl, sec, bpb);
+  /* Timed lyrics for the section detector (engine sectionsWithLyrics: repeated words = chorus, new words over
+   * the same music = verse, no singing = intro / instrumental / outro). From the linked score's lyrics, else
+   * the lyric sheet aligned in this chart's Lyrics view (LyricsSheetView stores it under the chart title). A
+   * sheet spread over the bars without a recording (source "grid") has no timing evidence — not used. */
+  const secLyrics = () => {
+    if (linkLyrics && linkLyrics.map && linkLyrics.map.lines.length >= 4) return { map: linkLyrics.map, from: "the linked score" };
+    try {
+      const m = JSON.parse(localStorage.getItem(_lyrKey(name || "Audio stem", "lyricmap")) || "null");
+      if (m && Array.isArray(m.lines) && m.lines.length >= 4 && m.source !== "grid") return { map: m, from: "your lyric sheet" };
+    } catch (_) { /* storage is a convenience */ }
+    return null;
+  };
   const detectStructure = async () => {
     const s = ref.current; if (!s.cur) { setErr("Upload audio first."); return; }
     setSecBusy(true); setErr("");
     try {
       const preset = SECTION_SENSITIVITY[secSens] || SECTION_SENSITIVITY.balanced;
-      const opts = { ...preset, ...(s.beats ? { beats: s.beats, bpm: s.beatBpm } : {}) };
+      const lyr = useLyr ? secLyrics() : null;
+      const opts = { ...preset, ...(s.beats ? { beats: s.beats, bpm: s.beatBpm } : {}), ...(lyr ? { lyrics: lyr.map } : {}) };
       const r = await detectSectionsOffThread(s.cur, s.sr, opts);
       const list = (r && r.sections) || [];
       if (!list.length) setErr("Couldn't find section boundaries in this audio — add them by hand at the playhead.");
+      setSecLyrInfo(lyr && r && r.lyrics ? { lines: r.lyrics.lines, from: lyr.from, labelled: !!r.lyrics.labelled } : null);
       setSections(list.map((x) => ({ label: x.label, letter: x.letter, startSec: x.startSec, endSec: x.endSec, confidence: x.confidence })));
     } catch (_) { setErr("Section detection failed on this file."); }
     setSecBusy(false);
@@ -6471,6 +6487,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
       {!!raw.length && !!ref.current.cur && (
         <SectionEditor C={C} sections={sections} names={SECTION_NAMES} barOf={barOf} pos={pos} dur={dur}
           busy={secBusy} sens={secSens} onSens={(k) => setSecSens(k)} onDetect={detectStructure}
+          useLyr={useLyr} onUseLyr={setUseLyr} lyrInfo={secLyrInfo}
           onRename={renameSection} onRemove={removeSection} onNudge={nudgeSection} onAddAt={addSectionAt}
           onSeek={(t) => play(t)} fmt={fmt} />
       )}
@@ -7229,7 +7246,7 @@ function ChordReview({ events, C, fmt, onSeek, onCommit, auto, onAuto, onRemove,
  * The bar numbers come from the panel's ♩=/meter, i.e. the same grid the chart uses,
  * so "Chorus @ bar 33" means bar 33 of the chart you're looking at.
  * The playhead row is highlighted, so during playback the list doubles as a map. */
-function SectionEditor({ C, sections, names, barOf, pos, dur, busy, sens, onSens, onDetect, onRename, onRemove, onNudge, onAddAt, onSeek, fmt }) {
+function SectionEditor({ C, sections, names, barOf, pos, dur, busy, sens, onSens, onDetect, onRename, onRemove, onNudge, onAddAt, onSeek, fmt, useLyr, onUseLyr, lyrInfo }) {
   const active = sections.findIndex((s) => pos >= s.startSec && pos < s.endSec);
   return (
     <div style={{ marginBottom: 14, border: `1px solid ${C.border}`, borderRadius: 10, padding: "10px 12px", background: C.raised }}>
@@ -7246,7 +7263,14 @@ function SectionEditor({ C, sections, names, barOf, pos, dur, busy, sens, onSens
         </span>
         <button onClick={() => onAddAt(pos)} title="start a new section at the playhead (also how you enter a structure you looked up elsewhere)"
           style={{ ...chip(C), padding: "4px 10px" }}>＋ Add at {fmt(pos)}</button>
+        {onUseLyr && <button onClick={() => onUseLyr(!useLyr)} aria-pressed={!!useLyr} disabled={busy}
+          title="use timed lyrics (a linked score's, or the lyric sheet aligned in the chart's Lyrics view) to name the sections: repeated words = chorus, new words = verse, no singing = intro / instrumental / outro"
+          style={{ ...chip(C), padding: "4px 10px", ...(useLyr ? activeToggle(C) : inactiveToggle(C)) }}>{useLyr ? "✓ " : ""}Use lyrics</button>}
       </div>
+      {useLyr && lyrInfo && <div style={{ fontSize: TYPE.xs, color: C.dim, marginBottom: 6 }}>
+        Named from {lyrInfo.lines} lyric lines in {lyrInfo.from}{lyrInfo.labelled ? " (the sheet's own section names)" : ""} — check the boundaries with ▶.</div>}
+      {useLyr && !lyrInfo && sections.length > 0 && <div style={{ fontSize: TYPE.xs, color: C.dim, marginBottom: 6 }}>
+        Named from the audio only. Paste the lyrics in the chart's Lyrics view and align them, or link a score with lyrics, then ⟳ Re-detect: repeated words mark the chorus.</div>}
       {sections.length > 0 && (
         <div className="tdp-scroll" style={{ maxHeight: 260, overflow: "auto" }}>
           {sections.map((s, i) => (
@@ -7276,7 +7300,7 @@ function SectionEditor({ C, sections, names, barOf, pos, dur, busy, sens, onSens
         </div>
       )}
       <div style={{ fontSize: TYPE.xs, color: C.dim, marginTop: 8, lineHeight: 1.6 }}>
-        Boundaries come from the recording (repetition + novelty); the NAMES are the pop template (most-repeated + loudest = chorus), so treat them as a first draft. Labels ride into <b>CSMPN</b>/<b>ChordSlashML</b>/<b>MusicXML</b> and the Pro handoff. On an isolated stem you get the STEM's structure — where that instrument plays.
+        Boundaries come from the recording (repetition + novelty){useLyr && lyrInfo ? <>, moved to where the lyric lines start; the NAMES come from the words (repeated lines = chorus, new lines = verse, no singing = intro / instrumental / outro)</> : <>; the NAMES are the pop template (most-repeated + loudest = chorus)</>}, so treat them as a first draft. Labels ride into <b>CSMPN</b>/<b>ChordSlashML</b>/<b>MusicXML</b> and the Pro handoff. On an isolated stem you get the STEM's structure — where that instrument plays.
       </div>
     </div>
   );

@@ -8591,9 +8591,10 @@ function detectSections(samples, sampleRate, opts = {}) {
   const bt = opts.beats && opts.beats.length > 4 ? { beats: opts.beats, bpm: opts.bpm || 0 } : detectBeats(samples, sampleRate, opts);
   const beats = bt.beats || [];
   const empty = { bpm: bt.bpm || 0, beats, boundaries: [], sections: [], novelty: [] };
-  if (beats.length < 16) return empty;
+  const withLyrics = (r) => (opts.lyrics ? sectionsWithLyrics(r, opts.lyrics, { ...opts, duration: samples.length / sampleRate }) : r);
+  if (beats.length < 16) return withLyrics(empty);
   const segs = beatSegments(samples, sampleRate, beats, opts);   // per-beat chroma (HPSS by default) + energy
-  if (segs.length < 16) return empty;
+  if (segs.length < 16) return withLyrics(empty);
   const bands = _bandFeatures(samples, sampleRate, beats, opts);
   const tw = opts.timbreWeight != null ? opts.timbreWeight : 0.35;
   const T = Math.min(segs.length, bands.length);
@@ -8707,12 +8708,333 @@ function detectSections(samples, sampleRate, opts = {}) {
     energy: r.energy,
     confidence: i === 0 ? 1 : Math.max(0, Math.min(1, z[bounds[i]] / 3)),
   }));
-  return {
+  const res = {
     bpm: bt.bpm || (secPerBeat ? 60 / secPerBeat : 0),
     beats,
     boundaries: segOut.slice(1).map((s) => s.startSec),
     sections: nameSections(segOut, opts),
     novelty: Array.from(z),
+    // per-beat harmony + arrangement features, so a later step (sectionsWithLyrics) can compare any span
+    beatFeatures: feat.map((v) => Array.from(v, (x) => Math.round(x * 1e4) / 1e4)),
+  };
+  // timed lyrics (opts.lyrics = a LyricMap) settle the names and tighten the boundaries
+  return withLyrics(res);
+}
+/* ============================================================================
+ * SONG STRUCTURE FROM LYRICS (2026-12-06)
+ * ----------------------------------------------------------------------------
+ * The audio detector above finds WHERE the music changes and groups parts that sound alike, then
+ * guesses names from a pop template. Its blind spot: a verse and a chorus often share the chord loop,
+ * so only the arrangement separates them and the naming is a guess. Lyrics settle exactly that:
+ *   · the CHORUS sings the same words each time;
+ *   · a VERSE sings new words over the same music;
+ *   · a PRE-CHORUS is a short repeated block right before the chorus;
+ *   · a BRIDGE sings words heard once, after the first chorus, over music the verses don't use;
+ *   · no singing = intro / instrumental / outro.
+ * Input is any LyricMap ({ lines: [{ text, startSec, endSec, section? }] }) — pasted lyrics aligned
+ * to the recording (alignLyrics), a linked score's lyrics (linkedLyricMap), later a speech model.
+ * A lyric sheet that NAMES its sections ([Verse], [Chorus] — most pasted sheets do) is used as written.
+ * Pure + worker-safe. Without lyrics nothing changes (detectSections returns the audio result). */
+function lyricTokens(text) {
+  return String(text || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "")
+    .replace(/['’`]/g, "").split(/[^a-z0-9]+/).filter(Boolean);
+}
+/* Two lines' word overlap, 0..1 (Dice on word multisets): fuzzy on purpose — a transcription writes a
+ * repeated line slightly differently each time ("I'm gonna" / "I am going to"). */
+function lyricLineSimilarity(a, b) {
+  if (!a || !b || !a.length || !b.length) return 0;
+  const m = new Map(); for (const t of a) m.set(t, (m.get(t) || 0) + 1);
+  let inter = 0; for (const t of b) { const c = m.get(t); if (c) { inter++; m.set(t, c - 1); } }
+  return (2 * inter) / (a.length + b.length);
+}
+/* A section name as written → its role (null when it names none). */
+function sectionRole(label) {
+  const s = String(label || "").toLowerCase().replace(/[^a-z]/g, "");
+  if (!s) return null;
+  if (/^pre(chorus|hook)|^(build|lift|channel)/.test(s)) return "Pre-Chorus";
+  if (/chorus|refrain|hook/.test(s)) return "Chorus";
+  if (/verse/.test(s)) return "Verse";
+  if (/bridge|middle(8|eight)?$/.test(s)) return "Bridge";
+  if (/^intro/.test(s)) return "Intro";
+  if (/outro|coda|ending|fade/.test(s)) return "Outro";
+  if (/solo|instrumental|interlude|break/.test(s)) return "Instrumental";
+  return null;
+}
+const _lyrMedian = (xs) => { if (!xs.length) return 0; const s = xs.slice().sort((a, b) => a - b); return s[s.length >> 1]; };
+/* The repetition structure of a timed lyric: lines → classes of near-identical lines → runs of ≥ 2
+ * consecutive lines that recur (a chorus, a refrain) → blocks (a stretch of lines with no break) →
+ * families (blocks that sing the same lines). Unrepeated blocks are their own family (a verse). */
+function lyricStructure(map, opts = {}) {
+  const thr = opts.lineSim != null ? opts.lineSim : 0.5;
+  const raw = ((map && map.lines) || [])
+    .filter((l) => l && isFinite(l.startSec) && isFinite(l.endSec))
+    .map((l) => ({ text: l.text, startSec: +l.startSec, endSec: Math.max(+l.endSec, +l.startSec + 0.2), section: l.section || null, stanza: l.stanza != null ? l.stanza : null, tok: lyricTokens(l.text) }))
+    .filter((l) => l.tok.length).sort((a, b) => a.startSec - b.startSec);
+  const n = raw.length;
+  // pairwise line matches: near-identical words, or one line containing the other (a transcription
+  // that ran two lines together). One-word lines ("yeah", "oh") repeat everywhere: identical only.
+  const M = Array.from({ length: n }, () => new Uint8Array(n));
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+    const a = raw[i].tok, b = raw[j].tok;
+    let s = 0;
+    if (a.length < 2 || b.length < 2) s = a.join(" ") === b.join(" ") ? 1 : 0;
+    else {
+      s = lyricLineSimilarity(a, b);
+      if (Math.min(a.length, b.length) >= 4) s = Math.max(s, 0.9 * (s * (a.length + b.length)) / (2 * Math.min(a.length, b.length)));
+    }
+    if (s >= thr) { M[i][j] = 1; M[j][i] = 1; }
+  }
+  const cnt = raw.map((_, i) => 1 + M[i].reduce((x, y) => x + y, 0));
+  // a break between lines: a long silence, a line starting far later than the usual line rhythm, a new
+  // stanza (a blank line in the sheet), or — on a sheet that names its sections — a new section name
+  const starts = []; for (let i = 1; i < n; i++) starts.push(raw[i].startSec - raw[i - 1].startSec);
+  const medStart = _lyrMedian(starts) || 4;
+  const endGap = opts.lyricEndGapSec != null ? opts.lyricEndGapSec : 4;
+  const startGap = Math.max(endGap + 2, (opts.lyricStartGapMul || 2.2) * medStart);
+  const labelledShare = n ? raw.filter((l) => sectionRole(l.section)).length / n : 0;
+  const labels = labelledShare >= (opts.labelShare != null ? opts.labelShare : 0.6);
+  const brk = raw.map((l, i) => { const p = raw[i - 1]; if (!p) return true; return l.startSec - p.endSec > endGap || l.startSec - p.startSec > startGap || (l.stanza != null && p.stanza != null && l.stanza !== p.stanza) || (labels && (l.section || "") !== (p.section || "")); });
+  const inRun = new Array(n).fill(false), cuts = new Set();
+  const minRun = opts.minRun || 2;
+  // pass 1: runs of ≥ 2 matching lines that recur (left-maximal, not overlapping themselves); one
+  // garbled line inside a run is forgiven when the lines on both sides of it match
+  const single = [];
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+    if (!M[i][j]) continue;
+    if (i > 0 && M[i - 1][j - 1]) continue;
+    let r = 0, hits = 0;
+    while (j + r < n && i + r < j) {
+      if (r > 0 && (brk[i + r] || brk[j + r])) break;                      // a run never crosses a break
+      if (M[i + r][j + r]) { hits++; r++; continue; }
+      if (r > 0 && i + r + 1 < j && j + r + 1 < n && M[i + r + 1][j + r + 1]) { r++; continue; }
+      break;
+    }
+    if (hits >= minRun) { for (let k = 0; k < r; k++) { inRun[i + k] = true; inRun[j + k] = true; } cuts.add(i); cuts.add(i + r); cuts.add(j); cuts.add(j + r); }
+    else single.push([i, j]);
+  }
+  // pass 2: a long single line that comes back ≥ 3 times is a refrain — unless it already sits in a
+  // repeated run (a chorus that sings one of its lines twice, A B A C, must not be cut at the A)
+  for (const [i, j] of single) {
+    if (inRun[i] || inRun[j] || raw[i].tok.length < 4 || cnt[i] < 3) continue;
+    inRun[i] = inRun[j] = true; cuts.add(i); cuts.add(i + 1); cuts.add(j); cuts.add(j + 1);
+  }
+  const blocks = []; let cur = null;
+  for (let i = 0; i < n; i++) {
+    const l = raw[i];
+    if (!cur || brk[i] || cuts.has(i) || inRun[i] !== inRun[i - 1]) { cur = { lines: [], startSec: l.startSec, gapBefore: brk[i], repeated: inRun[i] }; blocks.push(cur); }
+    cur.lines.push(i); cur.endSec = l.endSec;
+  }
+  // a lone line cut off a repeated block (its match to the other instances failed — a garbled line at a
+  // chorus's edge) joins the repeated block it touches; a real pre-chorus has ≥ 2 lines of its own
+  if (opts.joinStray !== false) for (let pass = 0; pass < 2; pass++) for (let k = 0; k < blocks.length; k++) {
+    const b = blocks[k]; if (b.lines.length !== 1) continue;
+    const nx = blocks[k + 1], pv = blocks[k - 1];
+    if (nx && !nx.gapBefore && nx.repeated && nx.lines.length >= 2) { nx.lines.unshift(...b.lines); nx.startSec = b.startSec; nx.gapBefore = b.gapBefore; blocks.splice(k, 1); k--; continue; }
+    if (pv && !b.gapBefore && pv.repeated && pv.lines.length >= 2) { pv.lines.push(...b.lines); pv.endSec = b.endSec; blocks.splice(k, 1); k--; }
+  }
+  // a garbled line at a chorus's EDGE inside a longer unrepeated stretch (verse + that line): when the
+  // chorus's other instances have one more line there — their first line matches this instance's
+  // second, or their last its second-to-last — that line belongs to the chorus. Opt-in (edgeJoin):
+  // measured on the bench's speech-model condition it cost 2.2 boundary points for +0.2 role accuracy.
+  if (opts.edgeJoin) for (let k = 0; k < blocks.length; k++) {
+    const b = blocks[k]; if (!b.repeated) continue;
+    const others = blocks.filter((o) => o !== b && o.repeated && o.lines.length === b.lines.length + 1);
+    const pv = blocks[k - 1], nx = blocks[k + 1];
+    const front = others.some((o) => M[o.lines[1]][b.lines[0]] && !M[o.lines[0]][b.lines[0]]);
+    const back = others.some((o) => M[o.lines[o.lines.length - 2]][b.lines[b.lines.length - 1]] && !M[o.lines[o.lines.length - 1]][b.lines[b.lines.length - 1]]);
+    if (front && pv && !pv.repeated && !b.gapBefore && pv.lines.length >= 2) { const i = pv.lines.pop(); pv.endSec = raw[pv.lines[pv.lines.length - 1]].endSec; b.lines.unshift(i); b.startSec = raw[i].startSec; }
+    else if (back && nx && !nx.repeated && !nx.gapBefore && nx.lines.length >= 2) { const i = nx.lines.shift(); nx.startSec = raw[nx.lines[0]].startSec; b.lines.push(i); b.endSec = raw[i].endSec; }
+  }
+  // families: repeated blocks that sing mostly the same lines
+  const share = (A, B) => { let h = 0; for (const i of A.lines) if (B.lines.some((j) => M[i][j])) h++; return h / A.lines.length; };
+  const famOf = []; const fams = [];
+  blocks.forEach((b, k) => {
+    if (!b.repeated) { famOf[k] = fams.length; fams.push({ repeated: false, blocks: [k] }); return; }
+    let f = -1;
+    fams.forEach((F, fi) => { if (f >= 0 || !F.repeated) return; if (F.blocks.some((o) => Math.max(share(b, blocks[o]), share(blocks[o], b)) >= 0.5)) f = fi; });
+    if (f < 0) { f = fams.length; fams.push({ repeated: true, blocks: [] }); }
+    fams[f].blocks.push(k); famOf[k] = f;
+  });
+  // a chorus whose lines recur as sub-blocks (R3 R4 R6 …) that ALWAYS come together in the same order is
+  // one unit: two families that only ever appear as an adjacent pair (no break between) are one family.
+  // A pre-chorus survives this: the song's last choruses usually come without it.
+  const glue = new Set();                                         // block k joins block k − 1
+  for (let changed = true, guard = 0; changed && guard < 20; guard++) {
+    changed = false;
+    for (let k = 0; k + 1 < blocks.length; k++) {
+      const fa = famOf[k], fb = famOf[k + 1];
+      if (fa === fb || blocks[k + 1].gapBefore || !blocks[k].repeated || !blocks[k + 1].repeated) continue;
+      const ka = blocks.map((_, x) => x).filter((x) => famOf[x] === fa), kb = blocks.map((_, x) => x).filter((x) => famOf[x] === fb);
+      if (ka.length < 2 || ka.length !== kb.length) continue;
+      if (!ka.every((x) => famOf[x + 1] === fb && !blocks[x + 1].gapBefore) || !kb.every((x) => famOf[x - 1] === fa)) continue;
+      for (const x of ka) glue.add(x + 1);
+      for (let x = 0; x < famOf.length; x++) if (famOf[x] === fb) famOf[x] = fa;
+      changed = true;
+    }
+  }
+  // a chorus that repeats its own lines inside (A B A C) is cut by the run test: rejoin adjacent blocks
+  // of one family that no break separates
+  // — but never two complete instances (two choruses back to back): only when the join is no longer
+  // than the family's longest block
+  const famMax = new Map(); blocks.forEach((b, k) => { if (!glue.has(k)) famMax.set(famOf[k], Math.max(famMax.get(famOf[k]) || 0, b.lines.length)); });
+  const merged = [];
+  blocks.forEach((b, k) => {
+    const prev = merged[merged.length - 1];
+    if (prev && (glue.has(k) || (!b.gapBefore && famOf[k] === prev.family && b.repeated && prev.lines.length + b.lines.length <= famMax.get(famOf[k])))) { prev.lines.push(...b.lines); prev.endSec = b.endSec; return; }
+    merged.push({ lines: b.lines.slice(), startSec: b.startSec, endSec: b.endSec, gapBefore: b.gapBefore, repeated: b.repeated, family: famOf[k] });
+  });
+  // a family is "repeated" only when it comes back as a separate block
+  const famBlocks = new Map(); merged.forEach((b) => famBlocks.set(b.family, (famBlocks.get(b.family) || 0) + 1));
+  merged.forEach((b) => {
+    if (b.repeated && famBlocks.get(b.family) < 2) b.repeated = false;
+    const roles = b.lines.map((i) => sectionRole(raw[i].section)).filter(Boolean);
+    const tally = new Map(); roles.forEach((r) => tally.set(r, (tally.get(r) || 0) + 1));
+    b.role = [...tally.entries()].sort((x, y) => y[1] - x[1])[0]?.[0] || null;
+    b.label = labels ? raw[b.lines[0]].section : null;
+    b.stanza = raw[b.lines[0]].stanza;
+  });
+  raw.forEach((l, i) => { l.inRun = inRun[i]; l.matches = cnt[i] - 1; });
+  return { lines: raw, blocks: merged, labelled: labels, labelledShare: +labelledShare.toFixed(3) };
+}
+/* Fuse a lyric structure with the audio sections: lyric block starts become section starts (moving
+ * the nearest audio boundary, or adding one), the end of singing before a long instrumental becomes a
+ * boundary, and the sections are named from what is sung in them. Returns a NEW detectSections-shaped
+ * result; with fewer than `minLyricLines` lines it returns `audio` unchanged. */
+function sectionsWithLyrics(audio, map, opts = {}) {
+  const ly = lyricStructure(map, opts);
+  if (ly.lines.length < (opts.minLyricLines || 4)) return audio;
+  const base = (audio && audio.sections) || [];
+  const beats = (audio && audio.beats) || [];
+  const lastLine = ly.lines[ly.lines.length - 1].endSec;
+  const end = opts.duration || (base.length ? base[base.length - 1].endSec : lastLine + 4);
+  const minSec = opts.minSectionSec || SECTION_SENSITIVITY.balanced.minSectionSec;
+  const tol = opts.lyricSnapSec != null ? opts.lyricSnapSec : Math.min(6, 0.4 * minSec);
+  const minGap = opts.lyricMinGapSec != null ? opts.lyricMinGapSec : 0.45 * minSec;
+  const instGap = opts.instrumentalGapSec != null ? opts.instrumentalGapSec : 6;
+  const nearestBeat = (t, maxD = 0.6) => { let best = t, bd = maxD; for (const b of beats) { const d = Math.abs(b - t); if (d < bd) { bd = d; best = b; } if (b > t + maxD) break; } return best; };
+  const nextBeat = (t) => { for (const b of beats) if (b >= t) return b; return t; };
+  let B = base.slice(1).map((s) => ({ t: s.startSec, lyric: false, conf: s.confidence }));
+  // what the lyrics say: a new block starts here / singing stops here for a while
+  const marks = [];
+  ly.blocks.forEach((b, k) => {
+    const nx = ly.blocks[k + 1];
+    marks.push({ t: b.startSec, kind: "start" });
+    if ((nx ? nx.startSec : end) - b.endSec > instGap) marks.push({ t: b.endSec, kind: "end" });
+  });
+  for (const mk of marks) {
+    if (mk.t < 1.5 || mk.t > end - 1.5) continue;
+    let bi = -1, bd = Infinity; B.forEach((x, i) => { const d = Math.abs(x.t - mk.t); if (d < bd) { bd = d; bi = i; } });
+    // a section starts where the first word lands; it ends after the last word, where the music says
+    const at = mk.kind === "start" ? nearestBeat(mk.t) : (bi >= 0 && bd <= tol && B[bi].t >= mk.t - 0.5 ? B[bi].t : nextBeat(mk.t + 0.25));
+    if (bi >= 0 && !B[bi].lyric && bd <= Math.max(tol, minGap)) { B[bi] = { t: at, lyric: true, conf: 0.9 }; continue; }
+    if (B.some((x) => x.lyric && Math.abs(x.t - at) < minGap)) continue;
+    B.push({ t: at, lyric: true, conf: 0.85 });
+  }
+  // an audio-only boundary in the middle of a sung block splits a chorus (or a verse) in two
+  if (opts.lyricPrune !== false) {
+    // a very long unrepeated block is not one section (the lyrics found no structure there): it keeps
+    // the audio's boundaries
+    const maxU = opts.maxPruneSec != null ? opts.maxPruneSec : 45;
+    B = B.filter((x) => x.lyric || !ly.blocks.some((b) => (b.repeated || (opts.lyricPrune !== "repeated" && b.endSec - b.startSec <= maxU)) && x.t > b.startSec + 2 && x.t < b.endSec - 2));
+  }
+  B.sort((a, b) => a.t - b.t);
+  const bounds = [{ t: 0, conf: 1 }];
+  for (const x of B) if (x.t > bounds[bounds.length - 1].t + 1 && x.t < end - 1) bounds.push(x);
+  const secs = bounds.map((x, i) => ({ startSec: x.t, endSec: i + 1 < bounds.length ? bounds[i + 1].t : end, confidence: x.conf != null ? x.conf : 0.5 }));
+  const ov = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
+  const maxE = Math.max(1e-9, ...base.map((s) => s.energy || 0));
+  for (const s of secs) {
+    const d = s.endSec - s.startSec || 1;
+    let sung = 0; for (const l of ly.lines) sung += ov(s.startSec, s.endSec, l.startSec, l.endSec);
+    s.sung = Math.min(1, sung / d);
+    let bb = null, bo = 0; ly.blocks.forEach((b) => { const o = ov(s.startSec, s.endSec, b.startSec, b.endSec); if (o > bo) { bo = o; bb = b; } });
+    s.block = bb;
+    let al = null, ao = 0, e = 0; for (const a of base) { const o = ov(s.startSec, s.endSec, a.startSec, a.endSec); e += o * (a.energy || 0); if (o > ao) { ao = o; al = a.letter; } }
+    s.audioLetter = al; s.energy = e / d;
+  }
+  const sungMin = opts.sungMin != null ? opts.sungMin : 0.2;
+  const isSung = (s) => s.sung >= sungMin && s.block;
+  // the chorus: the repeated family that fills the most time, loudness breaking ties
+  const famStat = new Map();
+  secs.forEach((s, i) => { if (!isSung(s) || !s.block.repeated) return; const f = s.block.family; if (!famStat.has(f)) famStat.set(f, { idx: [], dur: 0, e: 0 }); const F = famStat.get(f); F.idx.push(i); F.dur += s.endSec - s.startSec; F.e += s.energy; });
+  const fams = [...famStat.entries()].filter(([, F]) => F.idx.length >= 2);
+  const famScore = ([, F]) => F.dur * (0.6 + 0.4 * (F.e / F.idx.length) / maxE);
+  fams.sort((a, b) => famScore(b) - famScore(a));
+  const chorusF = fams.length ? fams[0][0] : null;
+  const roleOf = new Array(secs.length).fill(null);
+  secs.forEach((s, i) => { if (isSung(s) && s.block.family === chorusF) roleOf[i] = "Chorus"; });
+  for (const [f, F] of fams.slice(1)) {
+    const before = F.idx.filter((i) => roleOf[i + 1] === "Chorus").length, after = F.idx.filter((i) => roleOf[i - 1] === "Chorus").length;
+    const meanD = F.dur / F.idx.length, cD = famStat.get(chorusF).dur / famStat.get(chorusF).idx.length;
+    const r = before >= F.idx.length / 2 && meanD <= cD * 1.1 ? "Pre-Chorus" : after >= F.idx.length / 2 ? "Post-Chorus" : "Refrain";
+    for (const i of F.idx) roleOf[i] = r;
+  }
+  // unrepeated singing: a verse, unless it is the one-off after the first chorus over new music
+  const firstChorus = roleOf.indexOf("Chorus");
+  const uniq = secs.map((s, i) => i).filter((i) => isSung(secs[i]) && !roleOf[i]);
+  const verseLetters = new Set(uniq.filter((i) => firstChorus < 0 || i < firstChorus).map((i) => secs[i].audioLetter));
+  if (!verseLetters.size && uniq.length) { const t = new Map(); uniq.forEach((i) => t.set(secs[i].audioLetter, (t.get(secs[i].audioLetter) || 0) + 1)); verseLetters.add([...t.entries()].sort((a, b) => b[1] - a[1])[0][0]); }
+  const lastChorus = roleOf.lastIndexOf("Chorus");
+  let bridge;
+  const BF = audio && audio.beatFeatures, BT = beats;
+  if (BF && BF.length && BT.length && firstChorus >= 0) {
+    // compare how each unrepeated sung part SOUNDS with the verses before the first chorus: the bridge is
+    // the one that doesn't sound like them (new chords, new arrangement)
+    const meanOf = (a, b) => { const v = new Float64Array(BF[0].length); let c = 0; for (let k = 0; k < BF.length && k < BT.length; k++) if (BT[k] >= a && BT[k] < b) { for (let d = 0; d < v.length; d++) v[d] += BF[k][d]; c++; } return c ? v : null; };
+    const pre = uniq.filter((i) => i < firstChorus).map((i) => meanOf(secs[i].startSec, secs[i].endSec)).filter(Boolean);
+    if (pre.length) {
+      const prof = new Float64Array(pre[0].length); for (const v of pre) for (let d = 0; d < v.length; d++) prof[d] += v[d];
+      const after = uniq.filter((i) => i > firstChorus).map((i) => ({ i, v: meanOf(secs[i].startSec, secs[i].endSec) })).filter((x) => x.v).map((x) => ({ i: x.i, sim: _cosSim(x.v, prof) }));
+      for (const x of after) secs[x.i].verseSim = +x.sim.toFixed(3);
+      const thr = opts.bridgeSim != null ? opts.bridgeSim : 0.96;
+      const minB = opts.bridgeMinSec != null ? opts.bridgeMinSec : 8;
+      const c = after.filter((x) => x.sim < thr && secs[x.i].endSec - secs[x.i].startSec >= minB).sort((a, b) => a.sim - b.sim)[0];
+      if (c) bridge = c.i;
+    }
+  } else {
+    const bridgeCands = uniq.filter((i) => firstChorus >= 0 && i > firstChorus && !verseLetters.has(secs[i].audioLetter) && uniq.filter((j) => secs[j].audioLetter === secs[i].audioLetter).length === 1);
+    bridge = bridgeCands.filter((i) => i < lastChorus).pop() ?? bridgeCands[0];
+  }
+  for (const i of uniq) roleOf[i] = i === bridge ? "Bridge" : "Verse";
+  const firstSung = roleOf.findIndex((r) => r);
+  let lastSung = -1; roleOf.forEach((r, i) => { if (r) lastSung = i; });
+  secs.forEach((s, i) => { if (!roleOf[i]) roleOf[i] = firstSung < 0 ? "Instrumental" : i < firstSung ? "Intro" : i > lastSung ? "Outro" : "Instrumental"; });
+  // an intro or an outro is one section: neighbours of the same unsung role are joined (the audio can
+  // cut a long playout into phrases; the lyrics give no reason to name them apart). A tail longer than
+  // `outroMaxSec` is a played-out solo, not an outro.
+  for (let i = secs.length - 1; i > 0; i--) if ((roleOf[i] === "Intro" || roleOf[i] === "Outro") && roleOf[i - 1] === roleOf[i]) {
+    secs[i - 1].endSec = secs[i].endSec; secs[i - 1].energy = (secs[i - 1].energy + secs[i].energy) / 2;
+    secs.splice(i, 1); roleOf.splice(i, 1);
+  }
+  const lastI = secs.length - 1;
+  if (roleOf[lastI] === "Outro" && secs[lastI].endSec - secs[lastI].startSec > (opts.outroMaxSec != null ? opts.outroMaxSec : 45)) roleOf[lastI] = "Instrumental";
+  // a sheet that names its sections is used as written
+  const written = new Array(secs.length).fill(null);
+  if (ly.labelled) {
+    secs.forEach((s, i) => { if (isSung(s) && s.block.role) { roleOf[i] = s.block.role; written[i] = s.block.label; } });
+    // the sheet's own sections: neighbours under one written name are one section
+    const sameStanza = (a, b) => !a.block || !b.block || a.block.stanza == null || a.block.stanza === b.block.stanza;
+    for (let i = secs.length - 1; i > 0; i--) if (written[i] && written[i] === written[i - 1] && sameStanza(secs[i - 1], secs[i])) {
+      secs[i - 1].endSec = secs[i].endSec; secs[i - 1].sung = Math.max(secs[i - 1].sung, secs[i].sung);
+      secs.splice(i, 1); roleOf.splice(i, 1); written.splice(i, 1);
+    }
+  }
+  // letters: one per chorus / pre-chorus / verse group; other parts by their sound
+  const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ", keyLetter = new Map();
+  const keyOf = (s, i) => (written[i] ? "w:" + sectionRole(written[i]) : ["Chorus", "Pre-Chorus", "Post-Chorus", "Refrain"].includes(roleOf[i]) && s.block ? "f" + s.block.family : roleOf[i] === "Verse" ? "verse" : roleOf[i] + ":" + s.audioLetter);
+  const counts = new Map(); roleOf.forEach((r) => counts.set(r, (counts.get(r) || 0) + 1));
+  const seen = new Map();
+  const sections = secs.map((s, i) => {
+    const k = keyOf(s, i); if (!keyLetter.has(k)) keyLetter.set(k, LETTERS[keyLetter.size % 26]);
+    const r = roleOf[i], nth = (seen.get(r) || 0) + 1; seen.set(r, nth);
+    const label = written[i] || (counts.get(r) > 1 ? `${r} ${nth}` : r);
+    return { index: i, letter: keyLetter.get(k), startSec: +s.startSec.toFixed(3), endSec: +s.endSec.toFixed(3), energy: s.energy, confidence: +Math.min(1, s.confidence).toFixed(3), role: r, label, sung: +s.sung.toFixed(2), lyricFamily: s.block && isSung(s) ? s.block.family : null, ...(s.verseSim != null ? { verseSim: s.verseSim } : {}) };
+  });
+  return {
+    ...(audio || {}),
+    boundaries: sections.slice(1).map((s) => s.startSec),
+    sections,
+    lyrics: { lines: ly.lines.length, blocks: ly.blocks.map((b) => ({ startSec: b.startSec, endSec: b.endSec, repeated: b.repeated, family: b.family })), labelled: ly.labelled },
   };
 }
 /* Stamp detected sections onto a score's bars, so the label rides in the SAME
@@ -15798,6 +16120,12 @@ export {
   nameSections,
   SECTION_SENSITIVITY,
   detectSections,
+  lyricTokens,
+  lyricLineSimilarity,
+  sectionRole,
+  _lyrMedian,
+  lyricStructure,
+  sectionsWithLyrics,
   applySectionsToScore,
   chordFromChroma,
   detectChord,
