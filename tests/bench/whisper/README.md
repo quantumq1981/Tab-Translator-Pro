@@ -10,7 +10,7 @@ for f in peg:"Peg VOCALS ONLY - CzTvVJ.mp3" heart:Heartofrocknrollisolatedvocalh
 export HF_HUB_DISABLE_XET=1
 node ../transcribe.mjs onnx-community/whisper-small q8 audio/25or6.wav audio/heart.wav audio/peg.wav   # → out-*.json
 cd .. && WB=./work node score.mjs out-onnx-community_whisper-small-q8.json   # SHOW=1 prints the lines
-WB=./work node oracle.mjs                                                     # perfect-text upper bounds
+WB=./work node oracle.mjs                                                     # perfect-text conditions (aligner / spread in sections)
 cd work && node ../speed.mjs onnx-community/whisper-base q8                   # native ONE thread, 60 s of Peg
 ```
 
