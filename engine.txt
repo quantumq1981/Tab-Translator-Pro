@@ -8735,9 +8735,13 @@ function detectSections(samples, sampleRate, opts = {}) {
  * to the recording (alignLyrics), a linked score's lyrics (linkedLyricMap), later a speech model.
  * A lyric sheet that NAMES its sections ([Verse], [Chorus] — most pasted sheets do) is used as written.
  * Pure + worker-safe. Without lyrics nothing changes (detectSections returns the audio result). */
+/* Words in any script: letters, digits and combining marks (Devanagari vowel signs, Hangul jamo after NFKD) stay
+ * in the word; Latin accents are dropped so "café" = "cafe". Chinese / Japanese write no spaces, so each Han,
+ * Hiragana or Katakana character is its own token. */
 function lyricTokens(text) {
-  return String(text || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "")
-    .replace(/['’`]/g, "").split(/[^a-z0-9]+/).filter(Boolean);
+  return String(text || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/['’`]/g, "").replace(/([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/gu, " $1 ")
+    .split(/[^\p{L}\p{N}\p{M}]+/u).filter(Boolean);
 }
 /* Two lines' word overlap, 0..1 (Dice on word multisets): fuzzy on purpose — a transcription writes a
  * repeated line slightly differently each time ("I'm gonna" / "I am going to"). */
@@ -8768,7 +8772,7 @@ function lyricStructure(map, opts = {}) {
   const thr = opts.lineSim != null ? opts.lineSim : 0.5;
   const raw = ((map && map.lines) || [])
     .filter((l) => l && isFinite(l.startSec) && isFinite(l.endSec))
-    .map((l) => ({ text: l.text, startSec: +l.startSec, endSec: Math.max(+l.endSec, +l.startSec + 0.2), section: l.section || null, stanza: l.stanza != null ? l.stanza : null, tok: lyricTokens(l.text) }))
+    .map((l) => ({ text: l.text, startSec: +l.startSec, endSec: Math.max(+l.endSec, +l.startSec + 0.2), section: l.section || null, stanza: l.stanza != null ? (l.sectionIndex != null ? l.sectionIndex + ":" + l.stanza : l.stanza) : null, tok: lyricTokens(l.text) }))
     .filter((l) => l.tok.length).sort((a, b) => a.startSec - b.startSec);
   const n = raw.length;
   // pairwise line matches: near-identical words, or one line containing the other (a transcription
@@ -13238,7 +13242,7 @@ function alignLyrics(parsed, score, evidence, opts = {}) {
     const inside = phrases.filter((p) => p.startSec < nx && p.endSec > st);
     let en = inside.length ? Math.min(nx, inside[inside.length - 1].endSec) : Math.min(nx, st + Math.max(1, l.syllables * 0.3));
     if (!isFinite(en) || en <= st) en = st + Math.max(0.5, l.syllables * 0.25);
-    return { text: l.text, section: l.section, stanza: l.stanza, syllables: l.syllables, startSec: st, endSec: en, confidence: conf[i], snapped: snapped[i] };
+    return { text: l.text, section: l.section, sectionIndex: l.sectionIndex, stanza: l.stanza, syllables: l.syllables, startSec: st, endSec: en, confidence: conf[i], snapped: snapped[i] };
   });
   if (opts.snapBeats !== false && grid.beats.length) out.forEach((l) => {
     const b = grid.at(l.startSec);

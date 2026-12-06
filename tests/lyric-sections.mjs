@@ -26,6 +26,10 @@ const section = (name) => console.log(`\n— ${name}`);
 
 section("tokens, similarity, roles");
 expect(E.lyricTokens("I'm Gonna — LOVE you, café!").join(" ") === "im gonna love you cafe", "tokens: lower case, no punctuation or accents");
+expect(E.lyricTokens("사랑해 너를 नमस्ते दुनिया").length === 4, `Korean and Hindi words are kept whole (got ${E.lyricTokens("사랑해 너를 नमस्ते दुनिया")})`);
+expect(E.lyricTokens("我爱你 愛してる").join(" ") === "我 爱 你 愛 し て る", "Chinese / Japanese: one token per character");
+expect(E.lyricLineSimilarity(E.lyricTokens("我爱你我爱你"), E.lyricTokens("我爱你 我爱你")) === 1, "a repeated Chinese line matches itself");
+expect(E.lyricLineSimilarity(E.lyricTokens("Я люблю тебя"), E.lyricTokens("я люблю тебя")) === 1 && E.lyricTokens("Я люблю тебя").length === 3, "Cyrillic words are tokens");
 expect(E.lyricLineSimilarity(["a", "b", "c", "d"], ["a", "b", "c", "d"]) === 1, "identical lines = 1");
 expect(Math.abs(E.lyricLineSimilarity(["a", "b", "c", "d"], ["a", "b", "x", "y"]) - 0.5) < 1e-9, "half the words = 0.5");
 expect(E.lyricLineSimilarity([], ["a"]) === 0, "empty line = 0");
@@ -154,6 +158,23 @@ section("sectionsWithLyrics");
   expect(mids.map((m) => roleAt(r.sections, m)).join(" ") === "Verse Verse Chorus Verse Chorus", "a labelled sheet: roles as written");
   expect(r.sections.filter((s) => s.role === "Verse").length === 3, "two [Verse] stanzas in a row stay two sections");
   expect(r.sections.some((s) => s.label === "Verse"), "the sheet's own names are kept (\"Verse\", not \"Verse 1\")");
+}
+{
+  // the same, from a pasted sheet through parseLyrics → alignLyrics: two "[Verse]" headers in a row number their
+  // stanzas from 0 each, so the stanza alone can't tell them apart — the section index must ride through the alignment
+  const form = ["V", "V", "C", "V", "C"];
+  const { audio, dur } = fakeAudio(form);
+  const ch = "we sing the chorus line one\nand this is chorus line two\nthe third chorus line is here\nand the chorus ends right here";
+  const vs = (n) => [1, 2, 3, 4].map((k) => `verse ${n} line ${k} has words ${n * 10 + k}`).join("\n");
+  const sheet = `[Verse]\n${vs(1)}\n\n[Verse]\n${vs(2)}\n\n[Chorus]\n${ch}\n\n[Verse]\n${vs(3)}\n\n[Chorus]\n${ch}\n`;
+  const bars = Array.from({ length: 40 }, (_, i) => ({ number: i + 1, timeSig: [4, 4], events: [{ symbol: "C", beat: 0, durBeats: 4, qbeat: 0, qdur: 4, midis: [60, 64, 67] }] }));
+  const m = E.alignLyrics(E.parseLyrics(sheet), { timeSig: [4, 4], tempo: 120, bars }, null, {});
+  expect(m.lines.length === 20 && m.lines[4].sectionIndex === 1 && m.lines[0].sectionIndex === 0, "alignLyrics keeps each line's section index");
+  const timed = { lines: m.lines.map((l, i) => ({ ...l, startSec: 8 + 16 * Math.floor(i / 4) + 4 * (i % 4), endSec: 8 + 16 * Math.floor(i / 4) + 4 * (i % 4) + 3.5 })) };
+  const ly = E.lyricStructure(timed);
+  expect(ly.blocks[0].lines.length === 4 && ly.blocks[1].lines[0] === 4, `the two [Verse] stanzas are two blocks (got ${ly.blocks.map((b) => b.lines.length)})`);
+  const r = E.sectionsWithLyrics(audio, timed, { duration: dur });
+  expect(r.sections.filter((s) => s.role === "Verse").length === 3, `pasted sheet: two [Verse] in a row stay two sections (got ${r.sections.map((s) => s.label)})`);
 }
 {
   const { audio, dur } = fakeAudio(["V", "C"]);
