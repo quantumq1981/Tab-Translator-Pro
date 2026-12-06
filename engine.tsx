@@ -13086,14 +13086,18 @@ function practiceTargets(score, region, bpm) {
  *  is the LINE, and every line carries a confidence and can be nudged.
  *
  *    1. voicedPhrases — the vocal stem's sung phrases: frame RMS (20 ms hop) against a
- *       level read from the stem itself (noise floor + 12 dB, ≥ the loudest − 30 dB), with
- *       hysteresis, short gaps bridged, blips dropped.
+ *       level read from the stem itself (noise floor + 12 dB, ≥ the loudest − 30 dB, and at most
+ *       the loudest − 15 dB so a stem that sings nearly all the time still has phrases), with
+ *       hysteresis, gaps under 0.12 s bridged (a breath between lines is ~0.2–0.4 s), blips dropped.
  *    2. countSyllables — vowel-group heuristic per word (Intl.Segmenter for word breaks;
  *       diacritics folded; CJK counts characters).
- *    3. alignLyrics — each line's PROPORTIONAL start (its syllable share of the voiced
- *       time) is snapped to a nearby phrase start by a monotonic DP (a line may also stay
- *       "free" at its proportional time for a fixed cost); lines between two snapped
- *       anchors are re-proportioned inside that interval. Section labels the chart and the
+ *    3. alignLyrics — the lines are a SEGMENTATION of the sung phrases (_lineSegmentDP,
+ *       since 2026-12-06): each line starts on a phrase start or a point inside a long phrase;
+ *       its sung time is costed against syllables × the song's rate, unclaimed singing and a
+ *       start inside a phrase cost extra, a stanza's first line prefers a gap before it, and a
+ *       line holds at most 25 s of SUNG time (the silence after it is free — Peg's 35 s solo).
+ *       opts.method "proportional" = the older reading (each line's syllable share of the voiced
+ *       time snapped to a nearby phrase start); bench/lyricalign.mjs measures both. Section labels the chart and the
  *       sheet share ("Chorus") are hard anchors. Starts snap to the nearest beat of the
  *       chart. With no recording, lines spread over the chart's bars (low confidence).
  *  Output: LyricMap { lines:[{ text, section, startSec, endSec, startBar, startBeat, endBar,
@@ -13133,7 +13137,7 @@ function voicedPhrases(samples, sampleRate, opts = {}) {
   if (!db.length) return out;
   const sorted = db.slice().sort((a, b) => a - b), floor = sorted[Math.floor(sorted.length * (opts.floorPct != null ? opts.floorPct : 0.1))], peak = sorted[Math.floor(sorted.length * 0.95)];
   const on = Math.min(Math.max(floor + (opts.aboveFloorDb || 12), peak - (opts.belowPeakDb || 30)), peak - (opts.capBelowPeakDb != null ? opts.capBelowPeakDb : 15)), off = on - 6;
-  const gap = opts.minGapSec != null ? opts.minGapSec : 0.25, minLen = opts.minPhraseSec != null ? opts.minPhraseSec : 0.25, dt = hop / sampleRate;
+  const gap = opts.minGapSec != null ? opts.minGapSec : 0.12, minLen = opts.minPhraseSec != null ? opts.minPhraseSec : 0.25, dt = hop / sampleRate;
   let cur = null;
   db.forEach((v, k) => {
     const t = k * dt;
@@ -13171,7 +13175,7 @@ const _secNorm = (s) => String(s || "").toLowerCase().replace(/[^a-z]/g, "").rep
  * gap before it. A line holds at most maxLineSec of SUNG time (the rest before the next line is free). The rate is
  * re-estimated from the result (at most rateIter passes, within rateClamp× of total sung time ÷ syllables). Returns { starts, strong, conf } per line. */
 function _lineSegmentDP(lines, phrases, g, opts = {}) {
-  const P = { sig: 0.45, gapIn: 0.45, gapCap: 3, longGap: 4, longGapCost: 2.5, junk: 0.35, weak: 1.1, weakStep: 0.5, stanzaGap: 1.6, stanzaScale: 2.5, maxLineSec: 25, rateIter: 3, rateClamp: 1.5, ...(opts.alignParams || {}) };
+  const P = { sig: 0.45, gapIn: 0.03, gapCap: 3, longGap: 4, longGapCost: 2.5, junk: 0.35, weak: 1.1, weakStep: 0.5, stanzaGap: 1.6, stanzaScale: 2.5, maxLineSec: 25, rateIter: 3, rateClamp: 1.5, ...(opts.alignParams || {}) };
   const n = lines.length, ph = phrases.slice().sort((a, b) => a.startSec - b.startSec);
   if (!ph.length) return { starts: lines.map(() => g.t0), strong: lines.map(() => false), conf: lines.map(() => 0.2) };
   // candidate boundaries
@@ -13238,7 +13242,6 @@ function _lineSegmentDP(lines, phrases, g, opts = {}) {
     rate = lim;
   }
   if (!res) return { starts: lines.map(() => g.t0), strong: lines.map(() => false), conf: lines.map(() => 0.2) };
-  if (opts._debug) opts._debug({ rate0, rate, B: B.length, vs: res.vs, pick: res.pick.map((p) => B[p].t), ph: ph.length, tEnd, g });
   const starts = res.pick.map((p) => B[p].t), strong = res.pick.map((p) => B[p].strong);
   const conf = res.pick.map((p, i) => { const lr = Math.abs(Math.log(Math.max(0.05, res.vs[i]) / (syl[i] * rate))); return +Math.max(0.3, Math.min(0.9, (B[p].strong ? 0.85 : 0.55) - 0.3 * lr)).toFixed(3); });
   return { starts, strong, conf };

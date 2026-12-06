@@ -16,17 +16,19 @@
  * Metric: per line, |aligned start − true start|; median, share within 0.5 s / 1 s / 2 s, and the share of
  * lines placed in the right STANZA (the start falls between that stanza's first line and the next stanza's).
  * Baselines: "even" = the lines spread by syllables over the first→last sung second (no evidence used), and
- * the shipped aligner. Mean over songs (each song weighs the same), pooled lines in brackets.
+ * the aligner. Mean over songs (each song weighs the same) and pooled over lines, reported separately for the Guitar
+ * Pro songs and the chorales (24 short hymns would otherwise outvote the pop songs).
  *
  * Splits (song-disjoint): GP dev = Hotel California, Schism · GP test = Heart Shaped Box, Black Cow, Power of
  * Love. Chorales: even index dev, odd test (24 of each, sorted by file name; a hymn tune can recur under two
  * BWV numbers with different text — not separated).
  *
  *   node tests/bench/lyricalign.mjs --split dev [--conds clean,bleed,backing] [--opts '{…}'] [--show]
- *   node tests/bench/lyricalign.mjs --split test */
+ *   node tests/bench/lyricalign.mjs --split test
+ *   --engine <file.tsx>  run another engine (e.g. main's, as the previous configuration) */
 import fs from "node:fs"; import path from "node:path";
 import * as L from "./lib.mjs";
-const E = await L.loadEngine();
+const E = await L.loadEngine(...(process.argv.includes("--engine") ? [process.argv[process.argv.indexOf("--engine") + 1]] : []));
 const arg = (k, d) => { const i = process.argv.indexOf("--" + k); return i > 0 ? process.argv[i + 1] : d; };
 const SR = 16000, SPLIT = arg("split", "dev"), CONDS = arg("conds", "clean,bleed,backing").split(","), OPTS = JSON.parse(arg("opts", "{}"));
 const SHOW = process.argv.includes("--show"), NCH = +arg("chorales", 24);
@@ -70,7 +72,7 @@ async function loadSong(file, isChorale) {
   const cnt = new Map(); for (const l of lines) { const k = l.text.toLowerCase().replace(/[^a-z]/g, ""); cnt.set(k, (cnt.get(k) || 0) + 1); }
   const sheet = []; lines.forEach((l, i) => { if (i > 0 && l.stanza !== lines[i - 1].stanza) sheet.push(""); sheet.push(l.text); });
   const name = isChorale ? file.replace(/\.mxl$/, "") : file.replace(/\.gp.*$/, "");
-  return { name, sc, bpm, dur, voc, notes, lines, sheet: sheet.join("\n"), repeated: lines.map((l) => cnt.get(l.text.toLowerCase().replace(/[^a-z]/g, "")) > 1), R };
+  return { name, chorale: isChorale, sc, bpm, dur, voc, notes, lines, sheet: sheet.join("\n"), repeated: lines.map((l) => cnt.get(l.text.toLowerCase().replace(/[^a-z]/g, "")) > 1), R };
 }
 
 function withCond(song, cond) {
@@ -101,7 +103,7 @@ const files = [...GP[SPLIT].map((f) => [f, false]), ...chorales.filter((_, i) =>
 const songs = []; for (const [f, ch] of files) { const s = await loadSong(f, ch); if (s) songs.push(s); }
 
 const METHODS = ["even", "aligned"];
-const acc = {}; for (const c of CONDS) for (const m of METHODS) acc[c + "/" + m] = { med: [], w05: [], w1: [], w2: [], st: [], all: [] };
+const acc = {}; for (const set of ["songs", "chorales"]) for (const c of CONDS) for (const m of METHODS) acc[set + "/" + c + "/" + m] = { med: [], w05: [], w1: [], w2: [], st: [], all: [] };
 const stanzaOf = (lines) => lines.map((l) => l.stanza);
 function score(est, song) {
   const errs = song.lines.map((l, i) => Math.abs(est[i] - l.startSec));
@@ -127,7 +129,7 @@ for (const song of songs) {
     const m = E.alignLyrics(parsed, score0, { samples: x, sampleRate: SR }, { ...OPTS, bpm: song.bpm });
     if (m.lines.length !== song.lines.length) { console.log(`  ${song.name}: sheet has ${m.lines.length} lines, truth ${song.lines.length} — skipped`); continue; }
     for (const [meth, est] of [["even", even], ["aligned", m.lines.map((l) => l.startSec)]]) {
-      const r = score(est, song), A = acc[c + "/" + meth];
+      const r = score(est, song), A = acc[(song.chorale ? "chorales" : "songs") + "/" + c + "/" + meth];
       A.med.push(r.med); A.w05.push(r.w05); A.w1.push(r.w1); A.w2.push(r.w2); A.st.push(r.st); A.all.push(...r.errs);
       if (meth === "aligned") row.push(`${c} med ${r.med.toFixed(2)} ≤1s ${(100 * r.w1).toFixed(0)}% st ${(100 * r.st).toFixed(0)}%`);
     }
@@ -138,5 +140,5 @@ for (const song of songs) {
 }
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
 console.log(`\n${SPLIT}: ${songs.length} songs (${songs.reduce((a, s) => a + s.lines.length, 0)} lines) · ${((Date.now() - t0) / 1000).toFixed(0)} s · opts ${JSON.stringify(OPTS)}`);
-console.log("| condition | method | median err s | ≤ 0.5 s | ≤ 1 s | ≤ 2 s | right stanza | pooled ≤ 1 s |\n|---|---|---|---|---|---|---|---|");
-for (const c of CONDS) for (const m of METHODS) { const A = acc[c + "/" + m]; if (!A.med.length) continue; console.log(`| ${c} | ${m} | ${mean(A.med).toFixed(2)} | ${(100 * mean(A.w05)).toFixed(1)} | ${(100 * mean(A.w1)).toFixed(1)} | ${(100 * mean(A.w2)).toFixed(1)} | ${(100 * mean(A.st)).toFixed(1)} | ${(100 * A.all.filter((e) => e <= 1).length / A.all.length).toFixed(1)} |`); }
+console.log("| set | condition | method | median err s | ≤ 0.5 s | ≤ 1 s | ≤ 2 s | right stanza | pooled ≤ 1 s |\n|---|---|---|---|---|---|---|---|---|");
+for (const set of ["songs", "chorales"]) for (const c of CONDS) for (const m of METHODS) { const A = acc[set + "/" + c + "/" + m]; if (!A.med.length) continue; console.log(`| ${set} (${A.med.length}) | ${c} | ${m} | ${mean(A.med).toFixed(2)} | ${(100 * mean(A.w05)).toFixed(1)} | ${(100 * mean(A.w1)).toFixed(1)} | ${(100 * mean(A.w2)).toFixed(1)} | ${(100 * mean(A.st)).toFixed(1)} | ${(100 * A.all.filter((e) => e <= 1).length / A.all.length).toFixed(1)} |`); }

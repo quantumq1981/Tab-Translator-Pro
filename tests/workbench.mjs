@@ -347,6 +347,13 @@ section("WO-3 lyrics");
   expect(map.lines.every((l, i) => i === 0 || l.startSec > map.lines[i - 1].startSec) && map.lines.every((l) => l.endSec > l.startSec), "line times are strictly increasing with positive lengths");
   expect(map.lines.every((l) => l.startBar >= 1 && l.startBeat >= 1 && l.startBeat <= 4), "every line knows its bar and beat");
   expect(Math.abs(map.lines[2].startSec - truth[2]) < 1.2, `a line sung in the same breath as the one before still lands near its start (${map.lines[2].startSec.toFixed(2)} vs ${truth[2].toFixed(2)})`);
+  // segmentation aligner (2026-12-06): each line on its own phrase, the stanza after a 40 s solo starts after it
+  {
+    const sh = "one two three four five six\nseven eight nine ten eleven twelve\n\nthirteen fourteen fifteen sixteen\nseventeen eighteen nineteen twenty\nalpha beta gamma delta epsilon\nzeta eta theta iota kappa";
+    const ph2 = [[10, 13], [14.5, 17.5], [60, 63], [63.6, 66.6], [67.2, 70.2], [70.8, 73.8]].map(([a, b]) => ({ startSec: a, endSec: b }));
+    const m2 = eng.alignLyrics(eng.parseLyrics(sh), chart, { phrases: ph2 }, { bpm: 120, useSections: false, snapBeats: false });
+    expect(m2.lines.map((l) => l.startSec).join(" ") === "10 14.5 60 63.6 67.2 70.8", `alignLyrics puts each line on its phrase across a long solo (${m2.lines.map((l) => l.startSec).join(" ")})`);
+  }
   // no recording → the chart's bars, low confidence
   const g = eng.alignLyrics(parsed, chart, null, { bpm: 120 });
   expect(g.source === "grid" && g.confidence < 0.4 && g.lines.every((l, i) => i === 0 || l.startSec > g.lines[i - 1].startSec), "no recording: lines spread over the chart, monotonic, low confidence");
