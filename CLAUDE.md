@@ -2836,6 +2836,60 @@ here is often an untitled stem) to a feature that must work offline on an iPhone
 bridge is the editor: look the structure up wherever you like, then `＋ Add at m:ss` and
 type the names — under a minute for a whole song, and it round-trips into every export.
 
+### Song structure from LYRICS — `sectionsWithLyrics` (2026-12-06)
+
+The audio detector above can't name a verse vs a chorus when both use the same chord loop, and its names
+are a template guess. Timed lyrics settle exactly that. Engine block "SONG STRUCTURE FROM LYRICS" (pure,
+worker-safe); `detectSections(…, { lyrics })` calls it last. Input = any LyricMap (`alignLyrics` from a
+pasted sheet, `linkedLyricMap` from a linked score; later a speech model).
+- **`lyricStructure`**: lines → pairwise matches (word Dice ≥ `lineSim` 0.5, or one line containing the
+  other — a transcription that ran two lines together; one-word lines only when identical) → runs of
+  ≥ 2 matching lines that recur (one garbled line forgiven inside a run; **a run never crosses a break**) →
+  blocks (cut at breaks = silence > 4 s, a late line, a stanza / blank line, or a new written section
+  name) → families. A long single line coming back ≥ 3 times is a refrain, **unless it already sits in a
+  run** (an A B A C chorus must not be cut at the A). A lone line between a break and a chorus joins it
+  (`joinStray`, default on). Families that only ever appear as an adjacent pair are one unit (a chorus
+  whose lines recur as sub-blocks); two complete choruses back to back stay two.
+- **`sectionsWithLyrics(audio, map, opts)`**: lyric block starts move the nearest audio boundary (or add
+  one, ≥ 0.45 × minSection from the others), snapped to the nearest beat; the end of singing before a
+  ≥ 6 s instrumental becomes a boundary; audio-only boundaries inside a sung block go (except inside an
+  unrepeated block > 45 s — the lyrics found no structure there). Names: the repeated family filling the
+  most time = **Chorus**; another repeated family that precedes it = Pre-Chorus (follows = Post-Chorus,
+  else Refrain); unrepeated singing = **Verse**, except the one-off after the first chorus that doesn't
+  SOUND like the verses = **Bridge** (cosine of its mean per-beat features to the pre-chorus verses' <
+  `bridgeSim` 0.96 and ≥ 8 s; detectSections now returns `beatFeatures` for this; without them the old
+  audio-letter rule); unsung = Intro / Instrumental / Outro, neighbouring intros/outros joined, a tail >
+  45 s = Instrumental. A sheet that names its sections (≥ 60 % of lines) is used as written, neighbours
+  under one name joined only within one stanza. Fewer than 4 lines → the audio result, unchanged.
+- **UI** (`AudioImport` + `SectionEditor`): 🔎 Detect sections passes the linked score's lyrics, else the
+  lyric sheet aligned in this chart's Lyrics view (`_lyrKey(title, "lyricmap")`; a sheet spread over the
+  bars without a recording, source "grid", has no timing evidence and is not used). A "Use lyrics" switch
+  and a line saying what named the sections.
+- **Measured** (`bench/lyricsections.mjs`; boundary F ±3 s / role accuracy / verse-chorus accuracy; tuned on
+  dev seeds 0–23 only; chance 14.3 role, majority (Chorus) 44.0):
+
+  | | synthetic test (frozen) | real 3 songs (frozen) | real (seen, after the fixes below) |
+  |---|---|---|---|
+  | audio only (shipped) | 27.3 / 50.0 / 56.3 | 9.0 / 20.2 / 30.1 | 9.0 / 20.2 / 30.1 |
+  | + plain lyrics | **97.7 / 98.7 / 98.8** | 49.5 / 67.3 / 72.9 | 59.3 / 67.7 / 69.8 |
+  | + speech-model-like text | 78.1 / 92.7 / 93.8 | 36.9 / 62.4 / 70.1 | 41.8 / 73.7 / 70.1 |
+  | + labelled sheet | 97.7 / 99.2 / 99.6 | 49.5 / 82.4 / 95.5 | 74.2 / 84.5 / 95.5 |
+
+  Synthetic test after those fixes (seen): 97.7 / 98.7 / 98.8 · 77.9 / 92.7 / 93.8 · 97.7 / 99.2 / 99.6.
+  Real = Heart-Shaped Box, Black Cow, Hotel California rendered from their GP files (synthetic audio, so
+  the audio-only row is pessimistic and every row optimistic; 3 songs). The fixes after the frozen real
+  read: one Intro / Outro instead of "Outro 1…7", always-adjacent sub-block families = one chorus, long
+  unrepeated blocks keep audio boundaries, bridge ≥ 8 s, same-name merge within a stanza.
+- **Do not re-derive:** `lineSim` 0.4 scored +2 role on garbled text but real lyrics share common words
+  ("the", "I", "you") the bench's invented words don't — kept 0.5. Moving a garbled EDGE line into its
+  chorus (`edgeJoin`) cost 2.2 boundary points on dev for +0.2 role — opt-in only. Pruning audio
+  boundaries only inside repeated blocks lost 3 boundary points.
+- **Limits:** Black Cow's chorus still splits (its sub-blocks don't always come together); a speech
+  model's text that finds no repeats leaves the audio's naming in place; on a full mix the lyric
+  ALIGNMENT can start line 1 during the intro (voice activity hears the band), so the Intro is lost —
+  a separated vocal stem fixes that. Tests: `tests/lyric-sections.mjs` (in `npm test`, mutation-checked:
+  break guard, refrain-in-run guard, bridge threshold); browser: `bench/lyricsections-e2e.mjs` 7/7.
+
 ### `describeScore` — local chart summary (music-skill `describe` analog, 2026-07-24)
 
 The ListenHub **music** skill (Music/skill.md — the Mureka toolkit: generate / remix /

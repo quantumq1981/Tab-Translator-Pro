@@ -281,6 +281,22 @@ scoreInformedTab (Recording / Balanced / Score) with the guitarset.mjs Tab F1. `
 the comp, bass and every drum part of 8 songs as stems and spoils 20 % of each part's bars in the score;
 a good comparator flags exactly those bars. Results: docs/SCORE-AUDIO-LINK.md.
 
+## Song structure from lyrics (2026-12-06)
+
+```
+node bench/lyricsections.mjs --split dev|test|real [--variants audio,words,asr,labels] [--opts '{"lineSim":0.5}'] [--seeds 1,2] [--show] [--dump] [--sims]
+node bench/lyricsections-e2e.mjs [--out <dir>]     # 🔎 Detect sections uses the aligned lyric sheet, in the real app
+```
+
+`detectSections` (audio only) vs `sectionsWithLyrics` with three kinds of lyric: `words` (the lines'
+text and times, stanza breaks kept), `asr` (what a speech model might write: 15 % words substituted,
+8 % dropped, 5 % inserted, ±0.35 s, 10 % of lines run together, no stanzas) and `labels` (a sheet that
+names its sections). Synthetic songs: dev = seeds 0–23, test = seeds 1000–1023, half of them with the
+verse and chorus on the same chord loop. `real` = Heart-Shaped Box, Black Cow, Hotel California
+rendered from their Guitar Pro files, truth = the files' markers. Metrics: boundary F ±3 s, role
+accuracy every 0.5 s (7 roles), verse/chorus accuracy. Audio results are cached in `bench/.cache`
+(delete `lyrsec-*` after changing detectSections). Results: CLAUDE.md "Song structure from lyrics".
+
 ## Drum transcription on real drums (WPO-ADT-001)
 
 `adt.mjs` scores drum transcription against **E-GMD** (CC BY 4.0: a human drummer on a Roland
