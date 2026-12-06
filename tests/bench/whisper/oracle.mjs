@@ -24,7 +24,7 @@ console.log("audio only          ", score(audio.sections));
 const bars = Array.from({ length: 130 }, (_, i) => ({ number: i + 1, timeSig: [4, 4], events: [{ symbol: "C", beat: 0, durBeats: 4, qbeat: 0, qdur: 4, midis: [60] }] }));
 for (const lab of [false, true]) {
   const sheet = form.map(([h, ls]) => (lab ? `[${h}]\n` : "") + ls.join("\n")).join("\n\n");
-  const m = E.alignLyrics(E.parseLyrics(sheet), { timeSig: [4, 4], tempo: 118, bars }, { samples: x, sampleRate: 16000 }, {});
+  const m = E.alignLyrics(E.parseLyrics(sheet), { timeSig: [4, 4], tempo: 118, bars }, { samples: x, sampleRate: 16000 }, JSON.parse(process.env.OPTS || "{}"));
   console.log(`perfect text ${lab ? "labels" : "plain "} `, score(E.sectionsWithLyrics(audio, m, { duration: dur }).sections));
 }
 const at = [[16, 42], [42, 66], [66, 85], [118, 156], [156, 175], [175, 194], [194, 213]], lines = [];

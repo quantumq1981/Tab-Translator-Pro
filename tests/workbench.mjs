@@ -356,7 +356,7 @@ section("WO-3 lyrics");
   const nd = eng.nudgeLyricLine(map, 1, 0.5);
   expect(Math.abs(nd.lines[1].startSec - map.lines[1].startSec - 0.5) < 1e-6 && nd.lines[0].endSec <= nd.lines[1].startSec && nd.lines[1].manual && map.lines[1].manual === undefined, "nudgeLyricLine moves one line, keeps order, doesn't mutate");
   const nb = eng.nudgeLyricLine(map, 1, 2.0, chart, 120);
-  expect(nb.lines[1].startBar === Math.floor(nb.lines[1].startSec / 2) + 1, "nudgeLyricLine refreshes the bar/beat when given the chart");
+  expect(nb.lines[1].startBar === Math.floor(Math.round(nb.lines[1].startSec * 2) / 4) + 1, `nudgeLyricLine refreshes the bar/beat when given the chart (start ${nb.lines[1].startSec}s → bar ${nb.lines[1].startBar}; the nearest beat names it)`);
   expect(eng.lyricLineAt(map, map.lines[3].startSec + 0.1) === 3 && eng.lyricLineAt(map, 0) === -1, "lyricLineAt");
   // LRC
   const lrc = eng.lyricsToLRC(map, { title: "River", artist: "Test" });
