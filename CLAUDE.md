@@ -4624,3 +4624,9 @@ and techniques; audio-derived charts too — they have no file). `writeEditHando
 then same-tab navigation to `EDIT_HANDOFF_URL` (`/chord-sheet-maker/?import=edit`), where it opens in Write.
 Guard: `tests/edit-handoff.mjs` (in `npm test`). The engine must not mention browser storage (path-a-smoke guards it).
 
+
+## FAMILY-DESIGN: W4 Library row (2026-12-12)
+
+Chord Sheet Maker shipped its **Library** place (W4: every piece of Write work is a song that saves itself, setlists
+with Play set, Back up / Restore; opened files don't join). `docs/FAMILY-DESIGN.md` §5 gained the W4 row and §1's
+Library line now says Chord Sheet Maker has Backup too — the same file in all three repos. No behaviour change here.
