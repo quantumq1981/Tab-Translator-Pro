@@ -22,7 +22,7 @@ The family is **recognize → write → finish** (was "normalize" until 2026-12-
 
 **Shared rails:**
 - **CSMPN** (Chord Sheet Maker Pro Notation) is the canonical interchange text; ChordPro / MusicXML / CSML ride alongside.
-- **Same-origin localStorage handoff** — forward `csm:handoff:v1` (→ Pro, `?import=handoff`) and reverse `ttp:decode:v1` (→ Tab Translator, `?import=decode`, optional `intent: "link"` = open the score ready to link a recording). Versioned; any same-origin sender interoperable. Canonical spec: `chord-sheet-maker/docs/HANDOFF-CONTRACT.md` (up to date as of 2026-10-26: `parts[]`, `Tempo Map:`, `csm:lyrics:v1`).
+- **Same-origin localStorage handoff** — forward `csm:handoff:v1` (→ Pro, `?import=handoff`), reverse `ttp:decode:v1` (→ Tab Translator, `?import=decode`, optional `intent: "link"` = open the score ready to link a recording) and edit `csm:edit:v1` (→ Chord Sheet Maker's Write, `?import=edit`). Versioned; any same-origin sender interoperable. Canonical spec: `chord-sheet-maker/docs/HANDOFF-CONTRACT.md` (up to date as of 2026-10-26: `parts[]`, `Tempo Map:`, `csm:lyrics:v1`).
 - All three are **client-side, iOS-Safari-first, zero-server** static web apps on GitHub Pages.
 - **Shared design rules — `docs/FAMILY-DESIGN.md`** (the same file in all three repos; change all three together). One name per thing (Open · Chart · Listen/Write/Perform · Library, Share, Chart settings, chord sheet, toasts), two themes with one brand orange (Desk `#b8350f` / Stage `#ff6b35`), Share-sheet order, the cross-repo order of work and a checklist for every UI change. Family design canvas: https://claude.ai/artifact/V6cspD2hdxLg4nRr7UEy3Q (private). **Before any UI work in this repo, read it and check the change against the other two apps.**
 
@@ -4613,3 +4613,14 @@ detector; MusicXML export wrote `CM7` as minor-seventh).
   run all three suites and the contract skill with `--csm`.
 - Not routed: CSMP's TypeScript React track (`src/`: `chordNormalizer.ts`, `musicXmlExporter.ts`) — test-only/secondary;
   `recognitionEngine.mjs` (vendored older engine) until the next re-vendor; prose detectors keep their own line-level rules.
+
+## ✎ Edit in Chord Sheet Maker — `csm:edit:v1` sender (2026-12-12, family W3 part 3)
+
+Contract: `chord-sheet-maker/docs/HANDOFF-CONTRACT.md` → "Edit in Chord Sheet Maker". The Chart panel's Share group has
+**✎ Edit in Chord Sheet Maker** (`sendToEditor` in ChartPanel): the envelope is `buildEditEnvelope({title, alphatex})`
+(engine, pure: `{v:1, source:"tab-translator-pro", createdAt, title, alphatex, open:"write"}`; an empty tab throws a
+sentence), with `alphatex` = **the same `tabTex` / `makeTex()` text the Tab view draws** (this part, transposed, strings
+and techniques; audio-derived charts too — they have no file). `writeEditHandoff` stores it (quota → a message),
+then same-tab navigation to `EDIT_HANDOFF_URL` (`/chord-sheet-maker/?import=edit`), where it opens in Write.
+Guard: `tests/edit-handoff.mjs` (in `npm test`). The engine must not mention browser storage (path-a-smoke guards it).
+
