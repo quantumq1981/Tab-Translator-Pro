@@ -15960,6 +15960,19 @@ function classifyPdfText(strings) {
   return { route, ints, chords, tokens: toks.length };
 }
 
+/* ===================== EDIT IN CHORD SHEET MAKER (csm:edit:v1) =====================
+ * The envelope that hands the current tab to Chord Sheet Maker's Write place (contract:
+ * chord-sheet-maker/docs/HANDOFF-CONTRACT.md, "Edit in Chord Sheet Maker"). We send the tab as
+ * AlphaTex — the same text the Tab view draws — so edits, transposition and audio-derived charts
+ * (which have no file) all go across. Pure; the UI stores it and navigates. */
+const EDIT_HANDOFF_KEY = "csm:edit:v1";
+const EDIT_HANDOFF_URL = "/chord-sheet-maker/?import=edit";
+function buildEditEnvelope({ title, alphatex, createdAt, open } = {}) {
+  const text = typeof alphatex === "string" ? alphatex : "";
+  if (!text.trim()) throw new Error("There is no tab to send (the chart has no notes on strings).");
+  return { v: 1, source: "tab-translator-pro", createdAt: createdAt || new Date().toISOString(), title: (title && String(title).trim()) || "Tab", alphatex: text, open: open === "chart" ? "chart" : "write" };
+}
+
 export {
   CHORD_GRAMMAR_VERSION, CG_NOTE_PC, CG_SUFFIX_ALIASES, cgClean, cgNotePc, cgEuropean, chordSuffixFormula, cgBuild,
   canonicalChordSuffix, splitChordName, parseChordName, isChordName, CG_CANONICAL_SPELLING, formatChordName,
@@ -16440,4 +16453,5 @@ export {
   transcribeDrumEvents, DRUM_CLASSES, DRUM_PIECE_CLASS, DRUM_NOTATION,
   drumLikeness, OAF_DRUMS, OAF_DRUM_PIECES, oafDrumLogMel, oafDrumInput, oafDrumWindows, oafDrumHits, transcribeDrumsWithModel,
   CHORD_OCR, _ocrAdaptiveInk, _ocrStaves, _ocrBarlines, _ocrLeadBand, _ocrComponents, _ocrChordRow, chordPageLayout, chordOcrInput, ctcBeam, chordFromWritten, chordOcrRead, chordOcrNumber, _ocrAnchorBars, _ocrPlace, _ocrSystems, _ocrIsGrid, chordPageScore, chordChartScore, chordChartVoicing, chordChartWithOverrides, readChordPage, ocrReviewItems,
+  EDIT_HANDOFF_KEY, EDIT_HANDOFF_URL, buildEditEnvelope,
 };

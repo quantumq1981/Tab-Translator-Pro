@@ -199,6 +199,7 @@ import {
   guitarTuning,
   suggestGuitarTuning,
   scoreToAlphaTex,
+  EDIT_HANDOFF_KEY, EDIT_HANDOFF_URL, buildEditEnvelope,
   alphaTexFromBytes,
   ARRANGE_TEMPLATES,
   arrangeScore,
@@ -2135,6 +2136,21 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
       window.location.assign(`${window.location.origin}/chord-sheet-maker-pro/?import=handoff`);
     } catch (e) { setSent(false); showToast({ tone: "error", text: "Couldn't hand the chart to Chord Sheet Maker Pro: " + ((e && e.message) || e), action: { label: "Retry", fn: () => sendToPro() } }); }
   };
+  /* ---- Edit in Chord Sheet Maker (csm:edit:v1 + ?import=edit) ----------------
+   * Hands the tab the Tab view draws (scoreToAlphaTex: this part, transposed, with strings and
+   * techniques) to Chord Sheet Maker's Write place, to be edited by hand. Same origin → shared
+   * localStorage; same-tab navigation. Contract: chord-sheet-maker/docs/HANDOFF-CONTRACT.md. */
+  const [editSent, setEditSent] = useState(false);
+  const sendToEditor = () => {
+    try {
+      const t = tabTex.text ? tabTex : makeTex();
+      if (!t.text) { showToast({ tone: "error", text: "Couldn't make the tab to edit: " + (t.error || "no notes on strings") }); return; }
+      const w = writeEditHandoff(buildEditEnvelope({ title, alphatex: t.text }));
+      if (!w.ok) { showToast({ tone: "error", text: w.message }); return; }
+      setEditSent(true);
+      window.location.assign(`${window.location.origin}${EDIT_HANDOFF_URL}`);
+    } catch (e) { setEditSent(false); showToast({ tone: "error", text: "Couldn't hand the tab to Chord Sheet Maker: " + ((e && e.message) || e), action: { label: "Retry", fn: () => sendToEditor() } }); }
+  };
   const bump = (d) => setSemis((s) => Math.max(-11, Math.min(11, s + d)));
   // a setlist item's transpose (WO-6): applied when the item opens
   useEffect(() => { if (semisReq && typeof semisReq.value === "number") setSemis(Math.max(-11, Math.min(11, semisReq.value))); }, [semisReq && semisReq.n]); // eslint-disable-line
@@ -2294,6 +2310,14 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
               <span style={{ fontSize: TYPE.xs, color: C.dim }}>fake-book layout, slash rhythm, setlists — your edits, fingerings and rhythm go with it</span>
             </span>
           </button>
+          <button onClick={sendToEditor} title="Edit this tab by hand in Chord Sheet Maker (Write): frets, lengths, techniques, bars"
+            style={{ textAlign: "left", display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", borderRadius: 10, border: `1px solid ${editSent ? C.green : C.border}`, background: C.bg, color: C.text, cursor: "pointer", fontFamily: "inherit" }}>
+            <span aria-hidden style={{ fontSize: 18, color: editSent ? C.green : C.cyan }}>✎</span>
+            <span style={{ display: "grid", gap: 2 }}>
+              <b style={{ fontSize: 13, color: editSent ? C.green : C.text }}>{editSent ? "Opening Chord Sheet Maker…" : "Edit in Chord Sheet Maker"}</b>
+              <span style={{ fontSize: TYPE.xs, color: C.dim }}>fix the tab by hand — this part as the Tab view shows it, with its strings and techniques</span>
+            </span>
+          </button>
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
             <button onClick={doPrint} title="print this view, or save it as a PDF (iOS: share sheet → Save as PDF): header, the chords used as diagrams, the chart / grid / lyrics / tab"
               style={{ ...chip(C), padding: "4px 12px", borderColor: printing ? C.green : C.border, color: printing ? C.green : C.text }}>🖨 Print / PDF</button>
@@ -2426,6 +2450,15 @@ function JobCancel({ C, model, stall, label = "this job" }) {
   );
 }
 const isCancelled = (e) => !!(e && e.cancelled);
+/* Write the csm:edit:v1 envelope. One ~5 MB localStorage quota is shared by the whole origin (WebKit counts
+ * ~2 bytes per character); a tab that doesn't fit gets a message instead of a silent failure. */
+function writeEditHandoff(env) {
+  try { localStorage.setItem(EDIT_HANDOFF_KEY, JSON.stringify(env)); return { ok: true }; }
+  catch (e) {
+    const quota = e && (e.name === "QuotaExceededError" || e.code === 22 || /quota/i.test(String(e.message)));
+    return { ok: false, message: quota ? "This tab is too large for the browser storage this site shares with Chord Sheet Maker. Export AlphaTex and open that file there instead." : "Couldn't hand the tab to Chord Sheet Maker: " + ((e && e.message) || e) };
+  }
+}
 /* Write the csm:handoff:v1 envelope (audit 2026-11-18 m3). localStorage is ONE ~5 MB quota shared by every
  * app on quantumq1981.github.io, and WebKit counts ~2 bytes per character, so a large chart can fail to
  * fit. On a quota error drop what the receiver can live without — the MusicXML fallback, then the extra
