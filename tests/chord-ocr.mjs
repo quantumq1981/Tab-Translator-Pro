@@ -415,6 +415,9 @@ expect(LR.tokens.filter((t) => t.staff === 1).length === 1 && LR.tokens.find((t)
   expect(/Approve all sure/.test(scan) && /Approve selected/.test(scan) && /type="checkbox"/.test(scan) && /To check \(/.test(scan) && /↶ Undo/.test(scan), "bulk approve (all sure / ticked), the To-check filter and Undo");
   expect(/const applyFix = /.test(scan) && (scan.match(/setFix\((?!\{\}\))/g) || []).length <= 3, "every change to the readings goes through applyFix (undoable); only a new read resets them");
   expect(/_usePref\("ttp:scanStyle", "printed"/.test(scan) && /Hand-copied \(Real Book\)/.test(scan) && /style: which/.test(scan) && /↻ Read again as/.test(scan) && /imgsRef\.current = imgs/.test(scan), "Book style picker (printed default, remembered), the style is sent to the reader, one-tap re-read with the other reader on the same images");
+  const dec = ui.slice(ui.indexOf("const decodeRef = useRef(null)"), ui.indexOf("const selectPart = "));
+  expect(/env\.intent === "link" \|\| env\.intent === "scan"/.test(dec) && /d\.intent === "scan" \|\| sniffFile\(d\.bytes, d\.filename\)\.kind === "image"/.test(dec) && /openAsScan\(new File\(\[d\.bytes\], d\.filename\)\)/.test(dec), "ttp:decode:v1 intent \"scan\" (or any picture) opens in Scan");
+  expect(/if \(pdf && !pdfReady\) \{ setPdfWanted\(true\); return; \}/.test(dec) && dec.indexOf("openAsScan") < dec.indexOf("persistSession"), "a scanned PDF waits for PDF.js; a page to scan is not saved as the session");
   expect(/it\.status === "check" && onPick && it\.alternatives\.slice\(0, 2\)/.test(scan) && /onPick=\{\(a\) => applyFix\(\{ \[it\.key\]: a \}\)\}/.test(scan), "a row still to check offers the runner-up readings as one-tap chips (undoable)");
 }
 

@@ -1039,12 +1039,22 @@ function TabDecoderProApp() {
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       // intent "link" (optional, additive): the sender wants a RECORDING linked to this score —
       // open the score, then the Audio panel with it attached (📎 Link a score)
-      decodeRef.current = { bytes, filename: env.filename || "decoded tab", intent: env.intent === "link" ? "link" : null };
+      // intent "scan" (optional, additive, 2026-12-13): a picture or PDF of a chord chart — open it in Scan 📷
+      decodeRef.current = { bytes, filename: env.filename || "decoded tab", intent: env.intent === "link" || env.intent === "scan" ? env.intent : null };
       setDecodeReq((n) => n + 1);
     } catch (err) { console.warn("decode handoff skipped:", err); }
   }, []);
   useEffect(() => {
     const d = decodeRef.current; if (!d) return;
+    // a page to read (intent "scan", or a photo whatever the intent): Scan 📷 reads it — PDFs by their text layer,
+    // pictures with the chord reader. No session save: Scan keeps no restorable session.
+    if (d.intent === "scan" || sniffFile(d.bytes, d.filename).kind === "image") {
+      const pdf = d.bytes[0] === 0x25 && d.bytes[1] === 0x50 && d.bytes[2] === 0x44 && d.bytes[3] === 0x46;
+      if (pdf && !pdfReady) { setPdfWanted(true); return; } // Scan reads a PDF with PDF.js: wait for it (this effect re-runs)
+      decodeRef.current = null;
+      openAsScan(new File([d.bytes], d.filename));
+      return;
+    }
     const isPdf = d.bytes[0] === 0x25 && d.bytes[1] === 0x50 && d.bytes[2] === 0x44 && d.bytes[3] === 0x46; // %PDF
     if (isPdf && !pdfReady) { setPdfWanted(true); return; } // wait for PDF.js to load (asks for it)
     decodeRef.current = null;

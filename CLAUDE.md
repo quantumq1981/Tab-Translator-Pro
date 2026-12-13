@@ -4630,3 +4630,12 @@ Guard: `tests/edit-handoff.mjs` (in `npm test`). The engine must not mention bro
 Chord Sheet Maker shipped its **Library** place (W4: every piece of Write work is a song that saves itself, setlists
 with Play set, Back up / Restore; opened files don't join). `docs/FAMILY-DESIGN.md` §5 gained the W4 row and §1's
 Library line now says Chord Sheet Maker has Backup too — the same file in all three repos. No behaviour change here.
+
+## Scan receives pages from Chord Sheet Maker — `ttp:decode:v1` intent "scan" (2026-12-13)
+
+Chord Sheet Maker's Open sends a photo or a scanned PDF here instead of porting an OMR stack (homr AGPL, OpenCV.js
+rejected — `docs/OMR-PLAN.md`). The decode receiver opens `intent === "scan"`, **or any picture** (`sniffFile` kind
+image — before this a picture fell into the score parser), in **Scan 📷** via `openAsScan`; a PDF waits for PDF.js
+first; the page is not saved as the restorable session. Contract: `chord-sheet-maker/docs/HANDOFF-CONTRACT.md`.
+Guard: `tests/chord-ocr.mjs`. Real browser across both apps: `bench/scanhandoff-e2e.mjs --csm <checkout> --online
+cdn.jsdelivr.net` (painted lead sheet → 12/12 chords, envelope cleared, no errors).
