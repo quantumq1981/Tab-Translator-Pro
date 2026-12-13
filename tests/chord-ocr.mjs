@@ -391,7 +391,7 @@ expect(LR.tokens.filter((t) => t.staff === 1).length === 1 && LR.tokens.find((t)
   const sha = crypto.createHash("sha256").update(model).digest("hex"), shaH = crypto.createHash("sha256").update(hand).digest("hex");
   const core = read("chord-ocr-core.js"), glue = read("chord-ocr-model.js"), worker = read("chord-ocr-worker.js");
   expect(core.includes(`sha256: "${sha}"`) && core.includes(`sha256: "${shaH}"`) && sha !== shaH, `chord-ocr-core.js pins both committed readers (${sha.slice(0, 12)}…, ${shaH.slice(0, 12)}…)`);
-  expect(/const style = CHORD_OCR_MODELS\[opts\.style\] \? opts\.style : "printed"/.test(core) && /chordOcrModelBytes\(CHORD_OCR_MODELS\[style\]\)/.test(core) && /return \{ pages: out, style \}/.test(core), "core: the reader is chosen by opts.style (unknown → printed), only that one is downloaded, the result says which");
+  expect(/const style = CHORD_OCR_MODELS\[opts\.style\] \? opts\.style : "printed"/.test(core) && /chordOcrModelBytes\(CHORD_OCR_MODELS\[style\]\)/.test(core) && /return \{ pages: engine\.chordReadsCaseConvention \? engine\.chordReadsCaseConvention\(out\) : out, style \}/.test(core), "core: the reader is chosen by opts.style (unknown → printed), only that one is downloaded, the result says which");
   expect(/run\(w, \{ id: 1, pages, engineUrl, style \}/.test(glue) && /onMainThread\(pages, engineUrl, \{ onProgress, style \}\)/.test(glue) && /readChordPages\(pages, engine, \{ style,/.test(worker), "the style reaches the core from the page, through the worker or the main-thread path");
   expect(model.length > 2e5 && model.length < 4e6, `the model is small (${(model.length / 1e6).toFixed(2)} MB)`);
   const notice = read("models/chord-ocr/NOTICE");
@@ -425,6 +425,19 @@ expect(LR.tokens.filter((t) => t.staff === 1).length === 1 && LR.tokens.find((t)
 
 
 
+
+{ // all-caps charts: "MA7" = major 7, "M7" = minor 7 (truth/chicago-beginnings-guitar.json)
+  const rd = (raw) => { const w = E.chordFromWritten(raw); return { raw, name: w.name, parsed: w.parsed, prob: 0.9 }; };
+  const doc = [{ reads: [rd("AMA7"), rd("BM7/E"), null, rd("EM9"), rd("DMA7")] }, { reads: [rd("EM7"), rd("G")] }];
+  const out = E.chordReadsCaseConvention(doc);
+  expect(out[0].reads.map((r) => r && r.name).join(" ") === "Amaj7 Bm7/E  Em9 Dmaj7" && out[1].reads[0].name === "Em7" && out[1].reads[1].name === "G", "a chart that spells major \"MA7\" reads a bare capital M as minor", out[0].reads.map((r) => r && r.name));
+  expect(doc[0].reads[1].name === "Bmaj7/E" && out[1].reads[0].caseRule === true, "never mutates its input; marks what it changed");
+  expect(E.chordReadsCaseConvention([{ reads: [rd("CM7"), rd("Dm7"), rd("Cmaj7")] }])[0].reads[0].name === "Cmaj7", "no upper-case MA spelling on the chart → the family rule (capital M = major) stands");
+  const amb = E.chordReadsCaseConvention([{ reads: [rd("AMA7"), rd("AM7"), rd("BM7")] }])[0].reads;
+  expect(amb[1].name === "Amaj7" && amb[2].name === "Bm7", "a root written both ways (AMA7 and AM7: a misread) is left alone; other roots are re-read");
+  const core = read("chord-ocr-core.js");
+  expect(/engine\.chordReadsCaseConvention\(out\)/.test(core), "the reader applies it to the whole document");
+}
 { // Scan review corrections kept per page file + reading
   const st0 = { old: { fix: { "0.1": "C" }, ovr: {}, at: 1 } };
   const st1 = E.scanCorrectionsUpdate(st0, "h:printed", { fix: { "0.2": "Bb7", "1.0": "" }, ovr: { "3.0": "F" } }, { now: 5 });

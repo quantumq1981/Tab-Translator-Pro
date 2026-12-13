@@ -4662,3 +4662,18 @@ Chord Sheet Maker handoff — brings them back ("N earlier corrections restored"
 Nothing is saved until a reading's own corrections are loaded (`fixKeyRef`), so a reset can't wipe them. Guards:
 `tests/chord-ocr.mjs`; browser: `bench/scanhandoff-e2e.mjs` (reject a chord, reopen → it stays rejected).
 These saved corrections are also the training labels for item 2 (retraining the reader) once real hand-copied pages exist.
+
+### All-caps chord spelling + a second real hand-style document (2026-12-13)
+
+`truth/chicago-beginnings-guitar.json` (owner's PDF "Beginnings 1 - Guitar": Finale + a jazz handwriting font, 2 pages,
+96 chords) is the second real hand-style truth after the Real Book. Both readers read its LETTERS right ("BM7/E", "AMA7",
+"EM9") but the chart is all capitals: "MA7" = major 7, a bare "M" = minor. `chordReadsCaseConvention(pages)` (engine,
+pure, per DOCUMENT; applied by `chord-ocr-core.js`): when some read spells major as upper-case "MA"/"MAJ", a bare
+upper-case "M" is re-read as minor — except on a root the chart also writes "MA" (one of the two is a misread: the
+printed reader reads "AMA7" as "AM7"). `bench_page.mjs` now applies it (`CASE_RULE=0` = without). Beginnings, right /
+precision: printed 68.8 / 84.6 → **79.2 / 97.4**, hand-copied 79.2 / 85.4 → **88.5 / 95.5**. It changed nothing on the 234
+rendered pages (printed + Kalam + Schoolbell). **Measured on the document it was built for** — no held-out hand page yet.
+**Auto picks the worse reader here:** printed sure on 37 chords vs hand 36 → keeps printed (79.2 % vs 88.5 %). Not retuned
+on one document; it needs more real hand-style pages. Of the owner's other uploads, UG Pro PDFs read 100 % from their
+text layer; Wild Night and My Old School / Peg are iPhone scans of PRINTED books (no truth yet); Breezin, Kid Charlemagne
+and What You Won't Do are tab only (no chord symbols).

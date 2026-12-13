@@ -15337,6 +15337,36 @@ async function readChordPage(img, run, opts = {}) {
   return { layout, reads: kr };
 }
 
+/* A chart's own spelling of "major" (2026-12-13). A chart written all in capitals (a jazz handwriting font,
+ * many hand-copied books) spells major sevenths "MA7" / "MAJ7" and minor chords with a capital "M" — "B M7/E" is
+ * B minor 7. The family grammar reads a capital M as major, which fits charts that write "CM7" for Cmaj7 and
+ * "Cm7" for minor, but not these. So, per DOCUMENT: when some read spells major as an upper-case "MA"/"MAJ", every
+ * read written with a bare upper-case "M" (not followed by A) is re-read as minor — except on a root the chart
+ * also spells "MA" (then one of the two is a misread, e.g. "AMA7" read as "AM7"). Pure; returns new pages, never
+ * mutates; a page without such reads is returned as is. Measured: truth/chicago-beginnings-guitar.json. */
+function chordReadsCaseConvention(pages) {
+  const raws = []; for (const p of pages || []) for (const r of (p && p.reads) || []) if (r && typeof r.raw === "string") raws.push(r.raw);
+  const caps = /^[A-G](?:#|b|♯|♭)?MAJ?(?:\d|\(|$)/;
+  if (!raws.some((x) => caps.test(x.replace(/\s+/g, "")))) return pages;
+  const bareM = /^([A-G](?:#|b|♯|♭)?)M(?!A)(.*)$/;
+  // a root the chart writes BOTH ways ("AMA7" and "AM7") is ambiguous — one of them is a misread — so it is left alone
+  const root = (x) => (x.match(/^[A-G](?:#|b|♯|♭)?/) || [""])[0];
+  const majRoots = new Set(raws.map((x) => x.replace(/\s+/g, "")).filter((x) => caps.test(x)).map(root));
+  return pages.map((p) => {
+    if (!p || !p.reads) return p;
+    let changed = false;
+    const reads = p.reads.map((r) => {
+      if (!r || typeof r.raw !== "string") return r;
+      const m = r.raw.replace(/\s+/g, "").match(bareM);
+      if (!m || majRoots.has(m[1])) return r;
+      const w = chordFromWritten(m[1] + "m" + m[2]);
+      if (!w || !w.name || w.name === r.name) return r;
+      changed = true;
+      return { ...r, name: w.name, parsed: w.parsed, caseRule: true };
+    });
+    return changed ? { ...p, reads } : p;
+  });
+}
 /* Scan's "Auto" book style (2026-12-13): which of the two chord readers to trust for a document, from the
  * readers' own confidence. The printed reader runs first; only when it is unsure on too many chords
  * (`secondNeeded`) does the hand-copied reader run, and its reading is kept when it is sure on MORE chords.
@@ -16491,6 +16521,6 @@ export {
   scoreToGridSVG,
   transcribeDrumEvents, DRUM_CLASSES, DRUM_PIECE_CLASS, DRUM_NOTATION,
   drumLikeness, OAF_DRUMS, OAF_DRUM_PIECES, oafDrumLogMel, oafDrumInput, oafDrumWindows, oafDrumHits, transcribeDrumsWithModel,
-  CHORD_OCR, _ocrAdaptiveInk, _ocrStaves, _ocrBarlines, _ocrLeadBand, _ocrComponents, _ocrChordRow, chordPageLayout, chordOcrInput, ctcBeam, chordFromWritten, chordOcrRead, chordOcrNumber, _ocrAnchorBars, _ocrPlace, _ocrSystems, _ocrIsGrid, chordPageScore, chordChartScore, chordChartVoicing, chordChartWithOverrides, readChordPage, CHORD_READER_AUTO, chordReadConfidence, chordReaderAuto, SCAN_CORRECTIONS_MAX, scanCorrectionsUpdate, scanCorrectionsFor, ocrReviewItems,
+  CHORD_OCR, _ocrAdaptiveInk, _ocrStaves, _ocrBarlines, _ocrLeadBand, _ocrComponents, _ocrChordRow, chordPageLayout, chordOcrInput, ctcBeam, chordFromWritten, chordOcrRead, chordOcrNumber, _ocrAnchorBars, _ocrPlace, _ocrSystems, _ocrIsGrid, chordPageScore, chordChartScore, chordChartVoicing, chordChartWithOverrides, readChordPage, chordReadsCaseConvention, CHORD_READER_AUTO, chordReadConfidence, chordReaderAuto, SCAN_CORRECTIONS_MAX, scanCorrectionsUpdate, scanCorrectionsFor, ocrReviewItems,
   EDIT_HANDOFF_KEY, EDIT_HANDOFF_URL, buildEditEnvelope,
 };
