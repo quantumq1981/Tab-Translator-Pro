@@ -414,12 +414,24 @@ expect(LR.tokens.filter((t) => t.staff === 1).length === 1 && LR.tokens.find((t)
   expect(/d\.dx > 70\) onApprove\(\)/.test(scan) && /d\.dx < -70\) onReject\(\)/.test(scan), "swipe right approves, swipe left marks not-a-chord");
   expect(/Approve all sure/.test(scan) && /Approve selected/.test(scan) && /type="checkbox"/.test(scan) && /To check \(/.test(scan) && /↶ Undo/.test(scan), "bulk approve (all sure / ticked), the To-check filter and Undo");
   expect(/const applyFix = /.test(scan) && (scan.match(/setFix\((?!\{\}\))/g) || []).length <= 3, "every change to the readings goes through applyFix (undoable); only a new read resets them");
-  expect(/_usePref\("ttp:scanStyle", "printed"/.test(scan) && /Hand-copied \(Real Book\)/.test(scan) && /style: which/.test(scan) && /↻ Read again as/.test(scan) && /imgsRef\.current = imgs/.test(scan), "Book style picker (printed default, remembered), the style is sent to the reader, one-tap re-read with the other reader on the same images");
+  expect(/_usePref\("ttp:scanStyle", "auto"/.test(scan) && /\["auto", "Auto"\]/.test(scan) && /chordReaderAuto\(res\.pages\)/.test(scan) && /if \(pick\.secondNeeded\)/.test(scan) && /chordReaderAuto\(res\.pages, res2\.pages\)/.test(scan), "Auto (default): printed reader first, the hand-copied one only when the engine rule asks, its reading kept when the rule picks it");
+  expect(/Hand-copied \(Real Book\)/.test(scan) && /style: w, onStall/.test(scan) && /↻ Read again as/.test(scan) && /imgsRef\.current = imgs/.test(scan), "Book style picker (Auto default, remembered), the style is sent to the reader, one-tap re-read with the other reader on the same images");
   const dec = ui.slice(ui.indexOf("const decodeRef = useRef(null)"), ui.indexOf("const selectPart = "));
   expect(/env\.intent === "link" \|\| env\.intent === "scan"/.test(dec) && /d\.intent === "scan" \|\| sniffFile\(d\.bytes, d\.filename\)\.kind === "image"/.test(dec) && /openAsScan\(new File\(\[d\.bytes\], d\.filename\)\)/.test(dec), "ttp:decode:v1 intent \"scan\" (or any picture) opens in Scan");
   expect(/if \(pdf && !pdfReady\) \{ setPdfWanted\(true\); return; \}/.test(dec) && dec.indexOf("openAsScan") < dec.indexOf("persistSession"), "a scanned PDF waits for PDF.js; a page to scan is not saved as the session");
   expect(/it\.status === "check" && onPick && it\.alternatives\.slice\(0, 2\)/.test(scan) && /onPick=\{\(a\) => applyFix\(\{ \[it\.key\]: a \}\)\}/.test(scan), "a row still to check offers the runner-up readings as one-tap chips (undoable)");
 }
 
+
+{ // Scan "Auto": the engine rule (thresholds measured: scripts/chord-ocr/bench_auto.mjs)
+  const pg = (probs) => [{ reads: probs.map((p) => (p == null ? null : { name: "C", prob: p })) }];
+  const sure = pg([0.99, 0.95, 0.9, 0.97, 0.99]), shaky = pg([0.99, 0.5, 0.4, 0.6, 0.9, 0.3]);
+  expect(E.chordReadConfidence(shaky).n === 6 && E.chordReadConfidence(shaky).sure === 2 && E.chordReadConfidence(pg([null, 0.9])).n === 1, "confidence counts chord reads only, sure = prob ≥ 0.8");
+  expect(!E.chordReaderAuto(sure).secondNeeded && E.chordReaderAuto(sure, pg([1, 1, 1, 1, 1])).style === "printed", "a sure printed reading never asks for the second reader (and is kept even if offered one)");
+  expect(E.chordReaderAuto(shaky).secondNeeded && E.chordReaderAuto(shaky).style === "printed", "an unsure printed reading asks for the second reader");
+  expect(E.chordReaderAuto(shaky, pg([0.99, 0.9, 0.95, 0.5, 0.9, 0.9])).style === "hand", "the hand-copied reading is kept when it is sure on more chords");
+  expect(E.chordReaderAuto(shaky, pg([0.99, 0.5, 0.4, 0.6, 0.3, 0.3])).style === "printed", "…and not when it isn't");
+  expect(E.chordReaderAuto(pg([0.99, 0.99])).secondNeeded, "too few chords to judge → ask the second reader");
+}
 console.log(`chord-ocr: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

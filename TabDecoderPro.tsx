@@ -353,7 +353,7 @@ import {
   chordChartWithOverrides, chordPageScore,
   pdfPageVectors,
   pdfChordPages,
-  chordFromWritten,
+  chordFromWritten, chordReaderAuto,
   ocrReviewItems,
   readChord,
   sectionKind,
@@ -4824,8 +4824,9 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
   const [ovr, setOvr] = useState({});
   const [filter, setFilter] = useState("all");     // "check" | "all" | "approved"
   const [picked, setPicked] = useState({});        // "page.box" → true (ticked for a bulk approve)
-  const [style, setStyle] = _usePref("ttp:scanStyle", "printed", (x) => x === "printed" || x === "hand");   // which reader
+  const [style, setStyle] = _usePref("ttp:scanStyle", "auto", (x) => x === "auto" || x === "printed" || x === "hand");   // which reader ("auto": engine chordReaderAuto)
   const [readWith, setReadWith] = useState("");    // the reader the shown pages were read with
+  const [autoPick, setAutoPick] = useState(null);  // { asked } when Auto chose readWith
   const imgsRef = useRef(null);                    // the prepared page images, kept for a re-read with the other reader
   const textRef = useRef(null);                    // a PDF's text-layer reading (pdfChordPages), when it has one
   const [doc, setDoc] = useState(null);            // { title, artist, tempo, tuning } read from a PDF's text layer
@@ -4836,13 +4837,25 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
     setBusy("reading chords…");
     try {
       setOcrStall(0);
-      const res = await window.TTP_CHORD_OCR(imgs.map((p) => ({ data: p.data.slice(), width: p.width, height: p.height })), {
-        style: which, onStall: setOcrStall,
-        onProgress: (done, total, page) => setBusy(`reading chords… page ${page + 1}/${imgs.length} · ${done}/${total} boxes`),
+      const ocr = (w, tag) => window.TTP_CHORD_OCR(imgs.map((p) => ({ data: p.data.slice(), width: p.width, height: p.height })), {
+        style: w, onStall: setOcrStall,
+        onProgress: (done, total, page) => setBusy(`reading chords${tag}… page ${page + 1}/${imgs.length} · ${done}/${total} boxes`),
       });
+      // Auto: the printed reader first; the hand-copied one only when the printed one is unsure (engine chordReaderAuto)
+      let res = await ocr(which === "auto" ? "printed" : which, "");
+      let pick = null;
+      if (which === "auto") {
+        pick = chordReaderAuto(res.pages);
+        if (pick.secondNeeded) {
+          const res2 = await ocr("hand", " (checking with the hand-copied reader)");
+          pick = chordReaderAuto(res.pages, res2.pages);
+          if (pick.style === "hand") res = { ...res2, style: "hand" };
+        }
+      }
+      setAutoPick(pick ? { asked: pick.secondNeeded } : null);
       const out = res.pages.map((r, i) => ({ preview: imgs[i].preview, width: imgs[i].width, height: imgs[i].height, layout: r.layout, reads: r.reads }));
       if (!out.some((p) => p.layout.staves.length)) setErr("No staves found. Scan Path B reads lead sheets (chord symbols above a staff); a straight, well-lit, flat shot works best.");
-      setPages(out); setReadWith(res.style || which); setDoc(null);
+      setPages(out); setReadWith(res.style || (which === "auto" ? "printed" : which)); setDoc(null);
       setFilter("all");
     } catch (ex) { setErr(isCancelled(ex) ? "Cancelled." : "Couldn't read it: " + (ex && ex.message ? ex.message : String(ex))); }
     finally { setBusy(""); setOcrStall(0); }
@@ -4871,7 +4884,7 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
     const imgs = imgsRef.current;
     setErr(""); setFix({}); setHist([]); setPicked({}); setSel(null); setOvr({}); setFilter("all");
     setPages(tr.pages.map((r, i) => ({ preview: imgs[i].preview, width: imgs[i].width, height: imgs[i].height, layout: r.layout, reads: r.reads })));
-    setReadWith("text"); setDoc({ title: tr.title, artist: tr.artist, tempo: tr.tempo, tuning: tr.tuning });
+    setReadWith("text"); setAutoPick(null); setDoc({ title: tr.title, artist: tr.artist, tempo: tr.tempo, tuning: tr.tuning });
   };
   const other = readWith === "hand" ? "printed" : "hand";
   const reread = () => { if (!imgsRef.current || busy) return; if (readWith === "text") { readImages(imgsRef.current, style); return; } setStyle(other); readImages(imgsRef.current, other); };
@@ -4955,7 +4968,7 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
       </HowItWorks>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginTop: 8 }}>
         <span style={{ fontSize: TYPE.xs, color: C.dim }}>Book style:</span>
-        {[["printed", "Printed / engraved"], ["hand", "Hand-copied (Real Book)"]].map(([id, label]) => (
+        {[["auto", "Auto"], ["printed", "Printed / engraved"], ["hand", "Hand-copied (Real Book)"]].map(([id, label]) => (
           <button key={id} onClick={() => setStyle(id)} disabled={!!busy}
             style={{ ...chip(C), ...(style === id ? { borderColor: C.amber, color: C.amber } : {}) }}>{label}</button>
         ))}
@@ -4968,7 +4981,7 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
           {n.check ? <span style={{ color: C.amber }}> · {n.check} to check</span> : null}
           {readWith === "text"
             ? <span style={{ color: C.green }}> · read from the PDF's text layer (exact — no OCR){doc && doc.tempo ? ` · ♩=${doc.tempo}` : ""}{doc && doc.tuning ? ` · tuning ${doc.tuning}` : ""} </span>
-            : <span> · read as {readWith === "hand" ? "hand-copied" : "printed"} </span>}
+            : <span> · read as {readWith === "hand" ? "hand-copied" : "printed"}{autoPick ? (autoPick.asked ? " (auto: both readers tried)" : " (auto)") : ""} </span>}
           {imgsRef.current && <button onClick={reread} disabled={!!busy} style={{ ...chip(C), marginLeft: 4 }}>{readWith === "text" ? "↻ Read with OCR instead" : `↻ Read again as ${other === "hand" ? "hand-copied (Real Book)" : "printed"}`}</button>}
           {readWith !== "text" && textRef.current && <button onClick={() => showText(textRef.current)} disabled={!!busy} style={{ ...chip(C), marginLeft: 4 }}>↻ Read the PDF's text</button>}
         </div>

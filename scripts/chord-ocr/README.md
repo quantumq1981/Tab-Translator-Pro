@@ -93,7 +93,7 @@ PNGJS_FROM=<dir>/package.json ORT_WEB=<dir>/node_modules/onnxruntime-web/dist/or
 
 ```sh
 node gen_leads.mjs lead 24          # the repo's 78 Guitar Pro files → lead-sheet MusicXML (first 24 bars),
-                                    # chords in the Pro vocabulary; even file index = dev, odd = test
+                                    # chords in the Pro vocabulary; song-disjoint dev/test (lib.mjs songSplits)
 python render.py lead pages 1.5     # verovio → page PNG (+ raw grey) + every chord's box (unique colour per
                                     # chord in a second render) + its bar; ♯/♭ drawn from DejaVu Sans
 python crops.py pages crops         # chord crops for recognition-only scoring
@@ -112,3 +112,11 @@ node bench_tesseract.mjs crops 7            # the baseline: tesseract.js 5.1.1, 
 ```
 
 Results and the decisions they drove are in docs/OMR-PLAN.md ("Chord-symbol OCR").
+
+## Auto reader choice (2026-12-13)
+
+```sh
+HARM_FONT=Kalam python render.py lead hand 1.5       # chord names in a held-out handwriting font
+HARM_FONT=Schoolbell python render.py lead hand2 1.5
+node bench_auto.mjs pages,hand,hand2 chord-ocr.onnx chord-ocr-hand.onnx dev   # (needs <dir>/*.raw: grey bytes of each png)
+```

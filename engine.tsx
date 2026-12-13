@@ -15337,6 +15337,25 @@ async function readChordPage(img, run, opts = {}) {
   return { layout, reads: kr };
 }
 
+/* Scan's "Auto" book style (2026-12-13): which of the two chord readers to trust for a document, from the
+ * readers' own confidence. The printed reader runs first; only when it is unsure on too many chords
+ * (`secondNeeded`) does the hand-copied reader run, and its reading is kept when it is sure on MORE chords.
+ * Pure; `pages` are readChordPage results ({ layout, reads }). Thresholds: scripts/chord-ocr/bench_auto.mjs. */
+const CHORD_READER_AUTO = { sure: 0.8, minShare: 0.85, minChords: 4 };
+function chordReadConfidence(pages, sure = CHORD_READER_AUTO.sure) {
+  let n = 0, s = 0;
+  for (const p of pages || []) for (const r of (p && p.reads) || []) if (r && r.name) { n++; if (r.prob >= sure) s++; }
+  return { n, sure: s, share: n ? s / n : 0 };
+}
+function chordReaderAuto(printed, hand = null, opts = {}) {
+  const o = { ...CHORD_READER_AUTO, ...opts };
+  const a = chordReadConfidence(printed, o.sure);
+  const secondNeeded = a.n < o.minChords || a.share < o.minShare;
+  if (!secondNeeded || !hand) return { style: "printed", secondNeeded, printed: a, hand: null };
+  const b = chordReadConfidence(hand, o.sure);
+  return { style: b.sure > a.sure ? "hand" : "printed", secondNeeded, printed: a, hand: b };
+}
+
 
 /* ============================ PDF TEXT LAYER — chord symbols from a digital score PDF ============================
  * Vector-first (docs/UG-PRO-PDF-CALIBRATION.md). An exported score PDF — Ultimate Guitar "Pro" / Official tab, which
@@ -16452,6 +16471,6 @@ export {
   scoreToGridSVG,
   transcribeDrumEvents, DRUM_CLASSES, DRUM_PIECE_CLASS, DRUM_NOTATION,
   drumLikeness, OAF_DRUMS, OAF_DRUM_PIECES, oafDrumLogMel, oafDrumInput, oafDrumWindows, oafDrumHits, transcribeDrumsWithModel,
-  CHORD_OCR, _ocrAdaptiveInk, _ocrStaves, _ocrBarlines, _ocrLeadBand, _ocrComponents, _ocrChordRow, chordPageLayout, chordOcrInput, ctcBeam, chordFromWritten, chordOcrRead, chordOcrNumber, _ocrAnchorBars, _ocrPlace, _ocrSystems, _ocrIsGrid, chordPageScore, chordChartScore, chordChartVoicing, chordChartWithOverrides, readChordPage, ocrReviewItems,
+  CHORD_OCR, _ocrAdaptiveInk, _ocrStaves, _ocrBarlines, _ocrLeadBand, _ocrComponents, _ocrChordRow, chordPageLayout, chordOcrInput, ctcBeam, chordFromWritten, chordOcrRead, chordOcrNumber, _ocrAnchorBars, _ocrPlace, _ocrSystems, _ocrIsGrid, chordPageScore, chordChartScore, chordChartVoicing, chordChartWithOverrides, readChordPage, CHORD_READER_AUTO, chordReadConfidence, chordReaderAuto, ocrReviewItems,
   EDIT_HANDOFF_KEY, EDIT_HANDOFF_URL, buildEditEnvelope,
 };

@@ -4639,3 +4639,15 @@ image — before this a picture fell into the score parser), in **Scan 📷** vi
 first; the page is not saved as the restorable session. Contract: `chord-sheet-maker/docs/HANDOFF-CONTRACT.md`.
 Guard: `tests/chord-ocr.mjs`. Real browser across both apps: `bench/scanhandoff-e2e.mjs --csm <checkout> --online
 cdn.jsdelivr.net` (painted lead sheet → 12/12 chords, envelope cleared, no errors).
+
+### Scan "Auto" book style — the default (2026-12-13)
+
+`chordReaderAuto(printed, hand?)` (engine, pure; `CHORD_READER_AUTO` sure 0.8 · minShare 0.85 · minChords 4): the printed
+reader reads first; when fewer than 85 % of its chord reads are sure (or < 4 chords) the hand-copied reader also reads,
+and its reading is kept when it is sure on MORE chords. Scan's style picker gains **Auto** (new default; Printed / Hand-copied
+stay); the status line says "(auto)" / "(auto: both readers tried)". Bench `scripts/chord-ocr/bench_auto.mjs` on rendered
+pages (verovio; chord names also in the held-out handwriting fonts Kalam / Schoolbell via `render.py` `HARM_FONT`),
+song-disjoint split (`gen_leads.mjs` now uses `songSplits` — was index parity). Held-out test, chord in its bar P / R:
+printed pages 100 / 100 for all three, Auto never asked (0 / 35); Kalam pages printed 98.0 / 98.7 → Auto 99.1 / 98.7;
+Schoolbell 99.2 / 98.1 → 99.7 / 98.7. **Limit:** rendered handwriting fonts are not real hand-copied books — the Real Book's
+gap (hand 53 / 62 vs printed 40 / 62) comes from raised suffixes and hand-drawn 7s; real pages remain the open check.

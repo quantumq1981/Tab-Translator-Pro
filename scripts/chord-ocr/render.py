@@ -12,6 +12,9 @@ for f in sorted(x for x in os.listdir(src) if x.endswith(".musicxml")):
     for p in range(1, tk.getPageCount() + 1):
         svg = tk.renderToSVG(p).replace("\uea66", "\u266f").replace("\uea64", "\u266d").replace("\ueca5", "\u2669")
         svg = re.sub(r'<tspan font-family="Leipzig" font-size="\d+px">([\u266d\u266f])', r'<tspan font-family="DejaVu Sans" font-size="360px">\1', svg)
+        hf = os.environ.get("HARM_FONT")   # e.g. Kalam: chord names in a held-out handwriting font (hand-copied pages)
+        if hf:
+            svg = re.sub(r'<g id="[^"]+" class="harm">.*?</text>', lambda m: m.group(0).replace("<text ", '<text font-family="%s" ' % hf, 1), svg, flags=re.S)
         texts, meas = [], []
         svg_m = svg
         def col(m):
@@ -37,7 +40,7 @@ for f in sorted(x for x in os.listdir(src) if x.endswith(".musicxml")):
             boxes.append([int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1])
         name = f"{f[:-9]}_p{p}.png"
         Image.fromarray(a).convert("L").save(os.path.join(out, name))
-        res.append({"file": f[:-9], "page": p, "png": name, "measures": svg.count('class="measure"'), "harms": [{"text": t, "box": bx, "measure": mi} for t, bx, mi in zip(texts, boxes, meas)]})
+        res.append({"file": f[:-9], "page": p, "png": name, "w": int(a.shape[1]), "h": int(a.shape[0]), "measures": svg.count('class="measure"'), "harms": [{"text": t, "box": bx, "measure": mi} for t, bx, mi in zip(texts, boxes, meas)]})
 json.dump(res, open(os.path.join(out, "boxes.json"), "w"))
 nh = sum(len(r["harms"]) for r in res); nb = sum(1 for r in res for h in r["harms"] if h["box"])
 chars = sorted({ch for r in res for h in r["harms"] for ch in h["text"] if ord(ch) > 127})
