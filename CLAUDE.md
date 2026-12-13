@@ -4630,3 +4630,35 @@ Guard: `tests/edit-handoff.mjs` (in `npm test`). The engine must not mention bro
 Chord Sheet Maker shipped its **Library** place (W4: every piece of Write work is a song that saves itself, setlists
 with Play set, Back up / Restore; opened files don't join). `docs/FAMILY-DESIGN.md` §5 gained the W4 row and §1's
 Library line now says Chord Sheet Maker has Backup too — the same file in all three repos. No behaviour change here.
+
+## Scan receives pages from Chord Sheet Maker — `ttp:decode:v1` intent "scan" (2026-12-13)
+
+Chord Sheet Maker's Open sends a photo or a scanned PDF here instead of porting an OMR stack (homr AGPL, OpenCV.js
+rejected — `docs/OMR-PLAN.md`). The decode receiver opens `intent === "scan"`, **or any picture** (`sniffFile` kind
+image — before this a picture fell into the score parser), in **Scan 📷** via `openAsScan`; a PDF waits for PDF.js
+first; the page is not saved as the restorable session. Contract: `chord-sheet-maker/docs/HANDOFF-CONTRACT.md`.
+Guard: `tests/chord-ocr.mjs`. Real browser across both apps: `bench/scanhandoff-e2e.mjs --csm <checkout> --online
+cdn.jsdelivr.net` (painted lead sheet → 12/12 chords, envelope cleared, no errors).
+
+### Scan "Auto" book style — the default (2026-12-13)
+
+`chordReaderAuto(printed, hand?)` (engine, pure; `CHORD_READER_AUTO` sure 0.8 · minShare 0.85 · minChords 4): the printed
+reader reads first; when fewer than 85 % of its chord reads are sure (or < 4 chords) the hand-copied reader also reads,
+and its reading is kept when it is sure on MORE chords. Scan's style picker gains **Auto** (new default; Printed / Hand-copied
+stay); the status line says "(auto)" / "(auto: both readers tried)". Bench `scripts/chord-ocr/bench_auto.mjs` on rendered
+pages (verovio; chord names also in the held-out handwriting fonts Kalam / Schoolbell via `render.py` `HARM_FONT`),
+song-disjoint split (`gen_leads.mjs` now uses `songSplits` — was index parity). Held-out test, chord in its bar P / R:
+printed pages 100 / 100 for all three, Auto never asked (0 / 35); Kalam pages printed 98.0 / 98.7 → Auto 99.1 / 98.7;
+Schoolbell 99.2 / 98.1 → 99.7 / 98.7. **Limit:** rendered handwriting fonts are not real hand-copied books — the Real Book's
+gap (hand 53 / 62 vs printed 40 / 62) comes from raised suffixes and hand-drawn 7s; real pages remain the open check.
+
+### Scan corrections are kept (2026-12-13)
+
+Every correction in Scan's review list or on its chart (approve, fix, "not a chord", ✎ Edit, Undo) is saved per page
+file + reading: key = the file's SHA-256 + `printed` / `hand` / `text` (box indices only hold for one reading), in
+`localStorage["ttp:scanFix:v1"]` (newest 40 files; best-effort). Opening the same page again — from Scan, Open or a
+Chord Sheet Maker handoff — brings them back ("N earlier corrections restored"). Engine (pure): `scanCorrectionsUpdate`
+(new map, empty entry removed, newest 40 kept), `scanCorrectionsFor` (a damaged entry is filtered, never thrown on).
+Nothing is saved until a reading's own corrections are loaded (`fixKeyRef`), so a reset can't wipe them. Guards:
+`tests/chord-ocr.mjs`; browser: `bench/scanhandoff-e2e.mjs` (reject a chord, reopen → it stays rejected).
+These saved corrections are also the training labels for item 2 (retraining the reader) once real hand-copied pages exist.

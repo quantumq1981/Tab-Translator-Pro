@@ -110,7 +110,7 @@ section("load-time rails (perf audit 2026-11-26)");
   expect(!/fonts\.googleapis\.com/.test(ui) && /<link rel="stylesheet" href="https:\/\/fonts\.googleapis\.com[^"]*" media="print" onload="this\.media='all'"/.test(html) && /rel="preconnect" href="https:\/\/fonts\.gstatic\.com" crossorigin/.test(html), "web fonts: requested from <head>, non-blocking, preconnected; none from the app's CSS");
   expect(/const \[pdfWanted, setPdfWanted\] = useState\(false\)/.test(ui) && /if \(!pdfWanted\) return;/.test(ui) && /\}, \[pdfWanted\]\);/.test(ui), "PDF.js loads on demand, not at boot");
   expect(/if \(mode === "pdf" \|\| mode === "scan"\) setPdfWanted\(true\)/.test(ui), "the PDF Chart and Scan tabs ask for PDF.js");
-  expect((ui.match(/!pdfReady\) \{ setPdfWanted\(true\);/g) || []).length === 3, "a decode, a restore (both checks) and a library open of a PDF ask for PDF.js before they wait for it");
+  expect((ui.match(/!pdfReady\) \{ setPdfWanted\(true\);/g) || []).length === 4, "a decode (a score and a page for Scan), a restore (both checks) and a library open of a PDF ask for PDF.js before they wait for it");
 }
 
 console.log(`\nvendored: ${passes} passed, ${failures} failed`);

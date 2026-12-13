@@ -353,7 +353,7 @@ import {
   chordChartWithOverrides, chordPageScore,
   pdfPageVectors,
   pdfChordPages,
-  chordFromWritten,
+  chordFromWritten, chordReaderAuto, scanCorrectionsUpdate, scanCorrectionsFor,
   ocrReviewItems,
   readChord,
   sectionKind,
@@ -1039,12 +1039,22 @@ function TabDecoderProApp() {
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       // intent "link" (optional, additive): the sender wants a RECORDING linked to this score —
       // open the score, then the Audio panel with it attached (📎 Link a score)
-      decodeRef.current = { bytes, filename: env.filename || "decoded tab", intent: env.intent === "link" ? "link" : null };
+      // intent "scan" (optional, additive, 2026-12-13): a picture or PDF of a chord chart — open it in Scan 📷
+      decodeRef.current = { bytes, filename: env.filename || "decoded tab", intent: env.intent === "link" || env.intent === "scan" ? env.intent : null };
       setDecodeReq((n) => n + 1);
     } catch (err) { console.warn("decode handoff skipped:", err); }
   }, []);
   useEffect(() => {
     const d = decodeRef.current; if (!d) return;
+    // a page to read (intent "scan", or a photo whatever the intent): Scan 📷 reads it — PDFs by their text layer,
+    // pictures with the chord reader. No session save: Scan keeps no restorable session.
+    if (d.intent === "scan" || sniffFile(d.bytes, d.filename).kind === "image") {
+      const pdf = d.bytes[0] === 0x25 && d.bytes[1] === 0x50 && d.bytes[2] === 0x44 && d.bytes[3] === 0x46;
+      if (pdf && !pdfReady) { setPdfWanted(true); return; } // Scan reads a PDF with PDF.js: wait for it (this effect re-runs)
+      decodeRef.current = null;
+      openAsScan(new File([d.bytes], d.filename));
+      return;
+    }
     const isPdf = d.bytes[0] === 0x25 && d.bytes[1] === 0x50 && d.bytes[2] === 0x44 && d.bytes[3] === 0x46; // %PDF
     if (isPdf && !pdfReady) { setPdfWanted(true); return; } // wait for PDF.js to load (asks for it)
     decodeRef.current = null;
@@ -4716,6 +4726,14 @@ function LyricsCapture({ C }) {
  * section label and tempo as text and every staff / bar line as a path, so it is read exactly, with its own meter
  * and sections, and no reader download. A scan or photo (no text layer) goes to OCR; "↻ Read with OCR instead" and
  * back are one tap. Browser-only glue; not persisted in the session yet. */
+// review corrections kept per page file + reading (engine scanCorrectionsUpdate / scanCorrectionsFor), best-effort
+const SCAN_FIX_STORE = "ttp:scanFix:v1";
+const _scanFixAll = () => { try { return JSON.parse(localStorage.getItem(SCAN_FIX_STORE) || "{}") || {}; } catch (_) { return {}; } };
+const _scanFixPut = (key, entry) => { try { localStorage.setItem(SCAN_FIX_STORE, JSON.stringify(scanCorrectionsUpdate(_scanFixAll(), key, entry))); } catch (_) { /* full / private mode: corrections stay for this visit */ } };
+async function _scanFileKey(bytes, name) {
+  try { const d = await crypto.subtle.digest("SHA-256", bytes); return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, "0")).join(""); }
+  catch (_) { return `${name}:${bytes.length}`; }
+}
 const SCAN_MAX_PAGES = 12, SCAN_MAX_WIDTH = 1800, CHORD_OCR_SIZE_HINT = "0.6 MB";   // each reader (printed / hand-copied) is 0.6 MB
 function _scanGrey(canvas) {
   const ctx = canvas.getContext("2d"), { width, height } = canvas, rgba = ctx.getImageData(0, 0, width, height).data;
@@ -4814,25 +4832,50 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
   const [ovr, setOvr] = useState({});
   const [filter, setFilter] = useState("all");     // "check" | "all" | "approved"
   const [picked, setPicked] = useState({});        // "page.box" → true (ticked for a bulk approve)
-  const [style, setStyle] = _usePref("ttp:scanStyle", "printed", (x) => x === "printed" || x === "hand");   // which reader
+  const [style, setStyle] = _usePref("ttp:scanStyle", "auto", (x) => x === "auto" || x === "printed" || x === "hand");   // which reader ("auto": engine chordReaderAuto)
   const [readWith, setReadWith] = useState("");    // the reader the shown pages were read with
+  const [autoPick, setAutoPick] = useState(null);  // { asked } when Auto chose readWith
+  const fileKeyRef = useRef("");                   // SHA-256 of the page file (its corrections are kept under it)
+  const fixKeyRef = useRef("");                    // "<file>:<reading>" once its corrections are loaded — saving waits for it
+  const [restoredN, setRestoredN] = useState(0);   // corrections brought back from an earlier visit
+  // after a reading is shown: bring back what was corrected on this file + reading before; from then on, save
+  const restoreFix = (reading) => {
+    const k = fileKeyRef.current ? `${fileKeyRef.current}:${reading}` : "";
+    const saved = k ? scanCorrectionsFor(_scanFixAll(), k) : null;
+    if (saved) { setFix(saved.fix); setOvr(saved.ovr); }
+    setRestoredN(saved ? Object.keys(saved.fix).length + Object.keys(saved.ovr).length : 0);
+    fixKeyRef.current = k;
+  };
   const imgsRef = useRef(null);                    // the prepared page images, kept for a re-read with the other reader
   const textRef = useRef(null);                    // a PDF's text-layer reading (pdfChordPages), when it has one
   const [doc, setDoc] = useState(null);            // { title, artist, tempo, tuning } read from a PDF's text layer
 
   // read prepared page images with one reader; corrections and approvals start over (the boxes may change)
   const readImages = async (imgs, which) => {
-    setErr(""); setFix({}); setHist([]); setPicked({}); setSel(null); setOvr({});
+    setErr(""); fixKeyRef.current = ""; setFix({}); setHist([]); setPicked({}); setSel(null); setOvr({});
     setBusy("reading chords…");
     try {
       setOcrStall(0);
-      const res = await window.TTP_CHORD_OCR(imgs.map((p) => ({ data: p.data.slice(), width: p.width, height: p.height })), {
-        style: which, onStall: setOcrStall,
-        onProgress: (done, total, page) => setBusy(`reading chords… page ${page + 1}/${imgs.length} · ${done}/${total} boxes`),
+      const ocr = (w, tag) => window.TTP_CHORD_OCR(imgs.map((p) => ({ data: p.data.slice(), width: p.width, height: p.height })), {
+        style: w, onStall: setOcrStall,
+        onProgress: (done, total, page) => setBusy(`reading chords${tag}… page ${page + 1}/${imgs.length} · ${done}/${total} boxes`),
       });
+      // Auto: the printed reader first; the hand-copied one only when the printed one is unsure (engine chordReaderAuto)
+      let res = await ocr(which === "auto" ? "printed" : which, "");
+      let pick = null;
+      if (which === "auto") {
+        pick = chordReaderAuto(res.pages);
+        if (pick.secondNeeded) {
+          const res2 = await ocr("hand", " (checking with the hand-copied reader)");
+          pick = chordReaderAuto(res.pages, res2.pages);
+          if (pick.style === "hand") res = { ...res2, style: "hand" };
+        }
+      }
+      setAutoPick(pick ? { asked: pick.secondNeeded } : null);
       const out = res.pages.map((r, i) => ({ preview: imgs[i].preview, width: imgs[i].width, height: imgs[i].height, layout: r.layout, reads: r.reads }));
       if (!out.some((p) => p.layout.staves.length)) setErr("No staves found. Scan Path B reads lead sheets (chord symbols above a staff); a straight, well-lit, flat shot works best.");
-      setPages(out); setReadWith(res.style || which); setDoc(null);
+      const chosen = res.style || (which === "auto" ? "printed" : which);
+      setPages(out); setReadWith(chosen); setDoc(null); restoreFix(chosen);
       setFilter("all");
     } catch (ex) { setErr(isCancelled(ex) ? "Cancelled." : "Couldn't read it: " + (ex && ex.message ? ex.message : String(ex))); }
     finally { setBusy(""); setOcrStall(0); }
@@ -4840,11 +4883,13 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
   const onFile = async (e) => {
     const f = e.target.files && e.target.files[0]; e.target.value = "";
     if (!f) return;
+    fixKeyRef.current = ""; fileKeyRef.current = ""; setRestoredN(0);
     setErr(""); setPages(null); setFix({}); setHist([]); setPicked({}); setSel(null); setOvr({}); setName(f.name.replace(/\.[^.]+$/, ""));
     imgsRef.current = null;
     try {
       if (typeof window.TTP_CHORD_OCR !== "function") throw new Error("the chord reader isn't loaded — reload the page");
       const bytes = new Uint8Array(await f.arrayBuffer());
+      fileKeyRef.current = await _scanFileKey(bytes, f.name);
       const isPdf = bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46;
       if (isPdf && !pdfReady) throw new Error("PDF.js is still loading — try again in a moment");
       setBusy("preparing the page…");
@@ -4859,10 +4904,13 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
   // a PDF read from its text layer: exact chords, bars from its bar lines, its own meter / sections / tempo
   const showText = (tr) => {
     const imgs = imgsRef.current;
-    setErr(""); setFix({}); setHist([]); setPicked({}); setSel(null); setOvr({}); setFilter("all");
+    setErr(""); fixKeyRef.current = ""; setFix({}); setHist([]); setPicked({}); setSel(null); setOvr({}); setFilter("all");
     setPages(tr.pages.map((r, i) => ({ preview: imgs[i].preview, width: imgs[i].width, height: imgs[i].height, layout: r.layout, reads: r.reads })));
-    setReadWith("text"); setDoc({ title: tr.title, artist: tr.artist, tempo: tr.tempo, tuning: tr.tuning });
+    setReadWith("text"); setAutoPick(null); setDoc({ title: tr.title, artist: tr.artist, tempo: tr.tempo, tuning: tr.tuning });
+    restoreFix("text");
   };
+  // every correction (review list, ✎ Edit on the chart, Undo) is kept for this file + reading
+  useEffect(() => { if (fixKeyRef.current) _scanFixPut(fixKeyRef.current, { fix, ovr }); }, [fix, ovr]);
   const other = readWith === "hand" ? "printed" : "hand";
   const reread = () => { if (!imgsRef.current || busy) return; if (readWith === "text") { readImages(imgsRef.current, style); return; } setStyle(other); readImages(imgsRef.current, other); };
 
@@ -4945,7 +4993,7 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
       </HowItWorks>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginTop: 8 }}>
         <span style={{ fontSize: TYPE.xs, color: C.dim }}>Book style:</span>
-        {[["printed", "Printed / engraved"], ["hand", "Hand-copied (Real Book)"]].map(([id, label]) => (
+        {[["auto", "Auto"], ["printed", "Printed / engraved"], ["hand", "Hand-copied (Real Book)"]].map(([id, label]) => (
           <button key={id} onClick={() => setStyle(id)} disabled={!!busy}
             style={{ ...chip(C), ...(style === id ? { borderColor: C.amber, color: C.amber } : {}) }}>{label}</button>
         ))}
@@ -4958,7 +5006,8 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
           {n.check ? <span style={{ color: C.amber }}> · {n.check} to check</span> : null}
           {readWith === "text"
             ? <span style={{ color: C.green }}> · read from the PDF's text layer (exact — no OCR){doc && doc.tempo ? ` · ♩=${doc.tempo}` : ""}{doc && doc.tuning ? ` · tuning ${doc.tuning}` : ""} </span>
-            : <span> · read as {readWith === "hand" ? "hand-copied" : "printed"} </span>}
+            : <span> · read as {readWith === "hand" ? "hand-copied" : "printed"}{autoPick ? (autoPick.asked ? " (auto: both readers tried)" : " (auto)") : ""} </span>}
+          {restoredN > 0 && <span style={{ color: C.green }}> · {restoredN} earlier correction{restoredN > 1 ? "s" : ""} restored </span>}
           {imgsRef.current && <button onClick={reread} disabled={!!busy} style={{ ...chip(C), marginLeft: 4 }}>{readWith === "text" ? "↻ Read with OCR instead" : `↻ Read again as ${other === "hand" ? "hand-copied (Real Book)" : "printed"}`}</button>}
           {readWith !== "text" && textRef.current && <button onClick={() => showText(textRef.current)} disabled={!!busy} style={{ ...chip(C), marginLeft: 4 }}>↻ Read the PDF's text</button>}
         </div>

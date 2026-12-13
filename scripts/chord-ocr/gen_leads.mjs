@@ -2,10 +2,11 @@
 // together (Harmony), one chord per bar or half bar (Simplify-like via the lead-sheet chord rule),
 // named in the Pro vocabulary, melody = top note of each onset. Output: <out>/<i>.musicxml + truth.json.
 import fs from "node:fs"; import path from "node:path";
-import { loadEngine } from "../../tests/bench/lib.mjs";
+import { loadEngine, songSplits } from "../../tests/bench/lib.mjs";
 const E = await loadEngine();
 const repo = new URL("../../", import.meta.url).pathname, out = process.argv[2], maxBars = +(process.argv[3] || 24);
 const files = fs.readdirSync(repo).filter((f) => /\.(gp|gp3|gp4|gp5|gpx)$/i.test(f)).sort();
+const splits = songSplits(files);   // song-disjoint (music-eval): every version of a song on one side
 const truth = [];
 for (let fi = 0; fi < files.length; fi++) {
   const f = files[fi];
@@ -37,7 +38,7 @@ for (let fi = 0; fi < files.length; fi++) {
   const xml = E.leadSheetToMusicXML(lead, { key: null });
   const id = String(truth.length).padStart(3, "0");
   fs.writeFileSync(path.join(out, id + ".musicxml"), xml);
-  truth.push({ id, file: f, split: fi % 2 ? "test" : "dev", bars: bars.map((b) => b.chords.map((c) => ({ q: c.q, symbol: c.symbol }))) });
+  truth.push({ id, file: f, split: splits[fi], bars: bars.map((b) => b.chords.map((c) => ({ q: c.q, symbol: c.symbol }))) });
 }
 fs.writeFileSync(path.join(out, "truth.json"), JSON.stringify(truth));
 const all = truth.flatMap((t) => t.bars.flat().map((c) => c.symbol));

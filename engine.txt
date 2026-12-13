@@ -15337,6 +15337,45 @@ async function readChordPage(img, run, opts = {}) {
   return { layout, reads: kr };
 }
 
+/* Scan's "Auto" book style (2026-12-13): which of the two chord readers to trust for a document, from the
+ * readers' own confidence. The printed reader runs first; only when it is unsure on too many chords
+ * (`secondNeeded`) does the hand-copied reader run, and its reading is kept when it is sure on MORE chords.
+ * Pure; `pages` are readChordPage results ({ layout, reads }). Thresholds: scripts/chord-ocr/bench_auto.mjs. */
+const CHORD_READER_AUTO = { sure: 0.8, minShare: 0.85, minChords: 4 };
+function chordReadConfidence(pages, sure = CHORD_READER_AUTO.sure) {
+  let n = 0, s = 0;
+  for (const p of pages || []) for (const r of (p && p.reads) || []) if (r && r.name) { n++; if (r.prob >= sure) s++; }
+  return { n, sure: s, share: n ? s / n : 0 };
+}
+/* Scan review corrections kept per page file (2026-12-13): a plain map key → { fix, ovr, at }, newest kept.
+ * `key` = the file's SHA-256 + the reading it belongs to (box indices are only stable for one reader / the text
+ * layer). An entry with no corrections is removed. Pure: returns a new map, never mutates `store`. */
+const SCAN_CORRECTIONS_MAX = 40;
+function scanCorrectionsUpdate(store, key, entry, { max = SCAN_CORRECTIONS_MAX, now = Date.now() } = {}) {
+  const out = { ...(store && typeof store === "object" ? store : {}) };
+  const empty = !entry || (!Object.keys(entry.fix || {}).length && !Object.keys(entry.ovr || {}).length);
+  if (empty) delete out[key]; else out[key] = { fix: { ...(entry.fix || {}) }, ovr: { ...(entry.ovr || {}) }, at: now };
+  const keys = Object.keys(out).sort((x, y) => ((out[y] && out[y].at) || 0) - ((out[x] && out[x].at) || 0));
+  for (const k of keys.slice(max)) delete out[k];
+  return out;
+}
+function scanCorrectionsFor(store, key) {
+  const e = store && typeof store === "object" ? store[key] : null;
+  if (!e || typeof e !== "object") return null;
+  const obj = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : {});
+  const fix = Object.fromEntries(Object.entries(obj(e.fix)).filter(([k, v]) => /^\d+\.\d+$/.test(k) && typeof v === "string"));
+  const ovr = Object.fromEntries(Object.entries(obj(e.ovr)).filter(([, v]) => typeof v === "string"));
+  return Object.keys(fix).length || Object.keys(ovr).length ? { fix, ovr } : null;
+}
+function chordReaderAuto(printed, hand = null, opts = {}) {
+  const o = { ...CHORD_READER_AUTO, ...opts };
+  const a = chordReadConfidence(printed, o.sure);
+  const secondNeeded = a.n < o.minChords || a.share < o.minShare;
+  if (!secondNeeded || !hand) return { style: "printed", secondNeeded, printed: a, hand: null };
+  const b = chordReadConfidence(hand, o.sure);
+  return { style: b.sure > a.sure ? "hand" : "printed", secondNeeded, printed: a, hand: b };
+}
+
 
 /* ============================ PDF TEXT LAYER — chord symbols from a digital score PDF ============================
  * Vector-first (docs/UG-PRO-PDF-CALIBRATION.md). An exported score PDF — Ultimate Guitar "Pro" / Official tab, which
@@ -16452,6 +16491,6 @@ export {
   scoreToGridSVG,
   transcribeDrumEvents, DRUM_CLASSES, DRUM_PIECE_CLASS, DRUM_NOTATION,
   drumLikeness, OAF_DRUMS, OAF_DRUM_PIECES, oafDrumLogMel, oafDrumInput, oafDrumWindows, oafDrumHits, transcribeDrumsWithModel,
-  CHORD_OCR, _ocrAdaptiveInk, _ocrStaves, _ocrBarlines, _ocrLeadBand, _ocrComponents, _ocrChordRow, chordPageLayout, chordOcrInput, ctcBeam, chordFromWritten, chordOcrRead, chordOcrNumber, _ocrAnchorBars, _ocrPlace, _ocrSystems, _ocrIsGrid, chordPageScore, chordChartScore, chordChartVoicing, chordChartWithOverrides, readChordPage, ocrReviewItems,
+  CHORD_OCR, _ocrAdaptiveInk, _ocrStaves, _ocrBarlines, _ocrLeadBand, _ocrComponents, _ocrChordRow, chordPageLayout, chordOcrInput, ctcBeam, chordFromWritten, chordOcrRead, chordOcrNumber, _ocrAnchorBars, _ocrPlace, _ocrSystems, _ocrIsGrid, chordPageScore, chordChartScore, chordChartVoicing, chordChartWithOverrides, readChordPage, CHORD_READER_AUTO, chordReadConfidence, chordReaderAuto, SCAN_CORRECTIONS_MAX, scanCorrectionsUpdate, scanCorrectionsFor, ocrReviewItems,
   EDIT_HANDOFF_KEY, EDIT_HANDOFF_URL, buildEditEnvelope,
 };
