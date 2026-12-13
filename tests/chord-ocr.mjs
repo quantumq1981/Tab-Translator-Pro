@@ -413,8 +413,9 @@ expect(LR.tokens.filter((t) => t.staff === 1).length === 1 && LR.tokens.find((t)
   expect(/ocrReviewItems\(pages, fix\)/.test(scan) && /function ScanReviewRow/.test(scan) && /onPointerMove=\{move\}/.test(scan) && /touchAction: "pan-y"/.test(scan), "every chord is listed for review with swipe rows (pointer events, vertical scroll kept)");
   expect(/d\.dx > 70\) onApprove\(\)/.test(scan) && /d\.dx < -70\) onReject\(\)/.test(scan), "swipe right approves, swipe left marks not-a-chord");
   expect(/Approve all sure/.test(scan) && /Approve selected/.test(scan) && /type="checkbox"/.test(scan) && /To check \(/.test(scan) && /↶ Undo/.test(scan), "bulk approve (all sure / ticked), the To-check filter and Undo");
-  expect(/const applyFix = /.test(scan) && (scan.match(/setFix\((?!\{\}\))/g) || []).length <= 3, "every change to the readings goes through applyFix (undoable); only a new read resets them");
+  expect(/const applyFix = /.test(scan) && (scan.match(/setFix\((?!\{\}\))/g) || []).length <= 4, "every change to the readings goes through applyFix (undoable); only a new read resets them (or brings back its saved corrections)");
   expect(/_usePref\("ttp:scanStyle", "auto"/.test(scan) && /\["auto", "Auto"\]/.test(scan) && /chordReaderAuto\(res\.pages\)/.test(scan) && /if \(pick\.secondNeeded\)/.test(scan) && /chordReaderAuto\(res\.pages, res2\.pages\)/.test(scan), "Auto (default): printed reader first, the hand-copied one only when the engine rule asks, its reading kept when the rule picks it");
+  expect(/fileKeyRef\.current = await _scanFileKey\(bytes, f\.name\)/.test(scan) && /restoreFix\(chosen\)/.test(scan) && /restoreFix\("text"\)/.test(scan) && /if \(fixKeyRef\.current\) _scanFixPut\(fixKeyRef\.current, \{ fix, ovr \}\); \}, \[fix, ovr\]\)/.test(scan) && (scan.match(/fixKeyRef\.current = "";/g) || []).length >= 3, "corrections are kept per file (SHA-256) + reading and restored; nothing is saved until the reading's own corrections are loaded");
   expect(/Hand-copied \(Real Book\)/.test(scan) && /style: w, onStall/.test(scan) && /↻ Read again as/.test(scan) && /imgsRef\.current = imgs/.test(scan), "Book style picker (Auto default, remembered), the style is sent to the reader, one-tap re-read with the other reader on the same images");
   const dec = ui.slice(ui.indexOf("const decodeRef = useRef(null)"), ui.indexOf("const selectPart = "));
   expect(/env\.intent === "link" \|\| env\.intent === "scan"/.test(dec) && /d\.intent === "scan" \|\| sniffFile\(d\.bytes, d\.filename\)\.kind === "image"/.test(dec) && /openAsScan\(new File\(\[d\.bytes\], d\.filename\)\)/.test(dec), "ttp:decode:v1 intent \"scan\" (or any picture) opens in Scan");
@@ -423,6 +424,17 @@ expect(LR.tokens.filter((t) => t.staff === 1).length === 1 && LR.tokens.find((t)
 }
 
 
+
+{ // Scan review corrections kept per page file + reading
+  const st0 = { old: { fix: { "0.1": "C" }, ovr: {}, at: 1 } };
+  const st1 = E.scanCorrectionsUpdate(st0, "h:printed", { fix: { "0.2": "Bb7", "1.0": "" }, ovr: { "3.0": "F" } }, { now: 5 });
+  expect(st0.old.at === 1 && !st0["h:printed"] && st1["h:printed"].at === 5 && st1.old, "update returns a new map (input untouched), keeps other files");
+  expect(JSON.stringify(E.scanCorrectionsFor(st1, "h:printed")) === JSON.stringify({ fix: { "0.2": "Bb7", "1.0": "" }, ovr: { "3.0": "F" } }), "a stored entry reads back, \"not a chord\" (empty) kept");
+  expect(!E.scanCorrectionsUpdate(st1, "h:printed", { fix: {}, ovr: {} })["h:printed"], "an entry with nothing corrected is removed");
+  let big = {}; for (let i = 0; i < 50; i++) big = E.scanCorrectionsUpdate(big, "k" + i, { fix: { "0.0": "C" } }, { now: i, max: 40 });
+  expect(Object.keys(big).length === 40 && big.k49 && !big.k9 && big.k10, "only the newest 40 files are kept");
+  expect(E.scanCorrectionsFor({ x: { fix: { "0.1": 7, bad: "C", "2.3": "Am" }, ovr: [1] } }, "x").fix["2.3"] === "Am" && !("bad" in E.scanCorrectionsFor({ x: { fix: { bad: "C", "1.1": "D" } } }, "x").fix) && E.scanCorrectionsFor({ x: { fix: { "0.1": 7 } } }, "x") === null && E.scanCorrectionsFor(null, "x") === null, "a damaged stored entry is filtered, never thrown on");
+}
 { // Scan "Auto": the engine rule (thresholds measured: scripts/chord-ocr/bench_auto.mjs)
   const pg = (probs) => [{ reads: probs.map((p) => (p == null ? null : { name: "C", prob: p })) }];
   const sure = pg([0.99, 0.95, 0.9, 0.97, 0.99]), shaky = pg([0.99, 0.5, 0.4, 0.6, 0.9, 0.3]);

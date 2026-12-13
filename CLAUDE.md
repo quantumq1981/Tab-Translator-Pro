@@ -4651,3 +4651,14 @@ song-disjoint split (`gen_leads.mjs` now uses `songSplits` — was index parity)
 printed pages 100 / 100 for all three, Auto never asked (0 / 35); Kalam pages printed 98.0 / 98.7 → Auto 99.1 / 98.7;
 Schoolbell 99.2 / 98.1 → 99.7 / 98.7. **Limit:** rendered handwriting fonts are not real hand-copied books — the Real Book's
 gap (hand 53 / 62 vs printed 40 / 62) comes from raised suffixes and hand-drawn 7s; real pages remain the open check.
+
+### Scan corrections are kept (2026-12-13)
+
+Every correction in Scan's review list or on its chart (approve, fix, "not a chord", ✎ Edit, Undo) is saved per page
+file + reading: key = the file's SHA-256 + `printed` / `hand` / `text` (box indices only hold for one reading), in
+`localStorage["ttp:scanFix:v1"]` (newest 40 files; best-effort). Opening the same page again — from Scan, Open or a
+Chord Sheet Maker handoff — brings them back ("N earlier corrections restored"). Engine (pure): `scanCorrectionsUpdate`
+(new map, empty entry removed, newest 40 kept), `scanCorrectionsFor` (a damaged entry is filtered, never thrown on).
+Nothing is saved until a reading's own corrections are loaded (`fixKeyRef`), so a reset can't wipe them. Guards:
+`tests/chord-ocr.mjs`; browser: `bench/scanhandoff-e2e.mjs` (reject a chord, reopen → it stays rejected).
+These saved corrections are also the training labels for item 2 (retraining the reader) once real hand-copied pages exist.

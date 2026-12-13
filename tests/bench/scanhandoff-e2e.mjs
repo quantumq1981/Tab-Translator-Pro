@@ -80,6 +80,17 @@ const labels = await page.locator("button[title] > span").evaluateAll((els) => e
 const hit = CHORDS.filter((c, i) => labels.includes(c)).length;
 if (!arg("image")) ok(`painted chords read (${hit}/${new Set(CHORDS).size} names seen)`, hit >= 0.75 * CHORDS.length, labels);
 ok("the envelope was used once (key cleared, ?import gone)", (await page.evaluate(() => localStorage.getItem("ttp:decode:v1"))) === null && !/import=/.test(page.url()));
+// item 5: a correction is kept for this file — swipe the first review row to "not a chord", open the same page again
+const rows = page.locator('input[type="checkbox"][aria-label^="select bar"]');
+const n0 = await rows.count();
+const body = rows.first().locator(".."); await body.scrollIntoViewIfNeeded();
+const bb = await body.boundingBox(), y = bb.y + bb.height / 2, x = bb.x + bb.width / 2;
+await page.mouse.move(x, y); await page.mouse.down(); for (let k = 1; k <= 8; k++) await page.mouse.move(x - (140 * k) / 8, y); await page.mouse.up();
+await page.waitForTimeout(300);
+await page.locator('input[type="file"]').first().setInputFiles(IMG);
+const back = page.getByText(/1 earlier correction restored/);
+await back.waitFor({ timeout: 120000 }).catch(() => {});
+ok("a correction made in Scan comes back when the same page is opened again", await back.isVisible(), { rowsBefore: n0, rowsAfter: await rows.count() });
 ok("no page errors", errors.length === 0, errors.slice(0, 3));
 if (off.blocked && off.blocked.length) console.log("blocked:", [...new Set(off.blocked)].slice(0, 8));
 await browser.close(); server.close();
