@@ -4677,3 +4677,11 @@ rendered pages (printed + Kalam + Schoolbell). **Measured on the document it was
 on one document; it needs more real hand-style pages. Of the owner's other uploads, UG Pro PDFs read 100 % from their
 text layer; Wild Night and My Old School / Peg are iPhone scans of PRINTED books (no truth yet); Breezin, Kid Charlemagne
 and What You Won't Do are tab only (no chord symbols).
+**Real hand-style parts measured (2026-12-13, dev split only — test not read yet):** seven more of the owner's Finale
+jazz-font parts, truth built from their own text layer (`scripts/chord-ocr/truth_from_finale.mjs`, exact on Beginnings).
+Right / precision on dev — Shining Star: printed 62.0 / 67.0, hand 33.3 / 34.0; Sweet Thing: printed 14.1 / 54.5,
+hand 38.8 / 73.3; Soul Vaccination: printed 31.4 / 42.1, hand 33.3 / 34.7. Auto followed the hand reader on all three
+(right on Sweet Thing, wrong on Shining Star). The case rule changes nothing on them. Real dense hand-style parts read far
+worse than the Real Book page suggested; many extras (chords read from non-chord marks). **These files are digital:
+their text layer holds every chord exactly** — reading Finale jazz-font text layers in Scan (as UG Pro PDFs are) is the
+bigger lever for them than retraining the OCR.
