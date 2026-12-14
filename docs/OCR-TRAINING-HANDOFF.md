@@ -1,0 +1,90 @@
+# Handoff: training Scan's chord reader on more books with a chord text layer
+
+For: the next agent (Codex or Claude). Repo: `quantumq1981/Tab-Translator-Pro`. Written 2026-12-14.
+Read `CLAUDE.md` (sections "Scan 📷", "Scan's hand-copied reader retrained on real pages") and
+`docs/OMR-PLAN.md` ("Real hand-copied pages for training") first.
+
+## Goal
+
+The owner has hundreds of PDF songbooks whose chord symbols are stored as **text** in the PDF (a "chord text
+layer"), drawn in a hand-copied or printed chord font. The page image shows the chord as drawn, and the text layer
+says exactly which chord it is and where. So every chord on every page is a free, exactly labelled training crop.
+Use them to retrain Scan's two chord readers (the small CTC models in `models/chord-ocr/`) so they read scanned and
+photographed pages better.
+
+This was done once already (PR #201) with the Real Pop Book: 3,150 real crops. On the Berklee Real Book test pages
+the hand-copied reader went from 63.9 % to **87.6 %** of chords read right (precision 66.1 → 87.8 %), with held-out
+fonts unchanged (93.8 → 93.5).
+
+## Hard rules
+
+- **Never commit a book page, PDF, or crop image.** They are the owner's copies of published books. Commit only
+  scripts, truth JSON (chord names + positions) and the retrained `.onnx` model.
+- **Song-disjoint split.** Every page of one song sits on one side (train or validation). Never tune on test pages.
+  The Berklee test file `truth/berklee-real-book-pp40-99-test.json` is read ONCE, at the end.
+- **The default reader stays "printed"** unless a new reader passes the gate below. Two readers ship:
+  `chord-ocr.onnx` (printed, default) and `chord-ocr-hand.onnx` (hand-copied). SHA-256 pins for both live in
+  `chord-ocr-core.js` (`CHORD_OCR_MODELS`) — update the pin when a model file changes, or the app refuses it.
+- Keep `npm test` (in `tests/`) green. `tests/chord-ocr.mjs` checks the pins against the committed files.
+
+## The pipeline (all in `scripts/chord-ocr/`, see its README "Real crops from the owner's books")
+
+1. **Read the chord text layer** → pages at 1500 px + `chords.json` (each chord: page, text, box).
+   - `pop_truth.py <book.pdf> <out_dir>` does this for Hal Leonard's hand-copied **MoiraChd** fonts (PyMuPDF).
+     It decodes that font's glyph codes to chord text. **A book in another chord font needs its own decoding
+     table** — check the font names first (`pdffonts book.pdf`) and look at a few chords by eye.
+   - `truth_from_finale.mjs` does the same for Finale **Jazz / JazzText** parts (lowercase root letters + quality
+     items + music-font accidentals). Since 2026-12-14 the app itself reads those PDFs from the text layer
+     (`_pdfJazzChordFont` / `_pdfJazzChordWords` in `engine.tsx`), so they're a second source of exact labels.
+   - **Check before trusting a book:** render 2–3 pages and compare the decoded chords with the picture. A wrong
+     glyph table poisons the whole book.
+2. **Cut labelled crops**: `node export_pop.mjs <out_dir>/chords.json ../../models/chord-ocr/chord-ocr-hand.onnx <out_dir> <crops_dir>`
+   (crops cut the way Scan cuts them, label = the chord as drawn, `""` = not a chord).
+3. **Split by song**: `python split_real.py real_dev <crops_dir> [...]` → `train.json` / `val.json` per folder.
+   It was written for the Berklee + Real Pop Book folders (it holds their validation page lists); for a new book,
+   add its validation pages to it (by song, ~15–20 % of songs) rather than splitting at random.
+4. **Fine-tune from the shipped weights**:
+   ```sh
+   python from_onnx.py ../../models/chord-ocr/chord-ocr-hand.onnx base-hand.pt   # exact PyTorch weights from the int8 ONNX
+   CHORD_OCR_FONTS=fonts WEIGHTS=0.35,0.65 python finetune_real.py 2000 hand-real.pt base-hand.pt \
+       real_dev/train.json,pop_crops/train.json,<new>/train.json \
+       real_dev/val.json,pop_crops/val.json,<new>/val.json
+   python export.py hand-real_<best step>.pt chord-ocr-hand.onnx --int8
+   ```
+   `finetune_real.py` mixes ~40 % real crops with the synthetic set and distils on the synthetic mix so the
+   reader doesn't forget printed fonts. The last run took ~11 min on 4 CPU cores for 2,000 steps; more books =
+   more steps. `fonts/` comes from `fetch_fonts.sh`. `WEIGHTS` = sampling weight per training list (one per list).
+5. **Pick the checkpoint on validation only**, then run the gate.
+
+## The gate (all must pass before shipping)
+
+| Check | How | Must be |
+|---|---|---|
+| Berklee **test** pages | `node bench_page.mjs truth/berklee-real-book-pp40-99-test.json <model> <pages>` (read once) | ≥ 87.6 % right (the current reader) |
+| Held-out hand fonts | `eval_crops.mjs` / `holdout.py` on the held-out-font set | ≥ 93.0 % (now 93.5) |
+| Rendered printed pages | `bench_auto.mjs` (verovio pages, song-disjoint) | no drop vs. current |
+| Printed rock-book scans | Auto keeps the printed reader on most (now 8 / 10) | no drop |
+| `npm test` | in `tests/` | green, with the new SHA-256 pinned |
+
+For the **printed** reader (`chord-ocr.onnx`) the same recipe applies with `chord-ocr.onnx` as the base, but it is
+the default reader, so its bar is higher: rendered dev P/R ≥ 98.5 and no loss on any real page set.
+
+## Known traps (measured — don't re-derive)
+
+- The Real Book reading swings a lot between training runs and steps; judge on validation pages from several books,
+  not one page.
+- Digit-only negatives ("1/2", "(3)", "8va" as empty labels) cost −1 point on held-out hands; the chord grammar already
+  rejects rootless digits. Don't add them.
+- A raised flat cut into its own box on scanned printed books is a layout problem, not a reader problem — retraining
+  won't fix it.
+- All-caps charts ("BM7" = B minor 7, "MA7" = major 7) are handled after reading by `chordReadsCaseConvention`; label
+  crops **as drawn**, not normalised.
+- Scan's Auto (`chordReaderAuto`) picks between the two readers by how many chords each is sure of; a much more
+  confident hand reader shifts that choice — re-run `bench_auto.mjs`.
+
+## When done
+
+- Update `models/chord-ocr/NOTICE` (what it was trained on, no book text), the pin in `chord-ocr-core.js`,
+  `CLAUDE.md` (a short dated section with the measured numbers) and `docs/OMR-PLAN.md`.
+- Add the new book's split pages to `split_real.py` so the lists are reproducible.
+- Work on a branch, open a PR, and report the gate table with before → after numbers.
