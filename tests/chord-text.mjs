@@ -36,6 +36,8 @@ ok(b.title === "Demo", "ChordPro {title} read");
 
 ok(E.chordTextToScore("Add a cab, bad bee\nAce of the gem") === null, "plain lyrics → no chart");
 ok(E.chordTextToScore("") === null && E.chordTextToScore(null) === null, "empty input → null");
+const c = E.chordTextToScore("C\n| % |\nG\n| N.C. |\nN.C.\n[D Em_A]");
+ok(c && bars(c) === "C | C | G | — | — | D | Em A", "a line of only % or N.C. bars, and a spaced bracket run → " + (c && bars(c)));
 const tp = E.transposeScore(a, 2, true);
 ok(tp.bars[0].events[0].symbol === "D", "chart transposes (written chords move as text)");
 

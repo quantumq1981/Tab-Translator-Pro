@@ -4729,6 +4729,6 @@ two rows — that repo isn't attached to this session). No behaviour change here
 The Lyrics import (paste or a `.cho`/`.crd`/`.pro`/UG text file) now also shows the text's chords as a chart
 (`chordTextToScore(text, {title})`, engine, pure): ChordPro inline `[C]` tags and chords-over-lyrics chord lines,
 `{title}`, `{soc}`/`{sov}`/`[Verse]`/bare section labels, `{sot}…{eot}` skipped. No `|` in a line = one chord a bar;
-`| C G | % |` = chords sharing a bar (beats 1 and 3 in 4/4), `%` repeats the bar, a line of `N.C.` = a no-chord bar;
+`| C G | % |` = chords sharing a bar (beats 1 and 3 in 4/4), `%` repeats the bar (also on a line of its own), `N.C.` = a no-chord bar, `[C Em]` = two bars, `[G_C]` = one;
 4/4 assumed. Built on `chordChartScore`, so chords are `written` (Pro keeps them, transpose moves the text) and the
 chart has every ChordPanel export + handoff. Plain lyrics → null (no chart). Guard: `tests/chord-text.mjs`.

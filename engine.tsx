@@ -3073,13 +3073,15 @@ function chordTextToScore(text, opts = {}) {
     if (brk && !isChordBracket(brk[1].trim())) { pending = _cleanLabel(brk[1].trim()); continue; }
     if (/\[[^\]]*\]/.test(line)) {                        // ChordPro: inline [chord] tags (or a [G_C] beat)
       for (const m of line.matchAll(/\[([^\]]*)\]/g)) {
-        const parts = m[1].trim().split(/_/).map(chordOf).filter(Boolean);
-        addBar(parts);
+        // "_" joins chords into one bar ([G_C]); spaces separate bars ([C Em Bb F])
+        for (const grp of m[1].trim().split(/\s+/)) addBar(grp.split(/_/).map(chordOf).filter(Boolean));
       }
       continue;
     }
-    if (/^(N\.?C\.?\s*)+$/i.test(trimmed)) { addBar([chordOf("N.C.")]); continue; }   // a line of only N.C.
-    if (isChordLine(line)) {                             // chords-over-lyrics chord line
+    // a chord line: chords over lyrics, or bars of chords / % / N.C. only (isChordLine needs a real chord)
+    const barOnly = trimmed.split(/\s+/).every((t) => /^(\||\|\||:\||\|:|%|N\.?C\.?)$/i.test(t))
+      && /%|N\.?C/i.test(trimmed);
+    if (barOnly || isChordLine(line)) {                             // chords-over-lyrics chord line
       const toks = trimmed.split(/\s+/);
       if (toks.some((t) => /^(\||\|\||:\||\|:)$/.test(t))) {
         let cur = [];
