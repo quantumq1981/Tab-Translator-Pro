@@ -4706,3 +4706,9 @@ A Capital S (its D roots are not text), The Chicken (piano grand staff: chords b
 font), Europa / Cantaloupe Island (capital roots, a lowercase slash bass "Cm7/f" stays unread). Revelation reads 44/56
 against all three of its GP files on main too — older than this change, not investigated. Guards: `tests/pdf-text.mjs`
 "jazz font" block (synthetic Finale page; 5 mutations, all caught).
+
+## FAMILY-DESIGN: W5 / W6 rows (2026-12-14)
+
+Chord Sheet Maker shipped W5 (Type chords, Ask) and W6 (live mic, recorded audio → tab) on 2026-12-13 and added their
+rows to `docs/FAMILY-DESIGN.md` §5; this repo's copy now matches it byte for byte again (Pro's copy still needs the same
+two rows — that repo isn't attached to this session). No behaviour change here.
