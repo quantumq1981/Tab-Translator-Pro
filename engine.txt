@@ -3029,6 +3029,81 @@ function parseLyrics(text, opts = {}) {
   return parsed;
 }
 
+/** A chord chart from chords-over-lyrics (Ultimate Guitar text, chordsheet.com) or ChordPro text — the chords
+ *  parseLyrics strips, kept. A lyric sheet has no bar lines, so each chord is one bar (the chart convention), except
+ *  where the text writes bars: on a chord line with "|" the chords between two bar lines share one bar. "%" repeats the
+ *  bar before, N.C. is no chord, {sot}…{eot} tab blocks and lyric words are skipped. Section headers ([Verse], {soc},
+ *  a bare "Chorus" line, {c: Chorus}) label the next bar. → the chordChartScore shape (source "chart", 4/4), or null
+ *  when the text holds no chord. opts: { title, tempo }. */
+function chordTextToScore(text, opts = {}) {
+  const lines = String(text == null ? "" : text).replace(/\r\n?/g, "\n").split("\n");
+  const bars = [];
+  let inTab = false, pending = null, title = opts.title || null;
+  const name = (t) => { const w = chordFromWritten(t); return w ? w.name : t; };
+  const addBar = (chords) => {
+    if (!chords.length) return;
+    const n = chords.length;
+    const bar = { number: bars.length + 1, timeSig: [4, 4], melody: [], chords: chords.map((c, k) => ({ ...c, x: k / n })) };
+    if (pending) { bar.section = pending; pending = null; }
+    bars.push(bar);
+  };
+  const chordOf = (t) => {
+    if (/^N\.?C\.?$/i.test(t)) return { symbol: "—", midis: [], noChord: true };
+    if (!isChordToken(t)) return null;
+    const sym = name(t);
+    return { symbol: sym, midis: chordChartVoicing(sym) || [] };
+  };
+  const repeatLast = () => { const b = bars[bars.length - 1]; if (b) addBar(b.chords.map((c) => ({ symbol: c.symbol, midis: c.midis, noChord: c.noChord }))); };
+  for (const line of lines) {
+    const trimmed = line.trim();
+    const dir = trimmed.match(/^\{\s*([a-z_]+)\s*(?::\s*(.*?))?\s*\}$/i);
+    if (dir) {
+      const d = dir[1].toLowerCase(), val = (dir[2] || "").trim();
+      if (d === "sot" || d === "start_of_tab") inTab = true;
+      else if (d === "eot" || d === "end_of_tab") inTab = false;
+      else if ((d === "title" || d === "t") && !title) title = val || null;
+      else if (d === "sov" || d === "start_of_verse") pending = val || "Verse";
+      else if (d === "soc" || d === "start_of_chorus") pending = val || "Chorus";
+      else if (d === "sob" || d === "start_of_bridge") pending = val || "Bridge";
+      else if ((d === "comment" || d === "c" || d === "ci" || d === "cb") && val && _isBareSectionLabel(val)) pending = _cleanLabel(val);
+      continue;
+    }
+    if (inTab || !trimmed) continue;
+    const brk = trimmed.match(/^\[([^\]]+)\]$/);
+    if (brk && !isChordBracket(brk[1].trim())) { pending = _cleanLabel(brk[1].trim()); continue; }
+    if (/\[[^\]]*\]/.test(line)) {                        // ChordPro: inline [chord] tags (or a [G_C] beat)
+      for (const m of line.matchAll(/\[([^\]]*)\]/g)) {
+        // "_" joins chords into one bar ([G_C]); spaces separate bars ([C Em Bb F])
+        for (const grp of m[1].trim().split(/\s+/)) addBar(grp.split(/_/).map(chordOf).filter(Boolean));
+      }
+      continue;
+    }
+    // a chord line: chords over lyrics, or bars of chords / % / N.C. only (isChordLine needs a real chord)
+    const barOnly = trimmed.split(/\s+/).every((t) => /^(\||\|\||:\||\|:|%|N\.?C\.?)$/i.test(t))
+      && /%|N\.?C/i.test(trimmed);
+    if (barOnly || isChordLine(line)) {                             // chords-over-lyrics chord line
+      const toks = trimmed.split(/\s+/);
+      if (toks.some((t) => /^(\||\|\||:\||\|:)$/.test(t))) {
+        let cur = [];
+        for (const t of toks) {
+          if (/^(\||\|\||:\||\|:)$/.test(t)) { addBar(cur); cur = []; continue; }
+          if (t === "%") { repeatLast(); continue; }
+          const c = chordOf(t); if (c) cur.push(c);
+        }
+        addBar(cur);
+      } else {
+        for (const t of toks) { if (t === "%") { repeatLast(); continue; } const c = chordOf(t); if (c) addBar([c]); }
+      }
+      continue;
+    }
+    if (_isBareSectionLabel(trimmed)) pending = _cleanLabel(trimmed);
+  }
+  if (!bars.some((b) => b.chords.some((c) => !c.noChord))) return null;
+  const sc = chordChartScore(bars, { title: title || "", tempo: opts.tempo || 100 });
+  sc.fromText = true; sc.title = title || null;
+  return sc;
+}
+
 // Render a parsed lyric structure to a clean plain-text sheet: optional title,
 // UPPERCASE section headers, a blank line between stanzas and between sections.
 function lyricsToText(parsed) {
@@ -16434,7 +16509,7 @@ export {
   _trimEdges,
   _cleanLabel,
   _isBareSectionLabel,
-  parseLyrics,
+  parseLyrics, chordTextToScore,
   lyricsToText,
   VOICING_DICT_KEYS,
   CHORD_SUFFIX_ALIASES,
