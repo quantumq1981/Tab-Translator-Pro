@@ -4150,6 +4150,17 @@ Guards: `tests/pdf-text.mjs` (in `npm test`, synthetic PDF.js pages, mutation-te
   step (spec §8); CSMPN carries one `Time:` header (meter changes reach MusicXML / the chart, not CSMPN); a
   multi-bar rest at the very end counts as one bar.
 
+### Scan's hand-copied reader retrained on real pages (2026-12-14)
+
+The owner's Real Pop Book PDF carries its chords as text in Hal Leonard's hand-copied MoiraChd fonts:
+`scripts/chord-ocr/pop_truth.py` decodes them and `export_pop.mjs` labels 3,150 real crops by position; 110 more
+from hand-read Berklee Real Book pages (`export_real.mjs`, truth `truth/berklee-real-book-pp40-99-{dev,test}.json`,
+split by song). `finetune_real.py` (40 % real crops, distillation on the synthetic mix) → `chord-ocr-hand.onnx`
+(SHA-256 `f41798a2…7802`). Berklee test pages, read once: chord right 63.9 → **87.6 %**, precision 66.1 → **87.8 %**;
+held-out fonts 93.8 → 93.5. The printed reader is unchanged; Auto keeps it on 8 of 10 printed rock-book scans.
+Pages stay out of the repo. Not fixed: a raised flat cut as its own box on scanned printed books.
+Write-up: docs/OMR-PLAN.md "Real hand-copied pages for training".
+
 ## Path B (notation) — not built; plan in `docs/OMR-PLAN.md`
 
 Raster input (a photo or scanned page) needs an OMR model, kept SEPARATE from the Path A parser.

@@ -76,6 +76,20 @@ The truth files hold only the chord symbols per system (the pages are the owner'
 are not in the repo); each file's `source` says how to render the PDF so the staff positions match. Checkpoints were
 chosen on the Real Book page 2 only; page 1 is the held-out read.
 
+## Real crops from the owner's books (2026-12-14)
+
+```sh
+python pop_truth.py <real-pop-book.pdf> pop_pages                       # pages at 1500 px + chords.json (PyMuPDF)
+node export_pop.mjs pop_pages/chords.json ../../models/chord-ocr/chord-ocr-hand.onnx pop_pages pop_crops
+node export_real.mjs truth/berklee-real-book-pp40-99-dev.json ../../models/chord-ocr/chord-ocr-hand.onnx <pages> real_dev
+python from_onnx.py ../../models/chord-ocr/chord-ocr-hand.onnx base-hand.pt
+CHORD_OCR_FONTS=fonts WEIGHTS=0.35,0.65 python finetune_real.py 2000 hand-real.pt base-hand.pt \
+    real_dev/train.json,pop_crops/train.json real_dev/val.json,pop_crops/val.json   # ~11 min, 4 CPU cores
+python export.py hand-real_1250.pt chord-ocr-hand.onnx --int8
+```
+`train.json` / `val.json` are lists of `{crop, label}` (label as drawn, "" = not a chord) split by song; check the
+labels on a contact sheet first. Results and the split: docs/OMR-PLAN.md "Real hand-copied pages for training".
+
 ## Digital score PDFs (Ultimate Guitar "Pro", MuseScore exports)
 
 `bench_pdf_text.mjs` reads a PDF from its text layer (engine `pdfChordPages`) and scores it against the Guitar Pro file
