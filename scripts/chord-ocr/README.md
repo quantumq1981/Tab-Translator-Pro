@@ -82,13 +82,16 @@ chosen on the Real Book page 2 only; page 1 is the held-out read.
 python pop_truth.py <real-pop-book.pdf> pop_pages                       # pages at 1500 px + chords.json (PyMuPDF)
 node export_pop.mjs pop_pages/chords.json ../../models/chord-ocr/chord-ocr-hand.onnx pop_pages pop_crops
 node export_real.mjs truth/berklee-real-book-pp40-99-dev.json ../../models/chord-ocr/chord-ocr-hand.onnx <pages> real_dev
+python split_real.py real_dev pop_crops     # train.json / val.json by song + the hand corrections
 python from_onnx.py ../../models/chord-ocr/chord-ocr-hand.onnx base-hand.pt
 CHORD_OCR_FONTS=fonts WEIGHTS=0.35,0.65 python finetune_real.py 2000 hand-real.pt base-hand.pt \
     real_dev/train.json,pop_crops/train.json real_dev/val.json,pop_crops/val.json   # ~11 min, 4 CPU cores
 python export.py hand-real_1250.pt chord-ocr-hand.onnx --int8
 ```
-`train.json` / `val.json` are lists of `{crop, label}` (label as drawn, "" = not a chord) split by song; check the
-labels on a contact sheet first. Results and the split: docs/OMR-PLAN.md "Real hand-copied pages for training".
+`train.json` / `val.json` are lists of `{crop, label}` (label as drawn, "" = not a chord), split by song by `split_real.py`
+(Berklee p-20 + p-37 and Real Pop Book p-107 on = validation), which also applies the hand corrections checked on a
+contact sheet (`truth/berklee-real-book-pp40-99-dev-crops.json`: 8 merged boxes dropped, 7 words kept as not-a-chord, 3
+relabelled as drawn). It reproduces the 2026-12-14 lists byte for byte (110 / 65, 2,581 / 569). Results and the split: docs/OMR-PLAN.md "Real hand-copied pages for training".
 
 ## Digital score PDFs (Ultimate Guitar "Pro", MuseScore exports)
 

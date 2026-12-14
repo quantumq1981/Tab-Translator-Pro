@@ -1,0 +1,27 @@
+{
+ "note": "Hand corrections to export_real.mjs's pairing of the Berklee Real Book dev pages (truth/berklee-real-book-pp40-99-dev.json), checked on a contact sheet 2026-12-14. Crop names are export_real.mjs's (page_system_box), from chord-ocr-hand.onnx before the 2026-12-14 retrain (SHA-256 905a861f\u2026bdd6) on pages rendered as the truth file says.",
+ "drop": [
+  "p-04_s1_05.png",
+  "p-06_s0_02.png",
+  "p-06_s2_03.png",
+  "p-11_s4_01.png",
+  "p-11_s4_04.png",
+  "p-18_s7_03.png",
+  "p-37_s7_01.png",
+  "p-37_s7_04.png"
+ ],
+ "notChord": [
+  "p-11_s6_07.png",
+  "p-18_s0_00.png",
+  "p-20_s1_00.png",
+  "p-37_s0_00.png",
+  "p-37_s6_04.png",
+  "p-37_s8_03.png",
+  "p-37_s8_05.png"
+ ],
+ "relabel": {
+  "p-04_s5_03.png": "(E-7b5",
+  "p-04_s5_04.png": "A7b13)",
+  "p-18_s7_01.png": "(G-7"
+ }
+}
