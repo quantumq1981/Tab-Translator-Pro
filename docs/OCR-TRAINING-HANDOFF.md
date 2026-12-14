@@ -35,10 +35,15 @@ fonts unchanged (93.8 → 93.5).
      table** — check the font names first (`pdffonts book.pdf`) and look at a few chords by eye.
    - `truth_from_finale.mjs` does the same for Finale **Jazz / JazzText** parts (lowercase root letters + quality
      items + music-font accidentals). Since 2026-12-14 the app itself reads those PDFs from the text layer
-     (`_pdfJazzChordFont` / `_pdfJazzChordWords` in `engine.tsx`), so they're a second source of exact labels.
+     (`_pdfJazzChordFont` / `_pdfJazzChordWords` in `engine.tsx`), so they're a second source of labels.
+     **Its output is NOT `chords.json`:** it writes a bench truth file (`pages` → systems → `[bar, chord]`, normalised
+     names, no boxes) — the same shape as the Berklee truth. So Finale books skip step 2's `export_pop.mjs` and go
+     through `export_real.mjs <truth.json> <model.onnx> <pagesDir> <outDir>` instead, which pairs each box the page
+     reader finds with the truth by reading (boxes that pair with nothing are kept as unlabelled "?"). Its labels are
+     the normalised names, not the chord as drawn — check a contact sheet before training, as was done for Berklee.
    - **Check before trusting a book:** render 2–3 pages and compare the decoded chords with the picture. A wrong
      glyph table poisons the whole book.
-2. **Cut labelled crops**: `node export_pop.mjs <out_dir>/chords.json ../../models/chord-ocr/chord-ocr-hand.onnx <out_dir> <crops_dir>`
+2. **Cut labelled crops** (books with a `chords.json` from step 1): `node export_pop.mjs <out_dir>/chords.json ../../models/chord-ocr/chord-ocr-hand.onnx <out_dir> <crops_dir>`
    (crops cut the way Scan cuts them, label = the chord as drawn, `""` = not a chord).
 3. **Split by song**: `python split_real.py real_dev <crops_dir> [...]` → `train.json` / `val.json` per folder.
    It was written for the Berklee + Real Pop Book folders (it holds their validation page lists); for a new book,
@@ -46,14 +51,16 @@ fonts unchanged (93.8 → 93.5).
 4. **Fine-tune from the shipped weights**:
    ```sh
    python from_onnx.py ../../models/chord-ocr/chord-ocr-hand.onnx base-hand.pt   # exact PyTorch weights from the int8 ONNX
-   CHORD_OCR_FONTS=fonts WEIGHTS=0.35,0.65 python finetune_real.py 2000 hand-real.pt base-hand.pt \
+   CHORD_OCR_FONTS=fonts WEIGHTS=0.35,0.65,0.5 python finetune_real.py 2000 hand-real.pt base-hand.pt \
        real_dev/train.json,pop_crops/train.json,<new>/train.json \
        real_dev/val.json,pop_crops/val.json,<new>/val.json
    python export.py hand-real_<best step>.pt chord-ocr-hand.onnx --int8
    ```
    `finetune_real.py` mixes ~40 % real crops with the synthetic set and distils on the synthetic mix so the
    reader doesn't forget printed fonts. The last run took ~11 min on 4 CPU cores for 2,000 steps; more books =
-   more steps. `fonts/` comes from `fetch_fonts.sh`. `WEIGHTS` = sampling weight per training list (one per list).
+   more steps. `fonts/` comes from `fetch_fonts.sh`. `WEIGHTS` = sampling weight per training list — **exactly one per list**, or a
+   mismatch stops training (`random.choices` ValueError); leave `WEIGHTS` unset for equal weights. The 0.5 for the new
+   book above is a starting guess; tune it on validation.
 5. **Pick the checkpoint on validation only**, then run the gate.
 
 ## The gate (all must pass before shipping)
