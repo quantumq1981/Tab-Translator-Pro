@@ -130,3 +130,27 @@ node ia_export.mjs cr_pages/words.json ../../models/chord-ocr/chord-ocr.onnx cr_
   (e.g. page 12 "Baby Hold On": D / Daug, correct).
 - So option 2 will yield few crops, and the `agree` tier is by construction crops the reader already reads right —
   useful only for robustness, not for teaching it new chords. Expect the `text` tier to be the interesting one.
+
+### Full run on the Classic Rock book (2026-12-14, printed reader `chord-ocr.onnx`)
+
+All 308 pages, ~4 min. Crops per tier: **agree 397 · alt 3 · text 23 · neg 51**.
+
+- `agree` labels checked on a sample: right (B/F#, D#m7, Gmaj7, D+ = Daug, B7/F#, Emsus …). Usable as training crops,
+  but the reader already reads them, so they add robustness, not new chords.
+- `text` + `alt` (26) checked one by one on a contact sheet: **the reader was right and the OCR text layer wrong in
+  about 15** (text "G#" / read G#m, "C" / C#m7, "Db" / Eb/Db, "E" / F#m, "Am" / Am7, "G" / G/B, "B" / Bb/C …).
+  The reader's real misses: **"add" chords** (F#m7add4, Eb(add Ab) read as nothing), a chord next to a segno sign
+  (Fmaj7), G/F with a fret grid under it, and boxes the layout cut in half (Gsus/, F/A, Bb/F) — a layout issue, not
+  the reader.
+- **Conclusion for this book:** its OCR text layer is less reliable than Scan's reader, so it can't teach the reader
+  new chords. Use the 397 `agree` crops (and the 51 `neg`) at a low weight for robustness on real scans, and fix the
+  `text` tier by hand (labels = what is drawn) if those ~10 real misses are wanted.
+- The crops are in the session scratch only (not in the repo); rerun the two commands above to rebuild them.
+
+### Suggested next steps (for whoever picks this up)
+1. Hand-check ~20 Classic Rock pages (different songs) as a scanned-printed **test set** (truth format as
+   `truth/berklee-real-book-pp40-99-test.json`); never train on those songs.
+2. Teach "add" chords: add `add` spellings to the synthetic renderer (`synth.py` / `synth_extra.py`) and retrain.
+3. Retrain the printed reader with the `agree` crops at a low weight; pass the gate above.
+4. Steely Dan book: same pipeline (`ia_words.py` + `ia_export.mjs`); Black Crowes book has no text layer — test set
+   material only.
