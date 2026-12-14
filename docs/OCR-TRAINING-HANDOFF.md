@@ -115,7 +115,8 @@ Scan's own reader agree. Tools (committed, `scripts/chord-ocr/`):
 - `ia_export.mjs <words.json> <model.onnx> <pagesDir> <outDir> [from to]` — runs Scan's page reader, cuts every box, and
   sorts it into tiers `agree` (safe) / `alt` (text chord among the reader's alternatives — check by eye) / `text`
   (text says chord, reader disagrees — needs a person) / `neg` (only non-chord words, reader read nothing → label "").
-  Resumable: it rewrites `index.json` after every page and skips pages already done.
+  Resumable: after every page it rewrites `index.json` (crops only, the shape the training scripts read) and
+  `done.json` (pages finished), and skips finished pages. A lone "A" word is ambiguous: never a label, never a negative.
 
 Run (ORT_WEB / PNGJS_FROM as `bench_page.mjs`; book PDFs and pages stay OUT of the repo):
 ```sh

@@ -29,21 +29,22 @@ for (const w of words) {
   const c = /^[A-G]/.test(t) ? E.chordFromWritten(t) : null;
   // a lone "A" is far more often the lyric word than an A chord, so a one-letter word counts only for B–G
   const ok = c && !c.noChord && (t.length > 1 || /^[B-G]$/.test(t));
-  (byPage[w.page] ||= []).push({ ...w, chord: ok ? c : null, clean: t });
+  // a word that reads as a chord but isn't trusted (the lone "A") is ambiguous: neither a label nor a negative
+  (byPage[w.page] ||= []).push({ ...w, chord: ok ? c : null, ambiguous: !!c && !ok, clean: t });
 }
 const ov = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
 const area = (a) => Math.max(1, (a[2] - a[0]) * (a[3] - a[1]));
 const pn = (f) => +f.slice(2, 5);
-const indexF = path.join(out, "index.json");
+const indexF = path.join(out, "index.json"), doneF = path.join(out, "done.json");   // crops | pages finished (resume)
 const index = fs.existsSync(indexF) ? JSON.parse(fs.readFileSync(indexF, "utf8")) : [];
-const done = new Set(index.map((r) => r.page));
+const done = new Set(fs.existsSync(doneF) ? JSON.parse(fs.readFileSync(doneF, "utf8")) : []);
 const count = {}; for (const r of index) count[r.tier] = (count[r.tier] || 0) + 1;
 for (const file of fs.readdirSync(dir).filter((f) => /^p-\d+\.png$/.test(f)).sort()) {
   if (done.has(file) || (from && pn(file) < +from) || (to && pn(file) > +to)) continue;
   const png = PNG.sync.read(fs.readFileSync(path.join(dir, file))), ch = png.data.length / (png.width * png.height), g = new Uint8Array(png.width * png.height);
   for (let i = 0; i < g.length; i++) g[i] = ch >= 3 ? Math.round(0.299 * png.data[ch * i] + 0.587 * png.data[ch * i + 1] + 0.114 * png.data[ch * i + 2]) : png.data[ch * i];
   const img = { data: g, width: png.width, height: png.height };
-  let L, reads; try { ({ layout: L, reads } = await E.readChordPage(img, run, { firstBar: 1 })); } catch (e) { index.push({ page: file, tier: "skip" }); continue; }
+  let L, reads; try { ({ layout: L, reads } = await E.readChordPage(img, run, { firstBar: 1 })); } catch (e) { done.add(file); fs.writeFileSync(doneF, JSON.stringify([...done])); continue; }
   const ws = byPage[file] || [];
   L.tokens.forEach((t, i) => {
     const tb = [t.x0, t.y0, t.x1, t.y1];
@@ -56,7 +57,7 @@ for (const file of fs.readdirSync(dir).filter((f) => /^p-\d+\.png$/.test(f)).sor
       else if (r && (r.alternatives || []).includes(want)) tier = "alt";
       else tier = "text";
       label = chords[0].clean;
-    } else if (chords.length === 0 && hit.length && !r) { tier = "neg"; label = ""; }
+    } else if (chords.length === 0 && hit.length && !hit.some((w) => w.ambiguous) && !r) { tier = "neg"; label = ""; }
     else return;
     count[tier] = (count[tier] || 0) + 1;
     const bh = t.y1 - t.y0 + 1, pad = Math.max(2, Math.round(bh * 0.3));
@@ -68,8 +69,9 @@ for (const file of fs.readdirSync(dir).filter((f) => /^p-\d+\.png$/.test(f)).sor
     fs.writeFileSync(path.join(out, name), PNG.sync.write(o));
     index.push({ crop: name, label, tier, read: r ? r.name : "", text: hit.map((x) => x.text).join(" "), page: file });
   });
-  if (!index.some((r) => r.page === file)) index.push({ page: file, tier: "empty" });
+  done.add(file);
   fs.writeFileSync(indexF, JSON.stringify(index));                   // after every page: a killed run resumes
+  fs.writeFileSync(doneF, JSON.stringify([...done]));
   process.stderr.write(file.slice(2, 5) + " ");
 }
 console.error("\n" + JSON.stringify(count));
