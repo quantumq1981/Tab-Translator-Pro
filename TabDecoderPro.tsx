@@ -185,6 +185,7 @@ import {
   describeScore,
   scoreToMusicPrompt,
   parseLyrics,
+  chordTextToScore,
   _STEP_ALTER_SHARP,
   _STEP_ALTER_FLAT,
   _pcStepAlter,
@@ -1529,7 +1530,7 @@ function TabDecoderProApp() {
         : dest === "chart" && !workChosen ? <ChartEmpty C={C} onOpen={() => go("open")} />
         : <>
         {dest === "listen" && <SubTabs C={C} label="Listen" items={LISTEN_TOOLS} value={mode} onPick={(m) => { if (m !== mode) { setMode(m); clearPick(); } }} />}
-        {mode === "library" ? <LibraryPanel C={C} onOpen={openProject} currentId={projectId} onDeleted={onProjectDeleted} /> : mode === "scan" ? <ScanPanel C={C} useSharp={useSharp} pdfReady={pdfReady} incoming={scanIncoming} onChart={setScanChart} onLinkRecording={() => { setScanLinkAsk((n) => n + 1); setMode("audio"); }} /> : mode === "tuner" ? <LiveTuner C={C} useSharp={useSharp} /> : mode === "live" ? <LiveChords C={C} useSharp={useSharp} /> : mode === "lyrics" ? <LyricsPanel C={C} incoming={lyricsIncoming} /> : mode === "audio" ? <AudioImport C={C} useSharp={useSharp} incoming={audioIncoming} scoreFile={scoreFile} linkAsk={linkAsk} scanChart={scanChart} scanLinkAsk={scanLinkAsk} onLoaded={(f, bytes, dur) => { if (!audioIncoming || audioIncoming.fresh || audioIncoming.name !== f.name) rememberProject({ kind: "audio", filename: f.name, bytes, duration: dur }); }} /> : (
+        {mode === "library" ? <LibraryPanel C={C} onOpen={openProject} currentId={projectId} onDeleted={onProjectDeleted} /> : mode === "scan" ? <ScanPanel C={C} useSharp={useSharp} pdfReady={pdfReady} incoming={scanIncoming} onChart={setScanChart} onLinkRecording={() => { setScanLinkAsk((n) => n + 1); setMode("audio"); }} /> : mode === "tuner" ? <LiveTuner C={C} useSharp={useSharp} /> : mode === "live" ? <LiveChords C={C} useSharp={useSharp} /> : mode === "lyrics" ? <LyricsPanel C={C} useSharp={useSharp} incoming={lyricsIncoming} /> : mode === "audio" ? <AudioImport C={C} useSharp={useSharp} incoming={audioIncoming} scoreFile={scoreFile} linkAsk={linkAsk} scanChart={scanChart} scanLinkAsk={scanLinkAsk} onLoaded={(f, bytes, dur) => { if (!audioIncoming || audioIncoming.fresh || audioIncoming.name !== f.name) rememberProject({ kind: "audio", filename: f.name, bytes, duration: dur }); }} /> : (
         <div className={"tdp-cols" + (mode === "manual" ? " manual" : " solo")} style={{ position: "relative" }}>
           <section className="panel-rise" style={{ animationDelay: ".05s", background: C.panel, border: `1px solid ${C.border}`, borderRadius: 12, padding: 16 }}>
             {mode === "manual" ? (
@@ -5076,7 +5077,7 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
   );
 }
 
-function LyricsPanel({ C, incoming }) {
+function LyricsPanel({ C, useSharp, incoming }) {
   const [sub, setSub] = useState("import"); // default to the new, deterministic tool
   useEffect(() => { if (incoming) setSub("import"); }, [incoming && incoming.n]); // eslint-disable-line
   return (
@@ -5085,7 +5086,7 @@ function LyricsPanel({ C, incoming }) {
         <button role="tab" aria-selected={sub === "import"} onClick={() => setSub("import")} style={{ ...toggle(C), ...(sub === "import" ? activeToggle(C) : inactiveToggle(C)) }}>📄 Import chords / ChordPro</button>
         <button role="tab" aria-selected={sub === "live"} onClick={() => setSub("live")} style={{ ...toggle(C), ...(sub === "live" ? activeToggle(C) : inactiveToggle(C)) }}>🎙️ Live capture</button>
       </div>
-      {sub === "live" ? <LyricsCapture C={C} /> : <LyricsImport C={C} incoming={incoming} />}
+      {sub === "live" ? <LyricsCapture C={C} /> : <LyricsImport C={C} useSharp={useSharp} incoming={incoming} />}
     </div>
   );
 }
@@ -5136,7 +5137,7 @@ function readFileText(file) {
   });
 }
 
-function LyricsImport({ C, incoming }) {
+function LyricsImport({ C, useSharp = true, incoming }) {
   const [raw, setRaw] = useState("");
   const [fileName, setFileName] = useState("");
   // step 5: a sheet dropped on Open arrives here already read
@@ -5149,6 +5150,13 @@ function LyricsImport({ C, incoming }) {
     if (!raw.trim()) return null;
     try { return parseLyrics(raw); } catch (_) { return null; }
   }, [raw]);
+  // the same text's chords as a chart (one chord a bar unless the text writes bars with |)
+  const chartScore = useMemo(() => {
+    if (!raw.trim()) return null;
+    try { return chordTextToScore(raw, { title: (parsed && parsed.title) || fileName.replace(/\.[^.]+$/, "") }); } catch (_) { return null; }
+  }, [raw, parsed, fileName]);
+  const [chartOvr, setChartOvr] = useState({});
+  useEffect(() => setChartOvr({}), [raw]);
   // remembered so a chart's Lyrics view can pick up the sheet imported here (WO-3)
   useEffect(() => { try { if (raw.trim()) localStorage.setItem("ttp:lyrics:last", raw.slice(0, 200000)); } catch (_) {} }, [raw]);
 
@@ -5275,6 +5283,13 @@ function LyricsImport({ C, incoming }) {
       ) : (
         <div style={{ fontSize: 12, color: C.dim, background: C.bg, border: `1px solid ${C.border}`, borderRadius: 10, padding: 16 }}>
           The formatted, chords-removed lyric sheet will appear here.
+        </div>
+      )}
+
+      {chartScore && (
+        <div style={{ marginTop: 16 }}>
+          <SectionLabel C={C}>CHORD CHART FROM THIS TEXT</SectionLabel>
+          <ChartPanel score={chartScore} title={chartScore.title || "Chord chart"} meta={`${chartScore.bars.length} bars · one chord a bar unless the text writes bars with |`} C={C} useSharp={useSharp} overrides={chartOvr} setOverrides={setChartOvr} selKey="" onPick={() => {}} autoSimplify={false} />
         </div>
       )}
 
