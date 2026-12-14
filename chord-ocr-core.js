@@ -72,6 +72,7 @@ export async function readChordPages(pages, engine, opts = {}) {
       out.push(r);
       firstBar = (r.layout.firstNumber != null ? r.layout.firstNumber : firstBar) + r.layout.bars;
     }
-    return { pages: out, style };
+    // the chart's own spelling of "major" (all-caps charts: "MA7" = major 7, "M7" = minor 7) — engine chordReadsCaseConvention
+    return { pages: engine.chordReadsCaseConvention ? engine.chordReadsCaseConvention(out) : out, style };
   } finally { sess.release(); }
 }

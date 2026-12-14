@@ -120,3 +120,14 @@ HARM_FONT=Kalam python render.py lead hand 1.5       # chord names in a held-out
 HARM_FONT=Schoolbell python render.py lead hand2 1.5
 node bench_auto.mjs pages,hand,hand2 chord-ocr.onnx chord-ocr-hand.onnx dev   # (needs <dir>/*.raw: grey bytes of each png)
 ```
+
+## Real hand-style parts (Finale, jazz handwriting font) — truth from their own text layer (2026-12-13)
+
+```sh
+node truth_from_finale.mjs <part.pdf> <out dir> truth/finale-<song>.json "<source + split>"   # renders + places chords
+AUTO_HAND=chord-ocr-hand.onnx node bench_page.mjs truth/finale-<song>.json chord-ocr.onnx <out dir>   # Scan's Auto
+```
+The builder joins the text font's root / quality / slash bass with the music font's ♯/♭ glyphs by position; checked
+against the hand-read Beginnings key (96 / 96 chords). Split (fixed before any result): dev = Beginnings, Shining
+Star, Sweet Thing, Soul Vaccination; test = September, Why Can't We Be Friends, Think (Soul With A Capital S left out:
+its D roots are not in the text layer).

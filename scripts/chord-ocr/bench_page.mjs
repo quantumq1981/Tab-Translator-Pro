@@ -16,11 +16,38 @@ const run = async (data, width) => { const o = (await sess.run({ image: new ort.
 const sig = (n) => { if (/^N\.?C\.?$/.test(n)) return "NC"; const w = E.chordFromWritten(n); if (!w || !w.parsed) return "?" + n; const p = w.parsed; return p.rootPc + "|" + (p.bassPc ?? "") + "|" + p.formula.tones.map((t) => t.semi).sort((a, b) => a - b).join(","); };
 const T = JSON.parse(fs.readFileSync(truthF)).pages;
 let tp = 0, fp = 0, fn = 0, bar = 0, sure = 0, sureOk = 0, first = 1, n = 0; const miss = [], extra = [], per = [];
-for (const [file, tr] of Object.entries(T)) {
+// read every page first: the document's spelling rule (chordReadsCaseConvention, as the app applies it) sees them all
+let read = [];
+for (const [file] of Object.entries(T)) {
   const png = PNG.sync.read(fs.readFileSync(path.join(dir, file))), ch = png.data.length / (png.width * png.height), g = new Uint8Array(png.width * png.height);
   for (let i = 0; i < g.length; i++) g[i] = ch >= 3 ? Math.round(0.299 * png.data[ch * i] + 0.587 * png.data[ch * i + 1] + 0.114 * png.data[ch * i + 2]) : png.data[ch * i];
-  const { layout: L, reads } = await E.readChordPage({ data: g, width: png.width, height: png.height }, run, { firstBar: first, ...JSON.parse(process.env.OCR_OPTS || "{}") });
-  first = (L.firstNumber || first) + L.bars;
+  const r = await E.readChordPage({ data: g, width: png.width, height: png.height }, run, { firstBar: first, ...JSON.parse(process.env.OCR_OPTS || "{}") });
+  first = (r.layout.firstNumber || first) + r.layout.bars; read.push(r);
+}
+if (process.env.CASE_RULE !== "0" && E.chordReadsCaseConvention) read = E.chordReadsCaseConvention(read);   // CASE_RULE=0: without it
+// AUTO_HAND=<hand.onnx>: Scan's Auto — <model> is the printed reader; the hand-copied one reads only when chordReaderAuto asks
+let autoNote = "";
+if (process.env.AUTO_HAND) {
+  const pick0 = E.chordReaderAuto(read);
+  if (pick0.secondNeeded) {
+    const sH = await ort.InferenceSession.create(new Uint8Array(fs.readFileSync(process.env.AUTO_HAND)));
+    const runH = async (data, width) => { const o = (await sH.run({ image: new ort.Tensor("float32", data, [1, 1, 32, width]) })).logits; return { logits: o.data, frames: o.dims[1], classes: o.dims[2] }; };
+    let readH = [], fH = 1;
+    for (const [file] of Object.entries(T)) {
+      const png = PNG.sync.read(fs.readFileSync(path.join(dir, file))), ch = png.data.length / (png.width * png.height), g = new Uint8Array(png.width * png.height);
+      for (let i = 0; i < g.length; i++) g[i] = ch >= 3 ? Math.round(0.299 * png.data[ch * i] + 0.587 * png.data[ch * i + 1] + 0.114 * png.data[ch * i + 2]) : png.data[ch * i];
+      const r = await E.readChordPage({ data: g, width: png.width, height: png.height }, runH, { firstBar: fH });
+      fH = (r.layout.firstNumber || fH) + r.layout.bars; readH.push(r);
+    }
+    if (process.env.CASE_RULE !== "0" && E.chordReadsCaseConvention) readH = E.chordReadsCaseConvention(readH);
+    const pick = E.chordReaderAuto(read, readH);
+    if (pick.style === "hand") read = readH;
+    autoNote = `auto: asked, picked ${pick.style} (sure ${pick.printed.sure}/${pick.printed.n} vs ${pick.hand.sure}/${pick.hand.n})`;
+  } else autoNote = `auto: printed kept (sure ${pick0.printed.sure}/${pick0.printed.n})`;
+  console.log(autoNote);
+}
+for (const [pi, [file, tr]] of Object.entries(T).entries()) {
+  const { layout: L, reads } = read[pi];
   const bySys = tr.systems.map(() => []), tp0 = tp, n0 = n, fp0 = fp;
   L.tokens.forEach((t, i) => {
     const r = reads[i]; if (!r) return;

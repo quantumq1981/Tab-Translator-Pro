@@ -4662,3 +4662,47 @@ Chord Sheet Maker handoff — brings them back ("N earlier corrections restored"
 Nothing is saved until a reading's own corrections are loaded (`fixKeyRef`), so a reset can't wipe them. Guards:
 `tests/chord-ocr.mjs`; browser: `bench/scanhandoff-e2e.mjs` (reject a chord, reopen → it stays rejected).
 These saved corrections are also the training labels for item 2 (retraining the reader) once real hand-copied pages exist.
+
+### All-caps chord spelling + a second real hand-style document (2026-12-13)
+
+`truth/chicago-beginnings-guitar.json` (owner's PDF "Beginnings 1 - Guitar": Finale + a jazz handwriting font, 2 pages,
+96 chords) is the second real hand-style truth after the Real Book. Both readers read its LETTERS right ("BM7/E", "AMA7",
+"EM9") but the chart is all capitals: "MA7" = major 7, a bare "M" = minor. `chordReadsCaseConvention(pages)` (engine,
+pure, per DOCUMENT; applied by `chord-ocr-core.js`): when some read spells major as upper-case "MA"/"MAJ", a bare
+upper-case "M" is re-read as minor — except on a root the chart also writes "MA" (one of the two is a misread: the
+printed reader reads "AMA7" as "AM7"). `bench_page.mjs` now applies it (`CASE_RULE=0` = without). Beginnings, right /
+precision: printed 68.8 / 84.6 → **79.2 / 97.4**, hand-copied 79.2 / 85.4 → **88.5 / 95.5**. It changed nothing on the 234
+rendered pages (printed + Kalam + Schoolbell). **Measured on the document it was built for** — no held-out hand page yet.
+**Auto picks the worse reader here:** printed sure on 37 chords vs hand 36 → keeps printed (79.2 % vs 88.5 %). Not retuned
+on one document; it needs more real hand-style pages. Of the owner's other uploads, UG Pro PDFs read 100 % from their
+text layer; Wild Night and My Old School / Peg are iPhone scans of PRINTED books (no truth yet); Breezin, Kid Charlemagne
+and What You Won't Do are tab only (no chord symbols).
+**Real hand-style parts measured (2026-12-13, dev split only — test not read yet):** seven more of the owner's Finale
+jazz-font parts, truth built from their own text layer (`scripts/chord-ocr/truth_from_finale.mjs`, exact on Beginnings).
+Right / precision on dev — Shining Star: printed 62.0 / 67.0, hand 33.3 / 34.0; Sweet Thing: printed 14.1 / 54.5,
+hand 38.8 / 73.3; Soul Vaccination: printed 31.4 / 42.1, hand 33.3 / 34.7. Auto followed the hand reader on all three
+(right on Sweet Thing, wrong on Shining Star). The case rule changes nothing on them. Real dense hand-style parts read far
+worse than the Real Book page suggested; many extras (chords read from non-chord marks). **These files are digital:
+their text layer holds every chord exactly** — reading Finale jazz-font text layers in Scan (as UG Pro PDFs are) is the
+bigger lever for them than retraining the OCR.
+
+### Finale jazz-font PDFs read from their text layer (2026-12-14)
+
+The owner's charts (29 digital Finale parts: Jazz / JazzText fonts, Acrobat Distiller or Ghostscript) now read in Scan from
+the text layer, like UG Pro PDFs, instead of by OCR. Engine (pure): `_pdfJazzChordFont(vecPages)` finds the chord font
+(lone LOWERCASE root letters a–g + qualities, ≥ 6 roots and 3× more lowercase than capital; null for MuseScore / UG
+pages); `_pdfJazzChordWords` rebuilds each chord from its items (root letter or a whole "g/b" item; the quality items
+just right of it on its line; at most one music-font `#`/`b` after the root and one after a slash bass; an accidental
+INSIDE the quality placed by x — the truth_from_finale.mjs rules) and replaces the layout words holding them;
+`pdfChordPages` then skips every other word as a chord ("Funky", "Ballad"), places a jazz chord by its root's middle
+(no SMuFL noteheads to snap to), and reads Finale's system bar number under the staff left of the clef. Two layout fixes
+found on these files: staff lines are found stepping from the last line found (300-dpi device rounding made n·d drift
+past the tolerance and whole systems vanished — Shining Star 77 → 108 chords, Valdez 9 → 11 systems a page); a bar line
+within 2 spaces of a system's end is a final repeat's thin line, not a bar; a first page counting back to bar 0 drops
+its leading clef/key interval. **Measured:** Beginnings vs its HAND-READ key 96/96 chords, 96/96 in the right bar
+(OCR was 79–89 %); September 113/113 names; printed bar numbers agree on 27 of 29 parts (Soul Vaccination 10/16, Water
+Sign 7/13 still drift); UG Pro PDFs unchanged (Ain't Got Nothin' 165/167, Haitian Divorce 112/112). Not read: Soul With
+A Capital S (its D roots are not text), The Chicken (piano grand staff: chords between the staves, roots in the music
+font), Europa / Cantaloupe Island (capital roots, a lowercase slash bass "Cm7/f" stays unread). Revelation reads 44/56
+against all three of its GP files on main too — older than this change, not investigated. Guards: `tests/pdf-text.mjs`
+"jazz font" block (synthetic Finale page; 5 mutations, all caught).
