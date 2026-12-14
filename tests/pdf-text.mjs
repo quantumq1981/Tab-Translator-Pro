@@ -240,6 +240,40 @@ expect(rot.items.length === 0, "rotated text is skipped");
 }
 
 // ---- the Scan panel wiring (browser glue)
+// ---- a Finale part in a jazz handwriting font: chords in small capitals with LOWERCASE roots in the text layer, sharps /
+// flats as separate music-font glyphs, slash chords as one item ("g/b"), bar numbers under the staff left of the clef,
+// staff lines rounded to device dots (spacing jitters), a final repeat's thin line 1.5 spaces from the system's end
+{
+  const P = page(), jz = (s, x, y, size = 2 * sp) => P.text(s, x, y, size, size * 0.5 * [...s].length, "fJazz"), mus = (s, x, y) => P.text(s, x, y, 2.6 * sp, 0.5 * sp, "fMaestro");
+  const stave = (top, edges) => {
+    [0, 7.9, 16.0, 24.1, 32.2].forEach((dy) => P.line(edges[0], top + dy, edges[edges.length - 1], top + dy));   // 8 ± dot rounding
+    for (const x of edges) P.line(x, top, x, top + 32.2);
+    P.line(edges[edges.length - 1] - 1.5 * sp, top, edges[edges.length - 1] - 1.5 * sp, top + 32.2);                  // final repeat's thin line
+    mus("#", edges[0] + 20, top + 6);                                                                                    // key signature
+  };
+  jz("Funky", 60, 70, 2.2 * sp); jz("Jazz Part", 300, 40, 4 * sp);
+  stave(120, [50, 200, 350, 500, 650]);
+  // bar 1: CMaj7 · bar 2: F#m7 then G/B · bar 3: C#m7(b5) · bar 4: Bb7 (anticipated: starts a hair left of bar 4's line)
+  const base = 120 - 1.5 * sp, raise = base - 0.35 * sp;
+  jz("c", 60, base); jz("Maj7", 68, raise, 1.5 * sp);
+  jz("f", 210, base); mus("#", 219, raise); jz("m7", 225, raise, 1.5 * sp); jz("g/b", 290, base);
+  jz("C", 360, base); mus("#", 369, raise); jz("m7(", 375, raise, 1.5 * sp); P.text("b", 393, raise, 1.5 * sp, 2, "fMaestro2"); jz("5", 396, raise, 1.5 * sp); jz(")", 400, base, 1.5 * sp);
+  jz("b", 497, base); mus("b", 505, raise); jz("7", 511, raise, 1.5 * sp);
+  stave(260, [50, 200, 350, 500, 650]);
+  jz("5", 30, 260 + 32.2 + 2 * sp, 1.2 * sp);                                                                           // bar number under the staff
+  jz("e", 60, 260 - 1.5 * sp); jz("m", 68, 260 - 1.5 * sp - 0.35 * sp, 1.5 * sp); jz("a", 210, 260 - 1.5 * sp); jz("d", 360, 260 - 1.5 * sp); jz("7", 368, 260 - 1.9 * sp, 1.5 * sp); jz("g", 510, 260 - 1.5 * sp);
+  const V = P.vec(), RJ = E.pdfChordPages([V]), CJ = chords(RJ.pages[0]), LJ = RJ.pages[0].layout;
+  expect(E._pdfJazzChordFont([V]) === "fJazz", "jazz font: the chord font is found from its lowercase roots");
+  expect(LJ.staves.length === 2, `jazz font: device-dot staff lines still make a staff (${LJ.staves.length} systems)`);
+  expect(LJ.staves.every((s) => s.edges.length === 5), `jazz font: a final repeat's thin line is no bar (${LJ.staves.map((s) => s.edges.length - 1)})`);
+  expect(RJ.numbering.agree === 1 && RJ.numbering.printed === 1, `jazz font: the bar number under the staff is read (${JSON.stringify(RJ.numbering)})`);
+  const want = { 1: ["Cmaj7"], 2: ["F#m7", "G/B"], 3: ["C#m7b5"], 4: ["Bb7"], 5: ["Em"], 6: ["A"], 7: ["D7"], 8: ["G"] };
+  expect(JSON.stringify(CJ) === JSON.stringify(want), `jazz font: chords rebuilt and barred (${JSON.stringify(CJ)})`);
+  expect(!RJ.pages[0].layout.tokens.some((t) => /Funky|Jazz/.test(t.text)), "jazz font: other words in the chord font are not chords");
+  expect(RJ.pages[0].reads.every(Boolean), "jazz font: nothing left unread");
+  // a MuseScore / UG page (capital roots) never switches it on
+  expect(E._pdfJazzChordFont([V1]) === null, "jazz font: off for a UG page");
+}
 const ui = fs.readFileSync(path.join(repo, "TabDecoderPro.tsx"), "utf8");
 const scan = ui.slice(ui.indexOf("async function _scanPdfPages"), ui.indexOf("function LyricsPanel"));
 expect(/pdfPageVectors,/.test(ui) && /pdfChordPages,/.test(ui), "the UI imports the text-layer reader");

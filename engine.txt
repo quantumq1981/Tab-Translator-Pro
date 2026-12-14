@@ -15541,7 +15541,9 @@ function pdfScoreLayout(vec) {
       const d = long[j].y - long[i].y; if (d < 0.002 * H) continue;
       const run = [i, j];
       for (let n = 2; n < 6; n++) {
-        const want = long[i].y + n * d, q = long.findIndex((l, qi) => !used.has(qi) && Math.abs(l.y - want) <= 0.07 * d && same(long[i], l));
+        // stepping from the last line found, not from the first: a PDF written in 300-dpi device units rounds each line
+        // to the dot, so spacings jitter (5.04, 5.16, …) and n·d from the top drifts past the tolerance by the fifth line
+        const want = long[run[run.length - 1]].y + d, q = long.findIndex((l, qi) => !used.has(qi) && Math.abs(l.y - want) <= 0.07 * d && same(long[i], l));
         if (q < 0) break; run.push(q);
       }
       if (run.length >= 5 && (!best || run.length > best.run.length)) best = { run, d };
@@ -15609,7 +15611,7 @@ function pdfScoreLayout(vec) {
     const cand = vs.filter((v) => onLine(v.y0) && onLine(v.y1) && v.x >= sys.x0 - 0.5 * s0.d && v.x <= sys.x1 + 0.5 * s0.d && sys.staves.some((st) => spans(v, st)));
     const xs = cand.filter((v) => spans(v, s0) && sys.staves.every((st) => cand.some((u) => Math.abs(u.x - v.x) < 0.4 * s0.d && spans(u, st)))).map((v) => v.x).sort((a, b) => a - b);
     const bl = []; for (const x of xs) { if (bl.length && x - bl[bl.length - 1].x1 < 1.4 * s0.d) { bl[bl.length - 1].x1 = x; bl[bl.length - 1].n++; } else bl.push({ x0: x, x1: x, n: 1 }); }
-    let edges = [sys.x0, ...bl.map((b) => b.x0).filter((x) => x > sys.x0 + 1.0 * s0.d && x < sys.x1 - 1.0 * s0.d), sys.x1];
+    let edges = [sys.x0, ...bl.map((b) => b.x0).filter((x) => x > sys.x0 + 1.0 * s0.d && x < sys.x1 - 2.0 * s0.d), sys.x1];   // (a final repeat's thin line 1–2 spaces from the end is no bar)
     // content (noteheads, rests, multi-bar rests, TAB digits) in each measure; an empty first "measure" is the
     // clef / key / time area before a start-repeat bar line and is not a bar
     const content = notation.filter((g) => ((g.cp >= 0xe0a0 && g.cp <= 0xe0ff) || (g.cp >= 0xe4e0 && g.cp <= 0xe4ff) || (g.cp >= 0xe500 && g.cp <= 0xe50f)) && g.y >= sys.top - 6 * s0.d && g.y <= sys.bottom + 6 * s0.d).map((g) => g.x + g.w / 2);
@@ -15652,7 +15654,7 @@ function pdfScoreLayout(vec) {
     g.sort((a, b) => a.x - b.x);
     const main = g.reduce((m, it) => (it.h > m.h ? it : m), g[0]);
     const x0 = g[0].x, x1 = Math.max(...g.map((it) => it.x + it.w));
-    words.push({ s: g.map((it) => toText(it.s)).join("").trim(), raw: g.map((it) => it.s).join(""), x: x0, x1, y: main.y, h: main.h,
+    words.push({ s: g.map((it) => toText(it.s)).join("").trim(), raw: g.map((it) => it.s).join(""), x: x0, x1, y: main.y, h: main.h, ids: g.map((it) => it.i),
       parts: g.map((it) => ({ s: toText(it.s), x: it.x, x1: it.x + it.w })),
       top: Math.min(...g.map((it) => it.y - 0.75 * it.h)), bot: Math.max(...g.map((it) => it.y + 0.22 * it.h)), n: g.length });
   }
@@ -15686,6 +15688,11 @@ function _pdfMeasureAt(sys, x) {
  *  opts: scale (token pixels per unit, default 1), firstBar (1). */
 function pdfChordPages(vecPages, opts = {}) {
   const scale = opts.scale || 1, L = vecPages.map((v) => pdfScoreLayout(v));
+  // Finale parts in a jazz handwriting font write every chord in small capitals with a LOWERCASE root letter in the
+  // text layer ("f" "7", "b" "m7/e") and draw its sharps / flats as separate music-font glyphs: those words are rebuilt
+  // from the items before anything reads them as chords (a lowercase root would otherwise read as minor)
+  const jz = _pdfJazzChordFont(vecPages);
+  if (jz) L.forEach((lay, pi) => { lay.words = _pdfJazzChordWords(vecPages[pi], lay.words, jz); });
   // ---- the document's chord size: the modal font size (in staff spaces) of words that read as chords above a staff
   const sizes = [];
   L.forEach((lay) => lay.systems.forEach((sys, k) => {
@@ -15734,7 +15741,9 @@ function pdfChordPages(vecPages, opts = {}) {
     const nSizes = [];
     for (const ms of meas) {
       const sys = lay.systems[ms.k], d = sys.d;
-      const c = lay.words.filter((w) => /^\d{1,4}$/.test(w.s) && w.y <= sys.top + 0.3 * d && w.y >= sys.top - 4 * d && w.x >= ms.x0 - 2.5 * d && w.x <= ms.x0 + 1.5 * d && w.h < 1.5 * chordSp * sp);
+      let c = lay.words.filter((w) => /^\d{1,4}$/.test(w.s) && w.y <= sys.top + 0.3 * d && w.y >= sys.top - 4 * d && w.x >= ms.x0 - 2.5 * d && w.x <= ms.x0 + 1.5 * d && w.h < 1.5 * chordSp * sp);
+      // Finale prints a system's first bar number under the staff, left of the clef
+      if (!c.length && jz && ms.m === 0) c = lay.words.filter((w) => /^\d{1,4}$/.test(w.s) && w.y > sys.bottom && w.y <= sys.bottom + 4 * d && w.x >= sys.x0 - 6 * d && w.x <= ms.x0 + 1.5 * d && w.h < 1.5 * chordSp * sp);
       if (c.length) { const w = c.sort((a, b) => Math.abs(a.x - ms.x0) - Math.abs(b.x - ms.x0))[0]; ms.cand = w; nSizes.push(w.h); }
     }
     // tuplet numbers can sit at a bar's start too: a bar number has the page's bar-number size
@@ -15744,7 +15753,13 @@ function pdfChordPages(vecPages, opts = {}) {
     // counting from the first printed number; a printed number that rises and lands within 3 of the count wins
     let cur = null, last = -Infinity;
     const firstPrinted = meas.find((ms) => ms.num != null);
-    const start = firstPrinted ? firstPrinted.num - meas.indexOf(firstPrinted) : firstNum;
+    let start = firstPrinted ? firstPrinted.num - meas.indexOf(firstPrinted) : firstNum;
+    // the first page counting back to bar 0 or below: its first system's leading interval(s) are the clef / key area,
+    // not bars (Finale draws a bar line after them when bar 1 opens a repeat)
+    if (pi === 0 && firstPrinted && start < 1) {
+      const drop = Math.min(1 - start, meas.filter((ms) => ms.k === 0).length - 1);
+      if (drop > 0) { meas.splice(0, drop); meas.forEach((ms) => { if (ms.k === 0) ms.m -= drop; }); lay.systems[0].edges = lay.systems[0].edges.slice(drop); start += drop; }
+    }
     // a printed number far from the count is trusted when the next bar's printed number follows it (n, n+1): a
     // multi-bar rest ("10" over one measure: bars 2, then 12), never a lone tuplet "3"
     meas.forEach((ms, i) => {
@@ -15805,7 +15820,9 @@ function pdfChordPages(vecPages, opts = {}) {
         // the chord's anchor (left edge or centre) snapped to the note / TAB onset under it decides its bar
         const ax = centred ? (w.x + w.x1) / 2 : w.x + 0.6 * d;
         let ox = ax, bd = 1.5 * d; for (const c of sys.content) { const dd = Math.abs(c - ax); if (dd < bd) { bd = dd; ox = c; } }
-        const s = w.s, m = _pdfMeasureAt(sys, centred || ox !== ax ? ox : w.x), bar = barIdx(k, m);
+        // (a jazz-font part has no SMuFL noteheads to snap to; Finale starts the chord a little before its note, so its bar is
+        // the one under the root letter's middle, not its left edge)
+        const s = w.s, m = _pdfMeasureAt(sys, centred || ox !== ax ? ox : w.jazz ? w.x + 0.6 * w.h : w.x), bar = barIdx(k, m);
         // tempo: "♩ = 120" (the note is a SMuFL glyph, so the phrase starts at "="; an iOS reprint's "=" and "120" were
         // joined into one phrase above)
         const tm = s.match(/=\s*(\d{2,3})(?:\.\d+)?(?!\d)/);
@@ -15825,6 +15842,8 @@ function pdfChordPages(vecPages, opts = {}) {
         };
         if (label) { sections.push({ bar: secBar(), name: label.replace(/[\s/:–-]+$/, "") || label, x: w.x, k }); continue; }
         if (single && (big || _pdfBoxed(vecPages[pi], w, d))) { sections.push({ bar: secBar(), name: s, x: w.x, k, letter: true }); continue; }
+        // in a jazz-font part every chord was rebuilt from its glyphs: any other word ("Funky", "Ballad") is not one
+        if (jz && !w.jazz && !/^N\.?C\.?/.test(s)) continue;
         const r = /^[A-G]/.test(s) || /^N\.?C\.?/.test(s) ? chordFromWritten(s) : null;
         // an unread chord-like word is kept (unread) for the user to fix — not a direction in capitals ("DOUBLE-TIME")
         const chordLike = /^[A-G][^\s]{0,13}$/.test(s) && !/\ufffd/.test(s) && !/[A-Z]{2}/.test(s.replace(/\/[A-G][#b]?$/, "").replace(/MA7|MAJ7?/, "")) && w.h <= 1.25 * chordSp * sp && w.h >= 0.7 * chordSp * sp;
@@ -15850,6 +15869,62 @@ function pdfChordPages(vecPages, opts = {}) {
   });
   return { pages, title, artist, tuning, tempo, chords: nChords, words: nWords, chordSize: chordSp, numbering: { printed, agree }, align: centred ? "centre" : "left",
     ok: nChords > 0 && pages.some((p) => p.layout.bars > 0) };
+}
+
+/* The chord font of a Finale jazz-font part: the text font whose items include lone LOWERCASE root letters (a-g) and
+   chord qualities, far more lowercase roots than capital ones. null for every other PDF (MuseScore / UG write chords
+   as one capitalised word). */
+const _PDF_JAZZ_QUAL = /^(?:maj7|maj9|ma7|m7b5|m7|m9|m6|m11|m|7|9|11|13|6|69|6\/9|sus|sus2|sus4|7sus4|dim|dim7|aug|add9|\+)$/i;
+function _pdfJazzChordFont(vecPages) {
+  const st = new Map();
+  for (const v of vecPages) for (const it of v.items) {
+    if (it.pua) continue;
+    const s = it.s.trim(), q = st.get(it.f) || { lo: 0, up: 0, qual: 0 };
+    if (/^[a-g]$/.test(s)) q.lo++; else if (/^[A-G]$/.test(s)) q.up++; else if (_PDF_JAZZ_QUAL.test(s)) q.qual++;
+    st.set(it.f, q);
+  }
+  const best = [...st].filter(([, q]) => q.lo >= 6 && q.lo >= 3 * q.up && q.qual >= 2).sort((a, b) => b[1].lo + b[1].qual - (a[1].lo + a[1].qual))[0];
+  return best ? best[0] : null;
+}
+
+/* Rebuild a page's chord words for a jazz-font part (font f): each lone lowercase root letter takes the chord-font items
+   just right of it on its line (the quality is smaller and raised, so it is not in plain reading order), at most one
+   accidental glyph right after the root and one after a slash bass (a key signature's sharps sit close by), and any
+   accidental drawn INSIDE the quality ("7(" "#" "9)") at its place by x. Layout words holding any of those items are
+   replaced by the rebuilt chords; every other word stays. */
+function _pdfJazzChordWords(vec, words, f) {
+  const items = vec.items.map((it, i) => ({ ...it, i, s: it.s.trim() })).filter((it) => it.s);
+  const cf = items.filter((it) => it.f === f), acc = items.filter((it) => it.f !== f && /^[#b]$/.test(it.s));
+  // a root item: one letter (the font writes most roots lowercase, a few in capitals) or a whole slash chord ("g/b")
+  const isRoot = (it) => /^[a-gA-G](?:\/[a-gA-G])?$/.test(it.s);
+  const roots = cf.filter(isRoot).map((it) => ({ parts: [it], x0: it.x, x1: it.x + it.w, y: it.y, size: it.h }));
+  for (const it of cf.filter((u) => !isRoot(u)).sort((p, q) => p.x - q.x)) {
+    const w = roots.filter((r) => Math.abs(r.y - it.y) < 0.5 * r.size && it.x >= r.x0 && it.x - r.x1 < 0.8 * r.size).sort((p, q) => q.x0 - p.x0)[0];
+    if (w) { w.parts.push(it); w.x1 = Math.max(w.x1, it.x + it.w); }
+  }
+  const used = new Set(), out = [];
+  for (const w of roots) {
+    const mine = [];
+    const near = (x) => acc.filter((g) => !used.has(g.i) && Math.abs(g.y - w.y) < 0.9 * w.size && g.x > x - 0.15 * w.size && g.x < x + 0.45 * w.size).sort((p, q) => p.x - q.x)[0];
+    const take = (g) => { used.add(g.i); mine.push(g); return g.s === "b" ? "b" : "#"; };
+    const root = w.parts[0], rs = root.s.match(/^([a-gA-G])(?:\/([a-gA-G]))?$/);
+    // a slash chord in one item ("g/b"): no accidental can be told apart between root and bass, so none is joined
+    let txt = rs[2] ? rs[1].toUpperCase() + "/" + rs[2].toUpperCase() : (() => { const a1 = near(root.x + root.w); return rs[1].toUpperCase() + (a1 ? take(a1) : ""); })();
+    for (const part of w.parts.slice(1)) {
+      const m = part.s.match(/^(.*?)\/([a-g])(.*)$/);
+      if (m) { const a2 = near(part.x + part.w); txt += m[1] + "/" + m[2].toUpperCase() + (a2 ? take(a2) : "") + m[3]; continue; }
+      let str = part.s;
+      const inside = acc.filter((g) => !used.has(g.i) && Math.abs(g.y - w.y) < 0.9 * w.size && g.x > part.x && g.x < part.x + part.w + 0.3 * w.size);
+      for (const g of inside.sort((p, q) => q.x - p.x)) { const k = Math.min(str.length, Math.max(1, Math.round(((g.x - part.x) / Math.max(1e-6, part.w)) * str.length))); str = str.slice(0, k) + take(g) + str.slice(k); }
+      txt += str;
+    }
+    txt = txt.replace(/\s+/g, "");
+    const all = [...w.parts, ...mine], x1 = Math.max(w.x1, ...mine.map((g) => g.x + g.w));
+    out.push({ s: txt, raw: txt, x: w.x0, x1, y: w.y, h: w.size, ids: all.map((it) => it.i), parts: [{ s: txt, x: w.x0, x1 }],
+      top: Math.min(...all.map((it) => it.y - 0.75 * it.h)), bot: Math.max(...all.map((it) => it.y + 0.22 * it.h)), n: all.length, jazz: true });
+  }
+  const taken = new Set(out.flatMap((w) => w.ids));
+  return [...words.filter((w) => !(w.ids || []).some((i) => taken.has(i))), ...out].sort((a, b) => a.y - b.y || a.x - b.x);
 }
 
 /* a word enclosed by four strokes (a boxed rehearsal letter) */
@@ -16050,7 +16125,7 @@ export {
   sniffFile, classifyPdfText,
   readChord, SECTION_KINDS, sectionKind, waveformPeaks,
   chordOcrSplitRead,
-  PDF_TEXT, pdfPageVectors, pdfScoreLayout, pdfChordPages, _pdfBoxed, _pdfMeasureAt,
+  PDF_TEXT, pdfPageVectors, pdfScoreLayout, pdfChordPages, _pdfBoxed, _pdfJazzChordFont, _pdfJazzChordWords, _PDF_JAZZ_QUAL, _pdfMeasureAt,
   SCORE_LINK, unrollRepeatOrder, scorePartNotes, scoreLinkParts, scoreHarmonyGrid, linkBeatDTW, linkJumpDTW, linkFormBlocks, linkOrderFromPath, linkOrderOpts, linkScoreToAudio, linkSecToQ, linkQToSec,
   analyzeAudioWithScore, linkedChartScore, SCORE_TAB, SCORE_TAB_FOLLOW, scoreTabNotes, scoreInformedTab, _crnnPeak, _scoreTabTuning, _validPins, _pinnedShape, STEM_COMPARE, scorePartRole, matchStemsToParts, compareStemsToScore, _partNotesSec, _GM_DRUM_CLASS, LYRIC_ASSIGN, _lyricChunks, _hyphenate, assignLyricText, _gpLyrics, _extendOverTies, _assignLyricLines, _gpifTrackTuning, _gpifLyrics, _beatLyricSyllables, _musicXmlLyrics, lyricPassOrder, scoreInPassOrder, _sheetScore, scoreLyricSyllables, lyricMapFromSyllables, scoreQToSec, linkedLyricMap, lyricMapToText, scoreLinkPriorGrid, _harmonyOfParts, _scorePriorBonus, _sameChordClass, _linkFeat, _linkBeatGrids,
   makeMask,

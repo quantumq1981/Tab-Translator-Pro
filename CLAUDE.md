@@ -4685,3 +4685,24 @@ hand 38.8 / 73.3; Soul Vaccination: printed 31.4 / 42.1, hand 33.3 / 34.7. Auto 
 worse than the Real Book page suggested; many extras (chords read from non-chord marks). **These files are digital:
 their text layer holds every chord exactly** — reading Finale jazz-font text layers in Scan (as UG Pro PDFs are) is the
 bigger lever for them than retraining the OCR.
+
+### Finale jazz-font PDFs read from their text layer (2026-12-14)
+
+The owner's charts (29 digital Finale parts: Jazz / JazzText fonts, Acrobat Distiller or Ghostscript) now read in Scan from
+the text layer, like UG Pro PDFs, instead of by OCR. Engine (pure): `_pdfJazzChordFont(vecPages)` finds the chord font
+(lone LOWERCASE root letters a–g + qualities, ≥ 6 roots and 3× more lowercase than capital; null for MuseScore / UG
+pages); `_pdfJazzChordWords` rebuilds each chord from its items (root letter or a whole "g/b" item; the quality items
+just right of it on its line; at most one music-font `#`/`b` after the root and one after a slash bass; an accidental
+INSIDE the quality placed by x — the truth_from_finale.mjs rules) and replaces the layout words holding them;
+`pdfChordPages` then skips every other word as a chord ("Funky", "Ballad"), places a jazz chord by its root's middle
+(no SMuFL noteheads to snap to), and reads Finale's system bar number under the staff left of the clef. Two layout fixes
+found on these files: staff lines are found stepping from the last line found (300-dpi device rounding made n·d drift
+past the tolerance and whole systems vanished — Shining Star 77 → 108 chords, Valdez 9 → 11 systems a page); a bar line
+within 2 spaces of a system's end is a final repeat's thin line, not a bar; a first page counting back to bar 0 drops
+its leading clef/key interval. **Measured:** Beginnings vs its HAND-READ key 96/96 chords, 96/96 in the right bar
+(OCR was 79–89 %); September 113/113 names; printed bar numbers agree on 27 of 29 parts (Soul Vaccination 10/16, Water
+Sign 7/13 still drift); UG Pro PDFs unchanged (Ain't Got Nothin' 165/167, Haitian Divorce 112/112). Not read: Soul With
+A Capital S (its D roots are not text), The Chicken (piano grand staff: chords between the staves, roots in the music
+font), Europa / Cantaloupe Island (capital roots, a lowercase slash bass "Cm7/f" stays unread). Revelation reads 44/56
+against all three of its GP files on main too — older than this change, not investigated. Guards: `tests/pdf-text.mjs`
+"jazz font" block (synthetic Finale page; 5 mutations, all caught).
