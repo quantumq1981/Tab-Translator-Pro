@@ -366,6 +366,44 @@ printed), precision 100 %; the raster reader on the same pages: 39–82 %. Also 
 spellings in `chordFromWritten` (`7M`, `/5+`, `9-` … Room 335 raster 30.6 → 58.6 %), the run-together text split
 (`chordOcrSplitRead`, Ain't Got Nothin' 65.9 → 76.0 %), and page charts keep chords as written (`e.written`).
 
+## Real hand-copied pages for training — the hand reader retrained (2026-12-14)
+
+The owner's PDFs: The Berklee Real Book (book pp. 40–99, 60 pages, an iOS print — music as vector paths, no chord
+text), The Real Pop Book (132 pages, Hal Leonard's hand-copied MoiraChd / MoiraChdAlt chord fonts **as text**) and The
+Real Rock Book vol. 2 (97 pages, 1-bit scans, printed chord font). Pages stay out of the repo.
+- **Truth.** Berklee: 16 pages read by hand (550 chords), split by song (`songs in PDF order, odd = dev, even = test`):
+  `truth/berklee-real-book-pp40-99-{dev,test}.json` (6 pages / 187 chords, 10 pages / 363). Real Pop Book: the chord
+  text layer, decoded by `pop_truth.py` (the fonts have no Unicode map; codes read off rendered examples — m7 → -7,
+  M7/µ7 → maj7, s4 → sus4, ! → 11, 0 → 13; undecided codes left out) → 4,273 chords, 3,644 decoded.
+- **Crops.** `export_pop.mjs`: every box the page reader finds, labelled with the one text-layer chord it covers (by
+  position) → **3,150 labelled real crops** (a random sheet of 48 checked by eye: all right). `export_real.mjs`: Berklee
+  dev pages, boxes aligned to the hand-read list per system → 173 of 187 paired, every one checked on a contact sheet
+  (8 merged / stacked boxes dropped, 7 words kept as "not a chord").
+- **Training** (`finetune_real.py`, from the shipped hand reader): 40 % real crops (Berklee 0.35 / pop 0.65), the rest the
+  synthetic mix, distillation 0.5 on the synthetic images, LR 2e-4, 2,000 steps (11 min, 4 CPU cores). Chosen on
+  held-out crops: Berklee dev pages 20 + 37 (songs not trained on) and Real Pop Book pages 107–132; step 1,250.
+
+| crops read exactly | Berklee held-out | Pop held-out | held-out fonts (Kalam, Schoolbell, Lib. Serif) |
+|---|---|---|---|
+| shipped hand reader | 66.2 % | 82.2 % | 93.8 % |
+| step 1,250 (shipped now) | 87.7 % | 98.4 % | 93.5 % |
+
+Whole pages (`bench_page.mjs`, chord right / precision):
+
+| | Berklee held-out dev pages (68 chords) | **Berklee test, read once (10 pages, 363)** |
+|---|---|---|
+| printed reader | — | 55.4 / 57.4 |
+| shipped hand reader | 61.8 / 59.2 | 63.9 / 66.1 |
+| **retrained hand reader** | **94.1 / 85.3** | **87.6 / 87.8** (sure ≥ 80 %: 317, of them right 300) |
+
+Auto picks the hand reader on these pages with either hand model. On 10 printed Real Rock Book scans (no truth) Auto
+keeps the printed reader on 8; on 2 (American Pie, p-22) it takes the hand reading — both readers are poor there for
+a LAYOUT reason: a raised flat (A♭ drawn A + small raised b) is cut as its own box (the printed reader then invents
+7ths, the hand reader adds a stray "B"). Not fixed; the next layout item for scanned printed books.
+**Limits:** one book style dominates the real crops (the pop book's mostly-triad charts); the test pages are the same
+book and copyist as the dev pages (song-disjoint, not book-disjoint); the old Real Book / Hal Leonard / guitar-book /
+Beginnings pages used in earlier sections were not available to re-measure. The printed reader is unchanged.
+
 ## Two cheaper routes worth measuring alongside
 
 1. **Tab photos.** Guitar tab is digits on six lines — far easier than notation. Text recognition

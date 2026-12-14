@@ -16,11 +16,18 @@ Two readers, same network (the page picks one: "Book style"):
                 rhythm-slash stems / a nut bar, stacked alterations, diagonal slash chords — synth_extra.py — with a
                 distillation term holding each to its shipped self on the original images). Both kept or improved
                 every regression number; measurements in docs/OMR-PLAN.md.
+2026-12-14:     chord-ocr-hand.onnx trained 1,250 steps further on REAL crops (scripts/chord-ocr/finetune_real.py):
+                3,150 chord boxes from the owner's copy of The Real Pop Book (labelled from that PDF's own chord
+                text layer, pop_truth.py + export_pop.mjs) and 110 from hand-read pages of the owner's Berklee Real
+                Book PDF (export_real.mjs), mixed 40 % with the synthetic images above, a distillation term holding
+                it to its shipped self on those. The pages are not in the repo and the model holds no page; held-out
+                songs of both books were used only to choose the step, a held-out set of Berklee pages read once.
+                Measurements: docs/OMR-PLAN.md "Real hand-copied pages for training".
 Model:          our own — a CNN (6 conv layers, 32→128 channels) + a bidirectional GRU (96 per side) + a
                 linear layer, 588,397 parameters, weight-only int8 (per-output-row scale + DequantizeLinear;
                 activations fp32). Written and trained for this project; no third-party weights.
 Licence:        MIT, as the rest of this repository (see LICENSE).
-Training data:  synthetic only. Chord symbols sampled from fake-book spellings (maj7 / MA7 / Δ7 / M7, mi7 / -7,
+Training data:  synthetic (and, for the hand reader since 2026-12-14, real crops — above). Chord symbols sampled from fake-book spellings (maj7 / MA7 / Δ7 / M7, mi7 / -7,
                 ø, °, +, sus, 69, parenthesised alterations, slash basses), bar numbers (labelled with their
                 digits) and non-chord text (section names, tempo marks, directions, lyric words — labelled
                 empty), drawn with 25 open-licensed fonts (SIL OFL 1.1; Permanent Marker, Coming Soon and
@@ -30,8 +37,8 @@ Training data:  synthetic only. Chord symbols sampled from fake-book spellings (
                 Held out (never trained on): Liberation Serif, Kalam, Schoolbell.
 How it was made: scripts/chord-ocr/ — fetch_fonts.sh, synth.py, train.py (CTC, AdamW, one-cycle), export.py
                 (ONNX opset 17, checked against PyTorch, then the int8 step); the fine-tunes: from_onnx.py (the
-                first model's weights recovered from its ONNX), synth_rb.py, finetune.py, finetune_nc.py + synth_extra.py. The hand-copied images
+                first model's weights recovered from its ONNX), synth_rb.py, finetune.py, finetune_nc.py + synth_extra.py, finetune_real.py. The hand-copied images
                 also use MuseJazz Text (© 2016 Torsten Hämmerle, Abraham Lee; SIL OFL 1.1). README.md there has
                 the commands and the measurements.
 SHA-256:        chord-ocr.onnx       88aed1b39da2630984ff3fb8da1728b52b3006674c774ae5c3949e93b3a723a7
-                chord-ocr-hand.onnx  905a861fa1ead1633097e4700c9705fb2d6243e518bc3d52434d58ff5ac1bdd6
+                chord-ocr-hand.onnx  f41798a236916d381d7203d9e55843e162be4c2296920a8f2b5c6fe2f5987802
