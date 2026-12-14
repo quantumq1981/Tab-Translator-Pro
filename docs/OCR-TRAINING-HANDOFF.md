@@ -95,3 +95,62 @@ the default reader, so its bar is higher: rendered dev P/R ≥ 98.5 and no loss 
   `CLAUDE.md` (a short dated section with the measured numbers) and `docs/OMR-PLAN.md`.
 - Add the new book's split pages to `split_real.py` so the lists are reproducible.
 - Work on a branch, open a PR, and report the gate table with before → after numbers.
+
+---
+
+## Progress log — scanned books with a machine-OCR text layer (started 2026-12-14)
+
+The owner sent three more books; **none has a real chord text layer** (all are scans):
+
+| Book | Pages | Layout | Text in the PDF |
+|---|---|---|---|
+| Steely Dan Anthology (Okun) | 152 | piano / vocal / guitar, grids | Internet Archive OCR layer (`InvisibleOCR`), noisy ("Bmajl3") |
+| Black Crowes, Shake Your Money Maker | 76 | guitar notation + TAB | none (images only) |
+| The Most Requested Classic Rock Songs | 308 | piano / vocal / guitar | Internet Archive OCR layer (`GlyphLessFont`), noisy |
+
+Plan (owner's choice, "option 2"): on the Classic Rock book, keep a chord crop only where the noisy text layer and
+Scan's own reader agree. Tools (committed, `scripts/chord-ocr/`):
+
+- `ia_words.py <pdf> <outdir> [first last]` — renders pages at 1500 px (p-NNN.png) + `words.json` (every OCR word + box).
+- `ia_export.mjs <words.json> <model.onnx> <pagesDir> <outDir> [from to]` — runs Scan's page reader, cuts every box, and
+  sorts it into tiers `agree` (safe) / `alt` (text chord among the reader's alternatives — check by eye) / `text`
+  (text says chord, reader disagrees — needs a person) / `neg` (only non-chord words, reader read nothing → label "").
+  Resumable: after every page it rewrites `index.json` (crops only, the shape the training scripts read) and
+  `done.json` (pages finished), and skips finished pages. A lone "A" word is ambiguous: never a label, never a negative.
+
+Run (ORT_WEB / PNGJS_FROM as `bench_page.mjs`; book PDFs and pages stay OUT of the repo):
+```sh
+python ia_words.py "<Classic Rock>.pdf" cr_pages
+node ia_export.mjs cr_pages/words.json ../../models/chord-ocr/chord-ocr.onnx cr_pages cr_crops
+```
+
+### Findings so far
+- The OCR layer **misses most chord symbols**: 823 chord-like words in 37,151 words over 216 of 308 pages, and many
+  of those are lyric words ("A" ×209). On pages 10–13 it caught 1 chord (C#m7); Scan's printed reader read 32
+  (e.g. page 12 "Baby Hold On": D / Daug, correct).
+- So option 2 will yield few crops, and the `agree` tier is by construction crops the reader already reads right —
+  useful only for robustness, not for teaching it new chords. Expect the `text` tier to be the interesting one.
+
+### Full run on the Classic Rock book (2026-12-14, printed reader `chord-ocr.onnx`)
+
+All 308 pages, ~4 min. Crops per tier: **agree 397 · alt 3 · text 23 · neg 51**.
+
+- `agree` labels checked on a sample: right (B/F#, D#m7, Gmaj7, D+ = Daug, B7/F#, Emsus …). Usable as training crops,
+  but the reader already reads them, so they add robustness, not new chords.
+- `text` + `alt` (26) checked one by one on a contact sheet: **the reader was right and the OCR text layer wrong in
+  about 15** (text "G#" / read G#m, "C" / C#m7, "Db" / Eb/Db, "E" / F#m, "Am" / Am7, "G" / G/B, "B" / Bb/C …).
+  The reader's real misses: **"add" chords** (F#m7add4, Eb(add Ab) read as nothing), a chord next to a segno sign
+  (Fmaj7), G/F with a fret grid under it, and boxes the layout cut in half (Gsus/, F/A, Bb/F) — a layout issue, not
+  the reader.
+- **Conclusion for this book:** its OCR text layer is less reliable than Scan's reader, so it can't teach the reader
+  new chords. Use the 397 `agree` crops (and the 51 `neg`) at a low weight for robustness on real scans, and fix the
+  `text` tier by hand (labels = what is drawn) if those ~10 real misses are wanted.
+- The crops are in the session scratch only (not in the repo); rerun the two commands above to rebuild them.
+
+### Suggested next steps (for whoever picks this up)
+1. Hand-check ~20 Classic Rock pages (different songs) as a scanned-printed **test set** (truth format as
+   `truth/berklee-real-book-pp40-99-test.json`); never train on those songs.
+2. Teach "add" chords: add `add` spellings to the synthetic renderer (`synth.py` / `synth_extra.py`) and retrain.
+3. Retrain the printed reader with the `agree` crops at a low weight; pass the gate above.
+4. Steely Dan book: same pipeline (`ia_words.py` + `ia_export.mjs`); Black Crowes book has no text layer — test set
+   material only.
