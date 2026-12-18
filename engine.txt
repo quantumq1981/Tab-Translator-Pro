@@ -10291,6 +10291,8 @@ const SCORE_LINK = {
   jumpPenalty: 4,        // form-aware link: one jump (D.S., an extra chorus, a cut verse) costs this many beats of mismatch
   formMinGain: 2,        // … and the jump path must beat the plain path's total cost by at least this much
   phraseBars: 4,         // a chart with no section/repeat marks may jump only at every this-many bars
+  gridOffWeight: 0.3,    // no ♩ marking: a beat grid's path is judged by its match less this × its off-diagonal share
+  holdSim: 0.98,         // score quarters this alike are one held chord: the quarters inside it are spaced evenly
 };
 const _LINK_DRUM_NAME = /\b(drums?|drum\s*kit|percussion|perc|kit)\b/i;
 const _LINK_VOICE_NAME = /\b(voice|vocals?|vox|choir|singers?|soprano|alto|tenor|baritone)\b/i;
@@ -10580,6 +10582,15 @@ function linkScoreToAudio(samples, sampleRate, partScores, opts = {}) {
   let sbpm = opts.tempo > 0 ? opts.tempo : 0;
   if (!sbpm) sbpm = (len / Math.max(1, frames[frames.length - 1].t - frames[0].t)) * 60 || abpm;   // no ♩ marking: the lengths
   const grids = _linkBeatGrids(beats, abpm / sbpm);
+  /* Without a ♩ marking the ratio above comes from the LENGTHS — it assumes the recording plays the
+   * whole page. A scanned chart rarely matches its recording (a take of part of the song, an intro, a
+   * repeat, an extra chorus): a page twice the take's length snapped the grid to ×½, and on that grid the
+   * right path pays a squeeze every beat while a double-speed one pays nothing wherever a chord is held —
+   * measured on the owner's chart, bars 1–12 exact, then 7.5 bars ahead by bar 24 (5 bars of one E♭7).
+   * So every ratio a tracker reads a pulse at (its own beat, ×½, ×2, and the 3:2 / 2:3 of a dotted or
+   * triplet feel) is a candidate too, chosen by the same total cost. */
+  if (!(opts.tempo > 0) && opts.ratioCandidates !== false)
+    for (const r of [1, 0.5, 2, 2 / 3, 1.5]) if (!grids.some((g) => g.r === r)) grids.push(..._linkBeatGrids(beats, r));
   /* …and a plain grid at the score's own ♩ (when it has one). A tracker that reads the pulse a few
    * percent off (130 against a real 124) drifts through every bar, and on a repetitive vamp the
    * beat path then follows that wrong pace for bars on end — measured on the corpus bench: a
@@ -10596,9 +10607,12 @@ function linkScoreToAudio(samples, sampleRate, partScores, opts = {}) {
   const hs = new Float64Array(12);
   for (const c of cols) { let mx = 0; for (let p = 0; p < 12; p++) if (c.chroma[p] > mx) mx = c.chroma[p]; if (mx) for (let p = 0; p < 12; p++) hs[p] += c.chroma[p] / mx; }
   const trials = [];
+  const maxCells = opts.maxCells || SCORE_LINK.maxCells;
   for (const g of grids) {
     const segs = _linkAudioSegs(frames, g.beats, gateDb, bw);
-    if (segs.length * m > (opts.maxCells || SCORE_LINK.maxCells)) return { ok: false, reason: "This recording and score are too long to link in one piece (more than " + Math.round(Math.sqrt(opts.maxCells || SCORE_LINK.maxCells)) + " beats each)." };
+    // a grid too dense for the DTW cap is skipped, not fatal: the ×½ / 2:3 candidates (no ♩) have more segments than
+    // the grid a link used before, and one of them must not refuse a link the others can make (Codex on #207)
+    if (segs.length * m > maxCells) continue;
     const ha = new Float64Array(12);
     for (const s of segs) if (!s.quiet) { let mx = 0; for (let p = 0; p < 12; p++) if (s.chroma[p] > mx) mx = s.chroma[p]; if (mx) for (let p = 0; p < 12; p++) ha[p] += s.chroma[p] / mx; }
     const rank = [];
@@ -10610,14 +10624,27 @@ function linkScoreToAudio(samples, sampleRate, partScores, opts = {}) {
       const r = linkBeatDTW(segs.map((s) => s.v), B, opts);
       let sim = 0, ns = 0;
       for (const [i, j] of r.path) { const s = _linkSim(segs[i].v, B[j]); if (s != null) { sim += s; ns++; } }
-      trials.push({ k, grid: g, segs, path: r.path, cost: r.cost, sim: ns ? sim / ns : 0, n: ns });
+      // the path's own pace: score quarters per second over the stretch it matched, and how often it left the diagonal
+      let off = 0; for (let q = 1; q < r.path.length; q++) if (r.path[q][0] === r.path[q - 1][0] || r.path[q][1] === r.path[q - 1][1]) off++;
+      const p0 = r.path[0], p1 = r.path[r.path.length - 1];
+      const aSec = p0 && p1 ? segs[p1[0]].t1 - segs[p0[0]].t0 : 0;
+      trials.push({ k, grid: g, segs, path: r.path, cost: r.cost, sim: ns ? sim / ns : 0, n: ns, off: r.path.length > 1 ? off / (r.path.length - 1) : 0, aSec, bpm: aSec > 0 ? (60 * (p1[1] - p0[1] + 1)) / aSec : 0 });
     }
   }
-  /* The winner is the lowest TOTAL path cost (mismatch + skipped beats + off-diagonal steps), not
+  /* With a ♩ marking the winner is the lowest TOTAL path cost (mismatch + skipped beats + off-diagonal steps), not
    * the best mean similarity: a grid denser than the score's quarters (a tracker reading 130 for a
    * 124 song) can match slightly better per step while needing a skip or a squeeze every few bars
    * — exactly the drift to avoid. Same score, same audio length → the totals compare. */
-  trials.sort((a, b) => a.cost - b.cost);
+  /* Without a ♩ marking the candidates span several grid densities, and total cost is biased by density:
+   * a coarse grid pays less per second for the audio it leaves out, so a page shorter than its recording got
+   * stretched over the whole take (♩67 for a 118 song). There the pick is the best match on the path, less
+   * `gridOffWeight` × the share of its steps that leave the diagonal: at the right pace the path walks the grid,
+   * a stretched or squeezed one keeps stepping off it. Dev split (bench/scorelink.mjs, 128 links of pages 0.6–2×
+   * their recording): the path's pace right 116 times, against 85 by total cost and 110 by match alone. */
+  if (!trials.length) return { ok: false, reason: "This recording and score are too long to link in one piece (more than " + Math.round(Math.sqrt(maxCells)) + " beats each)." };
+  const freePace = !(opts.tempo > 0) && opts.ratioCandidates !== false && opts.paceBy !== "cost";
+  const pick = (t) => (freePace ? -(t.sim - SCORE_LINK.gridOffWeight * t.off) : t.cost);
+  trials.sort((a, b) => pick(a) - pick(b));
   const best = trials[0];
   const runnerUp = trials.find((t) => t.k !== best.k);
   /* FORM. The plain path above plays the score front to back. Re-run on the winning grid and key
@@ -10667,6 +10694,7 @@ function linkScoreToAudio(samples, sampleRate, partScores, opts = {}) {
   for (let j = known[kE] + 1; j <= m; j++) beatTimes[j] = beatTimes[j - 1] + spq1;
   for (let j = 1; j <= m; j++) if (beatTimes[j] <= beatTimes[j - 1]) beatTimes[j] = beatTimes[j - 1] + 1e-3;   // strictly increasing
   if (opts.refine !== false && matchedTo - matchedFrom >= 4) _linkRefine(frames, cols, beatTimes, matchedFrom, matchedTo, best.k, bw, gateDb, opts);
+  if (opts.evenHolds !== false) _linkEvenHolds(beatTimes, cols, matchedFrom, matchedTo, bw, opts);
   /* Precision: the fine pass works at the 0.1 s frame rate; the beat tracker's beats sit on real
    * onsets. Where a tracked beat (any phase / subdivision) is within `snapSec` (or a fifth of a
    * quarter) of a linked quarter, the quarter moves onto it. Where none is near (the tracker is
@@ -10700,7 +10728,7 @@ function linkScoreToAudio(samples, sampleRate, partScores, opts = {}) {
     tempo: matchedBpm.length ? matchedBpm[matchedBpm.length >> 1] : sbpm, scoreTempo: opts.tempo > 0 ? opts.tempo : null, beatRatio: best.grid.r,
     tuning: fr.tuning != null ? +fr.tuning.toFixed(1) : 0,
     parts: parts.map((p) => ({ name: p.name, weight: p.weight, voice: p.voice })),
-    trials: trials.map((t) => ({ transpose: t.k > 6 ? t.k - 12 : t.k, grid: t.grid.uniform ? "uniform" : `tracker×${+t.grid.r.toFixed(3)}${t.grid.phase ? "+" + t.grid.phase : ""}`, sim: +t.sim.toFixed(4), cost: +t.cost.toFixed(2) })),
+    trials: trials.map((t) => ({ transpose: t.k > 6 ? t.k - 12 : t.k, grid: t.grid.uniform ? "uniform" : `tracker×${+t.grid.r.toFixed(3)}${t.grid.phase ? "+" + t.grid.phase : ""}`, sim: +t.sim.toFixed(4), cost: +t.cost.toFixed(2), segs: t.segs.length, off: +t.off.toFixed(3), matchedSec: +t.aSec.toFixed(2), bpm: +t.bpm.toFixed(1) })),
   };
 }
 
@@ -10769,6 +10797,30 @@ function _linkRefine(frames, cols, beatTimes, from, to, k, bw, gateDb, opts = {}
   });
   for (let a = 0; a < sm.length; a++) beatTimes[from + a] = sm[a];
   for (let j = from + 1; j < beatTimes.length; j++) if (beatTimes[j] <= beatTimes[j - 1]) beatTimes[j] = beatTimes[j - 1] + 1e-3;
+}
+
+/* HELD CHORDS. Where the score does not change from one quarter to the next (a chord held for bars, a rest),
+ * the recording's chroma says nothing about WHERE inside that stretch each quarter falls: every placement
+ * matches equally well, and the beat path and the fine pass put their off-diagonal steps wherever they like.
+ * On a chord chart that is most bars (dev bench: bar lines inside holds median 359 ms off, at chord changes
+ * 42 ms). So the quarters strictly inside a hold are spaced evenly in time between the changes on either side,
+ * which the audio DOES fix (held bars: median 359 → 243 ms, p90 1.19 → 0.89 s; nothing else moves). The
+ * tracked-beat snap that follows still moves each onto a real onset nearby. Measured and not kept: spacing them
+ * evenly along the tracked beats instead (266 ms — inside a hold the tracker has no attacks to follow). A score
+ * whose columns change every quarter (a melody) is left as it is. Mutates beatTimes. */
+function _linkEvenHolds(beatTimes, cols, from, to, bw, opts = {}) {
+  const same = opts.holdSim != null ? opts.holdSim : SCORE_LINK.holdSim;
+  const end = Math.min(to, cols.length);
+  if (end - from < 3) return;
+  const feat = cols.slice(from, end).map((c) => _linkFeat(c.chroma, c.bass, bw));
+  const silent = (v) => { for (let q = 0; q < 24; q++) if (v[q]) return false; return true; };
+  const changes = (x, y) => { const s = _linkSim(x, y); return s == null ? silent(x) !== silent(y) : s < same; };
+  let a = from;                                            // start of the current hold (a change, or the matched start)
+  for (let j = from + 1; j <= end; j++) {
+    if (j < end && !changes(feat[j - from], feat[j - 1 - from])) continue;
+    if (j - a >= 2) { const t0 = beatTimes[a], t1 = beatTimes[j]; for (let q = a + 1; q < j; q++) beatTimes[q] = t0 + ((t1 - t0) * (q - a)) / (j - a); }
+    a = j;
+  }
 }
 
 /* Recording second → score quarter on a link (inverse of beatTimes; linear outside). */
@@ -10891,7 +10943,8 @@ function _sameChordClass(a, b) {
  *     0.5) the sheet chord stays, marked `disagree` +
  *     `ambiguous`, with the heard chord as its one alternative (`heard: true`) — the review list shows only those.
  *   opts.offsetBeats — move every chord by this many beats (a link that lands a beat early / late).
- * → events [{ symbol, midis, startSec, durSec, prob: 1, reviewed: true, fromSheet: true, alternatives, … }], in time
+ * → events [{ symbol, midis, startSec, durSec, prob: 1, reviewed: true, fromSheet: true, sheetSymbol (the sheet's own name — a
+ *   review pick that changes `symbol` is the user's edit, the rest are not), alternatives, … }], in time
  *   order, a chord held over several bars merged into one; a no-chord is an event "—" (the stop of the chord before it). */
 function sheetChordsOnLink(link, chart, opts = {}) {
   if (!link || !link.bars || !link.bars.length || !chart || !chart.bars) return [];
@@ -10937,7 +10990,7 @@ function sheetChordsOnLink(link, chart, opts = {}) {
   // a no-chord stays an event ("—"): it is the stop that ends the chord before it inside a bar — dropped, the linked chart
   // filled that chord to the bar line (C on beat 1 + N.C. on beat 3 came back as four beats of C; Codex on #206)
   return out.map((e) => {
-    const ev = { symbol: e.symbol, midis: e.midis, startSec: e.startSec, durSec: +(e.endSec - e.startSec).toFixed(3), prob: 1, confidence: 1, reviewed: true, fromSheet: true, alternatives: [] };
+    const ev = { symbol: e.symbol, midis: e.midis, startSec: e.startSec, durSec: +(e.endSec - e.startSec).toFixed(3), prob: 1, confidence: 1, reviewed: true, fromSheet: true, sheetSymbol: e.symbol, alternatives: [] };
     if (e.symbol === "—") return ev;
     if (opts.heard && opts.heard.length) {
       let best = null, bo = 0;
@@ -16515,7 +16568,7 @@ export {
   readChord, SECTION_KINDS, sectionKind, waveformPeaks,
   chordOcrSplitRead,
   PDF_TEXT, pdfPageVectors, pdfScoreLayout, pdfChordPages, _pdfBoxed, _pdfShapeGlyph, _pdfRepairChordWords, _pdfJazzChordFont, _pdfJazzChordWords, _PDF_JAZZ_QUAL, _pdfMeasureAt,
-  SCORE_LINK, unrollRepeatOrder, scorePartNotes, scoreLinkParts, scoreHarmonyGrid, linkBeatDTW, linkJumpDTW, linkFormBlocks, linkOrderFromPath, linkOrderOpts, linkScoreToAudio, linkSecToQ, linkQToSec,
+  SCORE_LINK, unrollRepeatOrder, scorePartNotes, scoreLinkParts, scoreHarmonyGrid, linkBeatDTW, linkJumpDTW, linkFormBlocks, linkOrderFromPath, linkOrderOpts, linkScoreToAudio, _linkEvenHolds, linkSecToQ, linkQToSec,
   analyzeAudioWithScore, linkedChartScore, sheetChordsOnLink, _barChordSigs, snapSectionsToChanges, applySectionOverrides, SCORE_TAB, SCORE_TAB_FOLLOW, scoreTabNotes, scoreInformedTab, _crnnPeak, _scoreTabTuning, _validPins, _pinnedShape, STEM_COMPARE, scorePartRole, matchStemsToParts, compareStemsToScore, _partNotesSec, _GM_DRUM_CLASS, LYRIC_ASSIGN, _lyricChunks, _hyphenate, assignLyricText, _gpLyrics, _extendOverTies, _assignLyricLines, _gpifTrackTuning, _gpifLyrics, _beatLyricSyllables, _musicXmlLyrics, lyricPassOrder, scoreInPassOrder, _sheetScore, scoreLyricSyllables, lyricMapFromSyllables, scoreQToSec, linkedLyricMap, lyricMapToText, scoreLinkPriorGrid, _harmonyOfParts, _scorePriorBonus, _sameChordClass, _linkFeat, _linkBeatGrids,
   makeMask,
   popcount,

@@ -4778,14 +4778,43 @@ hard to edit. Owner's direction: fuse the settings so they serve the goal, no ex
   grid, then a DP over 2–8-bar phrases) — on this chart (5 bars of E♭7, 3 of A♭6) every scoring named "Interlude 1–4". Sections
   are set by bar in the editor instead.
 - **ChartPanel `proFirst` / `proRef` / `composer`:** Scan's chart shows "Open in Chord Sheet Maker Pro →" first (FAMILY §3).
-- **Open (found, not fixed): link drift on held chords.** A take rendered from the chart (one changed bar) linked on Sheet:
-  bars 1–12 exact (only the real difference flagged); from ~bar 13 the link runs 2–3 bars ahead (tempo read double, 245),
-  so the listed differences there are drift, not the music. 12 bars of only A♭6 / E♭7 give the beat DTW no evidence; the
-  next step is a tempo-regularised link (penalise a local tempo far from the fitted one). The beat nudge fixes a constant
-  offset, not drift.
+- **Link drift on held chords — FIXED the same day** (next section). It was found here: a take rendered from the chart
+  linked on Sheet ran ahead from bar 13 (tempo read double, 245), so the rows listed after that were drift, not the music.
 - FAMILY-DESIGN §5 row **K** (all three repos, byte-identical again — Pro's copy also gained the W5/W6 rows): one Key control.
 - Codex on #206 (both real, fixed): a no-chord inside a bar is kept as a "—" event by `sheetChordsOnLink` (dropped, the linked
   chart filled the chord before it to the bar line); sections set on Scan's chart are held by ScanPanel (ChartPanel
   `sectionOverrides` / `setSectionOverrides`, controlled) and published with the chart, so they reach a recording link and Pro.
   Third: a chord added LAST in a bar now carries through the following bars that only hold (`held`) in `insertChordOverrides`,
   as `chordChartWithOverrides` already gave the link — the chart, the Pro handoff and a link agree.
+
+## Link drift on held chords — fixed (2026-12-18)
+
+Full write-up + held-out numbers: `docs/SCORE-AUDIO-LINK.md` (last section). Guards: `tests/score-link.mjs` (chart block).
+- **Root cause:** with NO ♩ marking, `linkScoreToAudio` took the score's pace from page length ÷ recording length (assumes the
+  recording plays the whole page). The owner's chart (53 bars) vs a 24-bar take → ♩257 → the beat grid snapped to ×½, and on
+  that grid a double-speed path cost less than the right one wherever a chord held (5 bars of E♭7): bars 1–12 exact, 7.5 bars
+  off by bar 24. With a ♩, or a take of the whole page, it was exact. **Any page that isn't its recording's length** (a clip,
+  an intro, a repeat, an extra chorus) could hit it.
+- **Fix 1 (no ♩ only):** candidate grids at every ratio a tracker reads a pulse at (1, ½, 2, 2:3, 3:2) next to the length
+  guess, picked by **match − `SCORE_LINK.gridOffWeight` (0.3) × off-diagonal share** of the path — total cost is biased by grid
+  density (a coarse grid stretched a short page over a long take). Trials now report `segs`, `off`, `matchedSec`, `bpm`.
+  `opts.ratioCandidates:false` = the old grids, `opts.paceBy:"cost"` = the old pick (tests). With a ♩ marking nothing changed.
+  A candidate grid past the DTW cap (`maxCells`) is skipped, not fatal — the ×½ grid has twice the segments, and it used to
+  refuse links the other grids could make (Codex on #207); the size sentence comes only when no grid fits.
+- **Fix 2:** `_linkEvenHolds` — quarters strictly inside a hold (score columns ≥ `holdSim` 0.98 alike, or a rest) are spaced
+  evenly in time between the changes on either side, after the fine pass, before the tracked-beat snap (`evenHolds:false` off).
+- **Held-out test** (one read): no-♩ pages 0.6× / 1.5× / 2× their recording — median bar error 7.1 / 4.7 / 9.5 s → 0.13 / 0.10 /
+  0.12 s, root 71.8 / 75.4 / 71.8 → 77.0 / 80.4 / 76.7; same-length page 104 → 73 ms; with a ♩: unchanged within ±0.3.
+  Owner's chart: every bar within 0.03 bar, 1 review row (the real one) instead of 11; real app ♩≈120, match 94 %.
+- **Bench:** `scorelink.mjs` trimmed charts to the recording, so the length guess was always right — never reproduced this.
+  New `chartPage<F>NoTempo` variants (`--pages`), first-pass scoring of page bars, `--alignDiag` / `--trialDump` / `--barDump`.
+- **Do not re-derive:** spacing held quarters along the tracked beats (worse, 266 vs 243 ms — no attacks inside a hold); a dearer
+  lead skip to prefer the first of two equal passages (fixes one song, costs elsewhere — open item); total cost OR match alone
+  as the no-♩ pick (85 / 110 of 128 right vs 116).
+- **Open:** a page with the same progression twice can link to the second copy; held bars stay ~4× worse than chord changes.
+- **Also fixed (found by the real-app check):** after a Sheet link every chord arrived `reviewed` and the Audio panel counted
+  them as the user's chord edits, so Chords follow and the ◀ beat ▶ nudge were held behind "re-reading removes your N chord
+  edits" (none made — Balanced never applied). Sheet events now carry `sheetSymbol`; `chordEdits` counts a sheet chord only
+  when a review pick changed it. `bench/scanlink-e2e.mjs` updated to Sheet mode (it still expected "score bars" from before
+  #206) + a nudge step: 12/12.
+

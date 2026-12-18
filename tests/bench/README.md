@@ -259,6 +259,14 @@ one bar 20 % slower), 60 s from the first chord (cached in `bench/.cache-link`),
 unwarped score (±2 bars of slack): exact, 20 % / 40 % of bars wrong, a wrong file copied blindly,
 the score written 3 semitones up. `--engine <path>` benches a frozen copy of the engine.
 
+Chord-chart variants (2026-12-18): `chart` (the page's ♩), `chartNoTempo` (none), and **`chartPage<F>NoTempo`** —
+a page `F` × the recording's bars long with no ♩ (`--pages 0.6,1.5,2`, the default): a scanned page is rarely the
+length of its recording, and a length mismatch is what made the link drift through held chords. Bar lines are
+scored on each written bar's **first pass** only (a recording that runs past the page loops back to its top for the
+next chorus; those later passes are counted, not scored). Diagnostics: `--alignDiag 1` (per song: median / max
+bar error, linked vs true ♩, grid, every candidate grid's match / cost), `--trialDump file.jsonl` (every candidate
+of every page link), `--barDump file.jsonl` (chart bars: error, held or a chord change).
+
 ## Score-informed tab + stems × score parts (2026-11-07)
 
 ```
