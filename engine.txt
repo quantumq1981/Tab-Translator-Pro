@@ -15363,7 +15363,8 @@ function chordChartWithOverrides(score, overrides) {
 
 /** Chord edits that ADD a chord (2026-12-18, "the grid needs to be easier to edit"): an override "<bar>.<beat>" → name on a
  *  beat where no chord starts inserts one there — voiced (chordChartVoicing), kept as written, marked `edited` +
- *  `inserted` — and the chord before it in that bar now ends there. "N.C." / "—" inserts a no-chord. Every other override
+ *  `inserted` — and the chord before it in that bar now ends there; bars after it that only hold (`held`) hold the new chord.
+ *  "N.C." / "—" inserts a no-chord. Every other override
  *  is a relabel of an existing chord and is left to the caller (symOf / chordChartWithOverrides). A beat outside the bar,
  *  or a name that isn't a chord, is ignored. Never mutates; the same score object when nothing is inserted. */
 function insertChordOverrides(score, overrides) {
@@ -15396,9 +15397,20 @@ function insertChordOverrides(score, overrides) {
     const out = evs.map((e) => ({ ...e })).sort((a, c) => at(a) - at(c));
     out.forEach((e, i) => { e.qbeat = at(e); e.durBeats = Math.max(1, (i + 1 < out.length ? out[i + 1].beat : num) - e.beat); });
     _fillTrueDur(out, num);
-    return { ...b, events: out };
+    return { ...b, events: out, _ins: true };
   });
-  return changed ? { ...score, bars } : score;
+  if (!changed) return score;
+  /* the chord added LAST in a bar is in force until the next written chord: the bars after it that only HOLD (fake-book
+     simile, `held`) hold the new chord, as chordChartWithOverrides gives the recording link — the chart, the Pro handoff and
+     a link agree (Codex on #206: C | (C) | (C) with G added on beat 3 showed C in bars 2–3 while the link played G) */
+  let carry = null;
+  for (let i = 0; i < bars.length; i++) {
+    const b = bars[i], evs = b.events || [];
+    if (b._ins) { const { _ins, ...rest } = b; bars[i] = rest; const last = evs[evs.length - 1]; carry = last && last.inserted ? { symbol: last.symbol, midis: last.midis } : null; continue; }
+    if (carry && evs.length && evs.every((e) => e.held)) { bars[i] = { ...b, events: evs.map((e) => ({ ...e, symbol: carry.symbol, midis: carry.midis })) }; continue; }
+    carry = null;
+  }
+  return { ...score, bars };
 }
 
 /** The chords that belong to a key — suggestions for the chart editor: major I ii iii IV V vi vii° + V7, minor

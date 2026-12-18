@@ -4787,3 +4787,5 @@ hard to edit. Owner's direction: fuse the settings so they serve the goal, no ex
 - Codex on #206 (both real, fixed): a no-chord inside a bar is kept as a "—" event by `sheetChordsOnLink` (dropped, the linked
   chart filled the chord before it to the bar line); sections set on Scan's chart are held by ScanPanel (ChartPanel
   `sectionOverrides` / `setSectionOverrides`, controlled) and published with the chart, so they reach a recording link and Pro.
+  Third: a chord added LAST in a bar now carries through the following bars that only hold (`held`) in `insertChordOverrides`,
+  as `chordChartWithOverrides` already gave the link — the chart, the Pro handoff and a link agree.

@@ -78,6 +78,13 @@ expect(E.sheetChordsOnLink(null, chart).length === 0 && E.sheetChordsOnLink(link
   expect(s1.bars[1] === chart.bars[1], "a relabel or a name that isn't a chord inserts nothing (the bar is untouched)");
   expect(E.insertChordOverrides(chart, { "2.1": "Gm" }) === chart, "nothing inserted → the same score object");
   expect(chart.bars[0].events.length === 1, "insertChordOverrides never mutates");
+  { // the chord added last in a bar carries through the bars that only hold, as the recording link gives it (Codex on #206)
+    const hc = E.chordChartScore([{ number: 1, timeSig: [4, 4], chords: [{ x: 0.05, symbol: "C", midis: V("C") }] }, { number: 2, timeSig: [4, 4], chords: [] }, { number: 3, timeSig: [4, 4], chords: [] }, { number: 4, timeSig: [4, 4], chords: [{ x: 0.05, symbol: "F", midis: V("F") }] }]);
+    const sh = (sc) => sc.bars.map((b) => b.events.map((e) => e.symbol).join(" ")).join(" | ");
+    const a = sh(E.insertChordOverrides(hc, { "1.2": "G" })), b = sh(E.chordChartWithOverrides(hc, { "1.2": "G" }));
+    expect(a === "C G | G | G | F" && a === b, `held bars after an added chord hold it — the chart and the link agree (${a} / ${b})`);
+    expect(!E.insertChordOverrides(hc, { "1.2": "G" }).bars.some((x) => "_ins" in x), "no working flag leaks into the score");
+  }
   const w = E.chordChartWithOverrides(chart, { "1.2": "Fm7" });
   expect(w.bars[0].events.some((e) => e.symbol === "Fm7"), "the Scan chart's edits (linked to a recording) include added chords");
 }
