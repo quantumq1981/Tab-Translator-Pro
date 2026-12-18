@@ -53,6 +53,12 @@ expect(E.sheetChordsOnLink(link, chart, { offsetBeats: 1 })[0].startSec === 1.5,
   expect(JSON.stringify(dis) === JSON.stringify(["Eb→Gm7"]), `only clear differences are listed (${JSON.stringify(dis)})`);
   const eb = ev2.find((e) => e.disagree);
   expect(eb && eb.symbol === "Eb" && eb.ambiguous && eb.reviewed && eb.alternatives.length === 1 && eb.alternatives[0].heard && eb.alternatives[0].symbol === "Gm7", "a difference keeps the sheet's chord, with what the recording plays one tap away");
+  // the sheet's chords are not the user's edits: only a pick that changes one is (else every Sheet re-link — Chords follow,
+  // the ◀ beat ▶ nudge — was held behind "removes your N chord edits" with no edit made)
+  expect(ev2.every((e) => e.sheetSymbol === e.symbol), "every sheet chord remembers the sheet's own name");
+  const ei = ev2.indexOf(eb), picked = E.commitChordChoices(ev2, [{ index: ei, symbol: "Gm7" }]), kept = E.commitChordChoices(ev2, [{ index: ei, symbol: "Eb" }]);
+  const edits = (evs) => evs.filter((e) => e && e.reviewed && !(e.fromSheet && e.symbol === e.sheetSymbol)).length;
+  expect(edits(ev2) === 0 && edits(kept) === 0 && edits(picked) === 1, `taking the recording's chord is one edit; the sheet as placed, or kept, is none (${edits(ev2)}/${edits(kept)}/${edits(picked)})`);
 }
 expect(E.sheetChordsOnLink(null, chart).length === 0 && E.sheetChordsOnLink(link, null).length === 0, "no link / no chart → no events");
 { // a no-chord is the STOP of the chord before it: C on beat 1 + N.C. on beat 3 stays two beats of C (Codex on #206)
@@ -131,6 +137,7 @@ const audio = ui.slice(ui.indexOf("function AudioImport("));
 expect(/_usePref\("ttp:linkFollowChart", "score"/.test(ui) && /isChartLink \? chartFollow : scoreFollow/.test(audio), "a scanned chart links on \"Sheet\" by default; a score file keeps its own setting");
 expect(/sheetChordsOnLink\(lr\.link, lf\.file\.parts\[0\]\.score, \{ heard: lr\.events/.test(audio) && /LINK_FOLLOW\[sheet \? "recording" : lf\.follow\]/.test(audio), "Sheet mode places the sheet's chords; the recording is read with the sheet as a light hint only, to find real differences");
 expect(/snapSectionsToChanges\(applySectionsToScore\(/.test(audio), "detected sections snap to chord changes on the audio chart");
+expect(/const chordEdits = Object\.keys\(overrides \|\| \{\}\)\.length \+ raw\.filter\(\(e\) => e && e\.reviewed && !\(e\.fromSheet && e\.symbol === e\.sheetSymbol\)\)\.length \+ cuts;/.test(audio), "the edit count leaves out the sheet's own chords (a Sheet re-link isn't held for edits never made)");
 const panel = ui.slice(ui.indexOf("function ScoreLinkPanel("), ui.indexOf("function AudioImport("));
 expect(/isSheet \? "SHEET" : "SCORE"/.test(panel) && /Your sheet's chords/.test(panel) && /Chords early or late\?/.test(panel), "the link panel says \"sheet\" for a scan, explains what Sheet does, and nudges the timing a beat");
 const review = ui.slice(ui.indexOf("function ChordReview("), ui.indexOf("/* ---- SECTION EDITOR"));

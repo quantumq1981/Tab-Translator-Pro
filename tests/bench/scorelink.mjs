@@ -88,6 +88,7 @@ async function getItem(file, part, inst, cond, idx) {
 
 const metrics = ["root", "majmin", "sevenths", "bass", "seg"];
 const agg = {}, alignErr = { exact: [], corrupt20: [], transposed: [] }, detect = { ok: 0, n: 0 }, linkConf = [];
+let repeatsSeen = 0;
 const add = (k, s) => { agg[k] = agg[k] || { n: 0 }; agg[k].n++; for (const m of metrics) agg[k][m] = (agg[k][m] || 0) + s[m]; };
 for (const cond of CONDS) for (const [file, part, inst, ci] of SONGS) {
   const it = await getItem(file, part, inst, cond, ci);
@@ -99,14 +100,17 @@ for (const cond of CONDS) for (const [file, part, inst, ci] of SONGS) {
   // (semi-global: an intro/outro on either side must not throw the link)
   const inEx = it.barSec.map((t, i) => i).filter((i) => it.barSec[i + 1] != null ? it.barSec[i + 1] > 0 && it.barSec[i] < total : it.barSec[i] < total);
   const sub = (sc) => ({ ...sc, bars: sc.bars.slice(Math.max(0, inEx[0] - 2), inEx[inEx.length - 1] + 3) });
+  const fullScore = it.score;
   it.score = sub(it.score);
   const fr = eng.nnlsChromagram(ds, sr0, {});
   const base = { vocabulary: "chart", _frames: fr, tempo: it.score.tempo, unroll: false, ...(args.form === "0" ? { form: false } : {}) };   // the renderer plays bars as written
   const run = (k, f) => { const r = f(); add(`${k}|${cond}`, L.score(gt, r.events || [], eng.QUALITIES, total)); return r; };
   run("audio", () => eng.analyzeAudioChordsV2(ds, sr0, base));
   const bars = (lk) => {           // alignment error at bar lines inside the excerpt (bar index = written order; corpus parts have repeats unrolled? use sourceBar)
-    const errs = [];
-    for (const b of lk.bars) { const tr = it.barSec[b.sourceBar - 1]; if (tr == null || tr < 0.5 || tr > total - 0.5) continue; errs.push(Math.abs(b.sec - tr)); }
+    /* each written bar's FIRST pass only: when the recording runs past the page (a solo chorus after a blues head),
+     * the form pass rightly loops back, and a second pass of bar b is the next chorus — not bar b's own time */
+    const errs = [], seen = new Set();
+    for (const b of lk.bars) { if (seen.has(b.sourceBar)) { repeatsSeen++; continue; } seen.add(b.sourceBar); const tr = it.barSec[b.sourceBar - 1]; if (tr == null || tr < 0.5 || tr > total - 0.5) continue; errs.push(Math.abs(b.sec - tr)); }
     return errs;
   };
   for (const w of WEIGHTS) {
@@ -123,8 +127,23 @@ for (const cond of CONDS) for (const [file, part, inst, ci] of SONGS) {
   const chart = chartFromScore(it.score), chartBad = corrupt(chart, 0.2, 77 + ci);
   const ch = run("chart", () => eng.analyzeAudioWithScore(ds, sr0, [{ score: chart, name: "chart" }], { ...base, scoreWeight: WEIGHTS[0], force: true }));
   if (ch.link && ch.link.ok) { alignErr.chart = alignErr.chart || []; alignErr.chart.push(...bars(ch.link)); }
+  // per bar: is it a chord change on the chart or a bar that only holds the chord before? (--barDump file)
+  if (args.barDump && ch.link && ch.link.ok) for (const b of ch.link.bars) { const tr = it.barSec[b.sourceBar - 1]; if (tr == null || tr < 0.5 || tr > total - 0.5) continue; const cb = chart.bars.find((x) => x.number === b.sourceBar); fs.appendFileSync(args.barDump, JSON.stringify({ cond, file, bar: b.sourceBar, err: b.sec - tr, held: !!(cb && cb.events.length && cb.events.every((e) => e.held)) }) + "\n"); }
   const chN = run("chartNoTempo", () => eng.analyzeAudioWithScore(ds, sr0, [{ score: chart, name: "chart" }], { ...base, tempo: 0, scoreWeight: WEIGHTS[0], force: true }));
   if (chN.link && chN.link.ok) { alignErr.chartNoTempo = alignErr.chartNoTempo || []; alignErr.chartNoTempo.push(...bars(chN.link)); }
+  /* A scanned PAGE is rarely the length of the recording: the take is a part of the song, or plays it with an
+   * intro, a repeat, an extra chorus. --pages F1,F2 (default 0.6,1.5,2): the chart is F × the excerpt's bars long
+   * (the song's own following bars; an item whose part is too short for F is left out), no ♩ marking. */
+  for (const F of (args.pages != null ? String(args.pages) : "0.6,1.5,2").split(",").filter(Boolean).map(Number)) {
+    const first = Math.max(0, inEx[0] - 2), nEx = inEx[inEx.length - 1] + 3 - first, want = Math.max(2, Math.round(F * nEx));
+    if (first + want > fullScore.bars.length) continue;
+    const page = chartFromScore({ ...fullScore, bars: fullScore.bars.slice(first, first + want) });
+    const k = `chartPage${F}NoTempo`;
+    const r = run(k, () => eng.analyzeAudioWithScore(ds, sr0, [{ score: page, name: "chart" }], { ...base, tempo: 0, scoreWeight: WEIGHTS[0], force: true }));
+    if (r.link && r.link.ok) { alignErr[k] = alignErr[k] || []; alignErr[k].push(...bars(r.link)); }
+    if (args.trialDump && r.link && r.link.ok) { const tt = it.barSec.filter((x, i) => i > 0 && it.barSec[i - 1] >= 0 && x < total).map((x, i, a) => i ? x - a[i - 1] : null).filter(Boolean); fs.appendFileSync(args.trialDump, JSON.stringify({ k, cond, file, trueBpm: 240 / (tt.reduce((a, b) => a + b, 0) / (tt.length || 1)), audioSec: total, scoreQ: r.link.coverage.scoreQ, transpose: r.link.transpose, trials: r.link.trials, err: (() => { const e = bars(r.link).sort((a, b) => a - b); return e[e.length >> 1]; })() }) + "\n"); }
+    if (args.alignDiag && r.link && r.link.ok) { const e = bars(r.link).sort((a, b) => a - b); const t = it.barSec.filter((x, i) => i > 0 && it.barSec[i - 1] >= 0 && x < total).map((x, i, a) => i ? x - a[i - 1] : null).filter(Boolean); process.stderr.write(`  ${k} ${file} median ${(1000 * (e[e.length >> 1] || 0)).toFixed(0)}ms max ${(1000 * (e[e.length - 1] || 0)).toFixed(0)}ms  link ♩${r.link.tempo} true ♩${(240 / (t.reduce((a, b) => a + b, 0) / (t.length || 1))).toFixed(0)}  grid ${r.link.trials[0].grid}  trials ${r.link.trials.filter((t) => t.transpose === r.link.transpose).slice(0, 7).map((t) => t.grid + ":" + t.sim + "/" + t.cost).join(" ")}  cover ${r.link.coverage.scoreFromQ}-${r.link.coverage.scoreToQ}/${r.link.coverage.scoreQ} audio ${r.link.coverage.audioFrom}-${r.link.coverage.audioTo}/${r.link.coverage.audioLen}\n`); }
+  }
   run("chartScore", () => eng.analyzeAudioWithScore(ds, sr0, [{ score: chart, name: "chart" }], { ...base, tempo: 0, scoreWeight: 1, force: true }));
   run("chartCorrupt20", () => eng.analyzeAudioWithScore(ds, sr0, [{ score: chartBad, name: "chart" }], { ...base, tempo: 0, scoreWeight: WEIGHTS[0], force: true }));
   }
@@ -164,4 +183,4 @@ for (const v of variants) {
 }
 const q = (a, p) => { const s = a.slice().sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : NaN; };
 for (const [k, a] of Object.entries(alignErr)) console.log(`align ${k.padEnd(11)} bars=${a.length} median=${(1000 * q(a, 0.5)).toFixed(0)}ms p90=${(1000 * q(a, 0.9)).toFixed(0)}ms ≤70ms=${pct(a.filter((x) => x <= 0.07).length / (a.length || 1))}% ≤150ms=${pct(a.filter((x) => x <= 0.15).length / (a.length || 1))}%`);
-console.log(`transposition detected: ${detect.ok}/${detect.n}   link confidence median ${q(linkConf, 0.5).toFixed(3)}`);
+console.log(`transposition detected: ${detect.ok}/${detect.n}   link confidence median ${q(linkConf, 0.5).toFixed(3)}   later passes of a page bar (not scored): ${repeatsSeen}`);

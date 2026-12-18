@@ -592,5 +592,83 @@ and "📄 score" chips the sheet never had. Now a chord chart links on **Sheet**
 Recording weight, only to find where the recording CLEARLY plays something else — < 3/4 of its notes in the sheet chord, over
 ≥ half of it, heard at ≥ 0.5 — those rows keep the sheet chord with the heard one as the alternative.
 Measured on a take rendered from the owner's PDF chart with bar 3 changed (D♭ → B♭m): bars 1–12 place exactly and list only
-bar 3. From ~bar 13 the link itself drifts 2–3 bars ahead (held A♭6 / E♭7 bars, tempo read at double time), and the rows
-listed there are that drift — the open item for the linker (tempo-regularised DTW). Guards: `tests/scan-workflow.mjs`.
+bar 3. From ~bar 13 the link itself drifted 2–3 bars ahead (held A♭6 / E♭7 bars, tempo read at double time), and the rows
+listed there were that drift — **fixed the same day, next section**. Guards: `tests/scan-workflow.mjs`.
+
+## Link drift on held chords — fixed (2026-12-18)
+
+**Root cause (measured, not assumed).** The take rendered from the owner's chart (24 of its 53 bars at ♩120, no ♩ on the
+page): bars 1–12 within ¼ bar, then −0.63, −1.27 … −7.47 bars by bar 24 (the link ran ahead), link ♩250. Two things together:
+1. **The pace came from the lengths.** With no ♩ marking, `linkScoreToAudio` took the score's tempo as page length ÷
+   recording length — it assumes the recording plays the whole page. 212 quarters over 49.8 s = ♩257 against a tracker
+   reading 120 → the beat grid snapped to ×½. The same take linked with ♩120 given, or a take of all 53 bars, was exact
+   (0.03 bar). So any page that isn't the recording's length (a clip, an intro, a repeat, an extra chorus) could hit it.
+2. **On that grid, held chords let the path cheat.** The right path needs a penalised (2,1) step every quarter; a
+   double-speed path is all diagonal, costs nothing more while the chord holds (5 bars of E♭7), and pays less for the
+   score it never reaches. Where the chord changes every bar the mismatches stop it — hence exact through bar 12.
+   Forced grids on the same take: ×1 cost 61 / ×2 80 / ×½ 88, only ×½ drifts.
+
+**Fix 1 — the grid is chosen by evidence (no ♩ marking only).** Every ratio a tracker reads a pulse at is a candidate grid —
+its own beat, ×½, ×2, 2:3, 3:2 — next to the length guess. Total cost is biased by grid density (a coarse grid pays less per
+second for the audio it leaves out: with the ×2 grid added, a page SHORTER than its recording was stretched over the whole
+take, Revelation ♩67 for a 118 song). So without a marking the pick is the best match on the path less 0.3 × the share of its
+steps that leave the diagonal (`SCORE_LINK.gridOffWeight`): at the right pace the path walks the grid. Chosen on dev from a
+dump of every candidate of 128 page links (`--trialDump`): the path's pace right 116 times, by total cost 85, by match alone
+110. With a ♩ marking nothing changes (the marking sets the pace; total cost as before).
+
+**Fix 2 — quarters inside a hold are spaced evenly** (`_linkEvenHolds`, after the fine pass, before the tracked-beat snap).
+Inside a held chord or a rest every placement matches equally well; the chord changes on either side are what the audio
+fixes. Chart bars on dev: at chord changes median 42 ms off, inside holds 359 ms → 243 ms. Measured and not kept: spacing them
+along the tracked beats instead (266 ms — a held bar has no attacks for the tracker to follow).
+
+**The bench** (`bench/scorelink.mjs`) trimmed every chart to the bars the recording plays, so the length guess was always right
+and this never showed. New variants `chartPage<F>NoTempo`: the page F × the recording's bars (0.6 = the recording runs past the
+page, 1.5, 2). Bar lines are scored on each written bar's first pass (a recording that runs past the page loops back for the
+next chorus; those passes are counted, not scored).
+
+**Held-out test** — one read of the frozen configuration, song-disjoint split (14 songs × clean / noise / bleed), chart
+vocabulary, truth at the vocabulary level. Synthetic, tempo-warped stems: deltas are the read.
+
+| variant (no ♩ unless noted) | bar error median | p90 | ≤ 150 ms | root | majmin | sevenths | bass | seg |
+|---|---|---|---|---|---|---|---|---|
+| page 0.6× — previous | 7124 ms | 18.1 s | 22.0 % | 71.8 | 73.4 | 68.7 | 71.6 | 75.2 |
+| page 0.6× — **new** | **133 ms** | 15.9 s | **52.5 %** | **77.0** | 77.3 | 73.7 | 76.4 | 78.8 |
+| page 1.5× — previous | 4714 ms | 23.7 s | 26.8 % | 75.4 | 75.2 | 70.7 | 75.0 | 77.9 |
+| page 1.5× — **new** | **104 ms** | 3.8 s | **56.6 %** | **80.4** | 80.0 | 78.6 | 80.0 | 81.6 |
+| page 2× — previous | 9506 ms | 47.5 s | 26.9 % | 71.8 | 71.2 | 66.3 | 70.6 | 73.8 |
+| page 2× — **new** | **120 ms** | 1.3 s | **53.9 %** | **76.7** | 75.3 | 73.8 | 75.7 | 79.1 |
+| page = recording — previous | 104 ms | 1.21 s | 58.0 % | 80.2 | 80.0 | 78.2 | 80.2 | 80.9 |
+| page = recording — **new** | **73 ms** | 0.59 s | **63.1 %** | 80.6 | 80.4 | 79.2 | 80.6 | 81.4 |
+| chart with ♩ — previous / new | 76 / 71 ms | 0.55 / 0.54 s | 62.8 / 63.5 % | 80.6 / 80.6 | 80.5 / 80.5 | 79.3 / 79.3 | 80.7 / 80.6 | 81.5 / 81.3 |
+| full score with ♩ — previous / new | 36 / 35 ms | 0.17 / 0.17 s | 87.4 / 87.5 % | 82.2 / 82.1 | 81.9 / 81.8 | 79.7 / 79.6 | 81.7 / 81.6 | 82.0 / 81.7 |
+| audio alone (no score) | — | — | — | 74.1 | 75.8 | 69.5 | 73.0 | 80.4 |
+
+For orientation, chance / majority on this corpus at the chart vocabulary (`run.mjs --baselines`, test): root 7.9 / 14.6.
+Chart bars on test: at chord changes unchanged (median 60 ms); inside holds median 247 → 221 ms, ≤ 150 ms 36.4 → 41.9 %, but
+p90 0.80 → 0.90 s (dev: 1.19 → 0.89 s). Owner's chart (seen — the case that started it): every bar within 0.03 bar, ♩120,
+one review row (the real one, bar 3) instead of 11; in the real app the panel reads "sheet bars 1–24 ↔ 0:01–0:49 · ♩≈120 ·
+match 94%". Guards: `tests/score-link.mjs` (a page twice its recording through held chords; the old behaviour reproduced with
+both fixes off; two pages SHORTER than their takes stay on pace, and picking by total cost stretches them; even spacing
+between changes; a melody left alone; a ♩ marking adds no grids). Mutation-checked: no candidate grids, the total-cost pick,
+holds never ending — each fails the suite.
+
+**Also fixed — Sheet re-links were held for edits never made.** A Sheet link marks every chord `reviewed` (they are the
+sheet's), and the Audio panel counted reviewed chords as the user's edits — so switching Chords follow, or the ◀ beat ▶ nudge,
+stopped at "reading the recording again … removes your N chord edits" and nothing changed until confirmed (the real-app check:
+Balanced left bar 6 on the page's Em). Sheet chords now carry `sheetSymbol`; only a review pick that changes one counts.
+`bench/scanlink-e2e.mjs` (Sheet mode, a nudge step): 12/12.
+
+**Still open.**
+- **A page with the same progression twice can link to the second copy** (dev: Clapton at 1.5×, the whole take a chorus late).
+  Skipping score before the recording costs the same as after it, so the two copies tie. Measured and NOT shipped: a dearer
+  lead skip (+0.1 a beat) — fixes that song (1.5× p90 25.4 → 0.6 s) but costs elsewhere (0.6× ≤150 ms 66.2 → 64.4 %, full
+  score 89.8 → 89.4 %, corrupt20 root 86.6 → 86.3). Needs more such pages before choosing.
+- The 0.6× tail (p90 15.9 s on test, 0.48 s on dev) is not diagnosed: those are test songs, and looking at them would spend
+  the held-out split. Diagnose on dev or on new material.
+- Held bars stay ~4× worse than chord-change bars: inside a hold neither chroma nor attacks say where a beat is; a tempo that
+  moves inside a long hold can't be followed.
+
+```
+node bench/scorelink.mjs --split dev [--pages 0.6,1.5,2] [--alignDiag 1] [--trialDump f.jsonl] [--barDump f.jsonl] [--engine copy.tsx]
+```
+

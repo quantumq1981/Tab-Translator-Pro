@@ -5935,7 +5935,9 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
   const autoPickRef = useRef(autoPick);
   const [overrides, setOverrides] = useState({});
   // (declared after `overrides`: reading it earlier is a temporal-dead-zone crash — the e2e caught one)
-  const chordEdits = Object.keys(overrides || {}).length + raw.filter((e) => e && e.reviewed).length + cuts;
+  // a scanned sheet's chords arrive "reviewed" (they are the sheet's), but they are not edits: only a pick that changed one is —
+  // counting them held every Sheet re-link (Chords follow, the ◀ beat ▶ nudge) behind "removes your 35 chord edits"
+  const chordEdits = Object.keys(overrides || {}).length + raw.filter((e) => e && e.reviewed && !(e.fromSheet && e.symbol === e.sheetSymbol)).length + cuts;
   const guardRead = (label, go) => { if (!chordEdits) { go(); return; } setPendingRead({ label, go, stale: false }); };
   const holdRead = (label, go) => { if (!chordEdits) { go(); return; } setPendingRead({ label, go, stale: true }); };
   const [dur, setDur] = useState(0);

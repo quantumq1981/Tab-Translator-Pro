@@ -209,6 +209,43 @@ section("a scanned CHORD CHART links like a score (Scan → 📎)");
   expect(eng.chordChartWithOverrides(held, { "1.0": "banana" }).bars[0].events[0].symbol === "Em", "an edit that isn't a chord is ignored");
   const relink = eng.analyzeAudioWithScore(rec.audio, SR, [{ score: eng.chordChartWithOverrides(wrong, { "6.0": "Am" }), name: "Chord chart" }], { tempo: 0, vocabulary: "chart", scoreWeight: 1 });
   expect((at(relink.events, mid(5)) || {}).symbol === "Am", "Score + a corrected bar 6 writes the correction, not the OCR's Em");
+
+  /* A PAGE TWICE AS LONG AS ITS RECORDING, with long held chords (2026-12-18, the owner's Rockin' Around the
+   * Christmas Tree: bars 1–12 placed exactly, then 7.5 bars ahead by bar 24 through 5 bars of one E♭7). With
+   * no ♩ marking the link took the score's pace from the lengths, snapped the beat grid to ×½, and on that grid
+   * a double-speed path through the held bars cost less than the right one. */
+  const HELD = ["C", "Am", "F", "G", "C", "", "", "", "", "F", "", "", "G", "", "", "C"];
+  const page = eng.chordChartScore(chartBars([...HELD, "C", "Am", "F", "G", "C", "", "", "", "Dm", "", "G", "", "C", "Am", "F", "G"]));
+  const take = render({ ...page, bars: page.bars.slice(0, HELD.length) }, [100, 101, 99, 100]);
+  const barErr = (lk) => Math.max(...HELD.map((_, i) => Math.abs(lk.bars[i].sec - take.barSec[i]))) / 2.4;
+  const half = eng.linkScoreToAudio(take.audio, SR, [{ score: page, name: "Chord chart" }], { tempo: 0 });
+  expect(half.ok && barErr(half) < 0.15, `a page twice the recording's length: every played bar within 0.15 bar through the held chords (worst ${barErr(half).toFixed(2)} bar, ♩=${half.tempo})`);
+  const old = eng.linkScoreToAudio(take.audio, SR, [{ score: page, name: "Chord chart" }], { tempo: 0, ratioCandidates: false, evenHolds: false });
+  expect(barErr(old) > 0.3, `… the length-only pace was the cause (without the other grids and the even holds: worst ${barErr(old).toFixed(2)} bar)`);
+  // the quarters inside a hold are spaced evenly between the changes that bound it; a melody is left alone
+  const col = (pcs) => { const c = new Float64Array(12), b = new Float64Array(12); for (const p of pcs) c[p] = 1; if (pcs.length) b[pcs[0]] = 1; return { chroma: c, bass: b }; };
+  const C = col([0, 4, 7]), G = col([7, 11, 2]), R = col([]);
+  const holds = [C, C, C, C, G, G, G, G, R, R, R, R, C];
+  const bt = [0, 0.5, 0.6, 0.7, 2, 2.1, 2.2, 3.9, 4, 4.9, 5, 5.1, 6, 6.5];
+  eng._linkEvenHolds(bt, holds, 0, 13, 0.5);
+  expect(bt.map((x) => +x.toFixed(2)).join(",") === "0,0.5,1,1.5,2,2.5,3,3.5,4,4.5,5,5.5,6,6.5", `held quarters spaced evenly between the changes (got ${bt.map((x) => +x.toFixed(2)).join(",")})`);
+  const melody = [col([0]), col([2]), col([4]), col([5]), col([7])], bm = [0, 0.3, 1.4, 1.5, 3, 3.5];
+  eng._linkEvenHolds(bm, melody, 0, 5, 0.5);
+  expect(bm.join(",") === "0,0.3,1.4,1.5,3,3.5", "a score that changes every quarter keeps its times");
+  /* …and a page SHORTER than its recording (the take runs on past it) must not be stretched over the whole take: with
+   * the coarser grids on offer, total cost (fewer beats, less audio left over per second) picked a slower pace */
+  const shortPage = [["C", "", "F", "", "C", "", "G", "F", "C", "", "G", ""], ["C", "", "F", "", "C", "", "G", "F", "C", "", "G", "", "C", "", "F", "", "C", "", "G"], 160],
+    shortTurn = [["C", "", "", "", "F", "", "", "", "G", "", "C", ""], ["C", "", "", "", "F", "", "", "", "G", "", "C", "", "Am", "", "Dm", "", "G7", "", "C", ""], 100];
+  for (const [pg, rc, bpm] of [shortPage, shortTurn]) {
+    const pageS = eng.chordChartScore(chartBars(pg)), tk = render(eng.chordChartScore(chartBars(rc)), [bpm, bpm * 1.01, bpm * 0.99, bpm]);
+    const worst = (lk) => { const seen = new Set(); let w = 0; for (const b of lk.bars) { if (seen.has(b.sourceBar)) continue; seen.add(b.sourceBar); w = Math.max(w, Math.abs(b.sec - tk.barSec[b.sourceBar - 1]) / (240 / bpm)); } return w; };
+    const nw = eng.linkScoreToAudio(tk.audio, SR, [{ score: pageS, name: "Chord chart" }], { tempo: 0 });
+    const byCost = eng.linkScoreToAudio(tk.audio, SR, [{ score: pageS, name: "Chord chart" }], { tempo: 0, paceBy: "cost" });
+    expect(nw.ok && worst(nw) < 0.15 && Math.abs(nw.tempo / bpm - 1) < 0.05, `a ${pg.length}-bar page under a ${rc.length}-bar take at ♩${bpm}: on pace (♩${nw.tempo}, worst ${worst(nw).toFixed(2)} bar)`);
+    expect(worst(byCost) > 0.5, `… picking the grid by total cost stretched it (♩${byCost.tempo}, worst ${worst(byCost).toFixed(2)} bar)`);
+  }
+  const marked = eng.linkScoreToAudio(take.audio, SR, [{ score: page, name: "Chord chart" }], { tempo: 100 });
+  expect(marked.ok && barErr(marked) < 0.15 && !marked.trials.some((t) => /×0\.5|×2/.test(t.grid)), "with a ♩ marking nothing changes: the marking sets the pace, no extra grids");
 }
 
 section("Harmony (all parts) for Guitar Pro / Power Tab, drum kits out");

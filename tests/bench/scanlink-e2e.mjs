@@ -3,7 +3,8 @@
  *   changes is rendered with a drifting tempo and a lead-in (additive piano, no ♩ shared with the page). Then:
  *   Scan the page (the real chord reader, ONNX Runtime served same-origin) → "🎧 Link a recording →" → the Audio
  *   panel opens with the chord chart attached → upload the recording → the linked chart (the page's bars on the
- *   recording's clock) → "Chords follow: Score" keeps a chord the page has and the recording doesn't → Unlink →
+ *   recording's clock) → "Chords follow: Sheet" (the default for a chart) keeps a chord the page has and the recording
+ *   doesn't and lists it; "Balanced" follows the recording → Unlink →
  *   "Use the scanned chart" links it again.
  *
  *   node bench/scanlink-e2e.mjs --deps <dir> [--out <dir>]
@@ -99,33 +100,44 @@ await page.getByText(/chord chart from Scan/).waitFor({ timeout: 60000 });
 ok("the Audio panel opens with the chord chart attached", /upload the recording above to link it/.test(await text()));
 
 await page.locator("label", { hasText: "Upload audio" }).locator('input[type="file"]').setInputFiles(wavPath);
-await page.getByText(/linked — score bars/).waitFor({ timeout: 300000 });
+await page.getByText(/linked — sheet bars/).waitFor({ timeout: 300000 });
 await waitIdle();
 let body = await text();
-const readout = (body.match(/linked — score bars[^\n]*/) || [""])[0];
-const agree = +((body.match(/agrees with the score (\d+)%/) || [])[1] || NaN);
-ok("linked: the page's bars on the recording", /score bars 1–12/.test(readout) && /♩≈\d+/.test(readout), readout);
-ok("agreement reported", agree >= 70, agree);
-const reviewScore = await page.getByRole("button", { name: /📄 score/ }).count();
-ok("the page's Em (bar 6) is in the review list against the recording's Am", reviewScore > 0, reviewScore);
+const readout = (body.match(/linked — sheet bars[^\n]*/) || [""])[0];
+ok("linked: the page's bars on the recording", /sheet bars 1–12/.test(readout) && /♩≈\d+/.test(readout), readout);
+// a scanned chart links on "Sheet" (since 2026-12-18): its own chords on the recording's timing, differences listed
+ok("Chords follow: Sheet is on", (await page.getByRole("button", { name: "Sheet", exact: true }).first().getAttribute("aria-pressed")) === "true");
+const diffs = +((body.match(/sounds different[^\d]*(\d+) place/) || [])[1] || 0);
+const reviewSheet = await page.getByText("📄 your sheet").count();
+ok("the page's Em (bar 6) is listed against the recording's Am — only the real difference", diffs >= 1 && diffs <= 2 && reviewSheet >= 1, { diffs, reviewSheet });
+ok("no \"📄 score\" chip for a scanned sheet", !/📄 score/.test(body));
 await page.screenshot({ path: path.join(OUT, "scanlink-linked.png") });
 
-const balText = await csmpnOf();
-fs.writeFileSync(path.join(OUT, "linked-balanced.csmpn"), balText);
-const bal = barsOf(balText);
-ok("Balanced: bar 6 follows the recording (Am)", /^Am/.test(bal[5] || ""), bal.slice(0, 12).join(" | "));
-await page.getByRole("button", { name: "Score", exact: true }).first().click();
+const sheetText = await csmpnOf();
+fs.writeFileSync(path.join(OUT, "linked-sheet.csmpn"), sheetText);
+const sh = barsOf(sheetText);
+ok("Sheet: bar 6 keeps the page's Em", /^Em/.test(sh[5] || ""), sh.slice(0, 12).join(" | "));
+await page.getByRole("button", { name: "Balanced", exact: true }).first().click();
 await waitIdle();
-const sco = barsOf(await csmpnOf());
-ok("Score: bar 6 is the page's Em", /^Em/.test(sco[5] || ""), sco.slice(0, 12).join(" | "));
+const bal = barsOf(await csmpnOf());
+ok("Balanced: bar 6 follows the recording (Am)", /^Am/.test(bal[5] || ""), bal.slice(0, 12).join(" | "));
+// back to Sheet, then the beat nudge: re-links at once — the sheet's own chords are not "your chord edits"
+await page.getByRole("button", { name: "Sheet", exact: true }).first().click();
+await waitIdle();
+await page.getByRole("button", { name: "move the sheet's chords one beat later" }).click();
+await waitIdle();
+body = await text();
+ok("the beat nudge re-links with no \"removes your chord edits\" hold", !/removes your \d+ chord edit/.test(body) && /late\?\s*◀ beat\s*\+1\s*beat ▶/.test(body), (body.match(/late\?[\s\S]{0,30}/) || [""])[0]);
+await page.getByRole("button", { name: "move the sheet's chords one beat earlier" }).click();
+await waitIdle();
 
 // Unlink, then link again from the SCORE box
 await page.getByRole("button", { name: /Unlink/ }).first().click();
 await waitIdle();
 await page.getByRole("button", { name: /Use the scanned chart/ }).click();
-await page.getByText(/linked — score bars/).waitFor({ timeout: 300000 });
+await page.getByText(/linked — sheet bars/).waitFor({ timeout: 300000 });
 await waitIdle();
-ok("Use the scanned chart links it again", /linked — score bars/.test(await text()));
+ok("Use the scanned chart links it again", /linked — sheet bars/.test(await text()));
 
 const errs = app.errors();
 ok("no console errors", !errs.length, errs.slice(0, 5));
