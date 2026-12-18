@@ -4799,6 +4799,8 @@ Full write-up + held-out numbers: `docs/SCORE-AUDIO-LINK.md` (last section). Gua
   guess, picked by **match − `SCORE_LINK.gridOffWeight` (0.3) × off-diagonal share** of the path — total cost is biased by grid
   density (a coarse grid stretched a short page over a long take). Trials now report `segs`, `off`, `matchedSec`, `bpm`.
   `opts.ratioCandidates:false` = the old grids, `opts.paceBy:"cost"` = the old pick (tests). With a ♩ marking nothing changed.
+  A candidate grid past the DTW cap (`maxCells`) is skipped, not fatal — the ×½ grid has twice the segments, and it used to
+  refuse links the other grids could make (Codex on #207); the size sentence comes only when no grid fits.
 - **Fix 2:** `_linkEvenHolds` — quarters strictly inside a hold (score columns ≥ `holdSim` 0.98 alike, or a rest) are spaced
   evenly in time between the changes on either side, after the fine pass, before the tracked-beat snap (`evenHolds:false` off).
 - **Held-out test** (one read): no-♩ pages 0.6× / 1.5× / 2× their recording — median bar error 7.1 / 4.7 / 9.5 s → 0.13 / 0.10 /

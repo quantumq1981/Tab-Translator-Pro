@@ -10607,9 +10607,12 @@ function linkScoreToAudio(samples, sampleRate, partScores, opts = {}) {
   const hs = new Float64Array(12);
   for (const c of cols) { let mx = 0; for (let p = 0; p < 12; p++) if (c.chroma[p] > mx) mx = c.chroma[p]; if (mx) for (let p = 0; p < 12; p++) hs[p] += c.chroma[p] / mx; }
   const trials = [];
+  const maxCells = opts.maxCells || SCORE_LINK.maxCells;
   for (const g of grids) {
     const segs = _linkAudioSegs(frames, g.beats, gateDb, bw);
-    if (segs.length * m > (opts.maxCells || SCORE_LINK.maxCells)) return { ok: false, reason: "This recording and score are too long to link in one piece (more than " + Math.round(Math.sqrt(opts.maxCells || SCORE_LINK.maxCells)) + " beats each)." };
+    // a grid too dense for the DTW cap is skipped, not fatal: the ×½ / 2:3 candidates (no ♩) have more segments than
+    // the grid a link used before, and one of them must not refuse a link the others can make (Codex on #207)
+    if (segs.length * m > maxCells) continue;
     const ha = new Float64Array(12);
     for (const s of segs) if (!s.quiet) { let mx = 0; for (let p = 0; p < 12; p++) if (s.chroma[p] > mx) mx = s.chroma[p]; if (mx) for (let p = 0; p < 12; p++) ha[p] += s.chroma[p] / mx; }
     const rank = [];
@@ -10638,6 +10641,7 @@ function linkScoreToAudio(samples, sampleRate, partScores, opts = {}) {
    * `gridOffWeight` × the share of its steps that leave the diagonal: at the right pace the path walks the grid,
    * a stretched or squeezed one keeps stepping off it. Dev split (bench/scorelink.mjs, 128 links of pages 0.6–2×
    * their recording): the path's pace right 116 times, against 85 by total cost and 110 by match alone. */
+  if (!trials.length) return { ok: false, reason: "This recording and score are too long to link in one piece (more than " + Math.round(Math.sqrt(maxCells)) + " beats each)." };
   const freePace = !(opts.tempo > 0) && opts.ratioCandidates !== false && opts.paceBy !== "cost";
   const pick = (t) => (freePace ? -(t.sim - SCORE_LINK.gridOffWeight * t.off) : t.cost);
   trials.sort((a, b) => pick(a) - pick(b));

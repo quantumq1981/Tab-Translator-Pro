@@ -246,6 +246,15 @@ section("a scanned CHORD CHART links like a score (Scan → 📎)");
   }
   const marked = eng.linkScoreToAudio(take.audio, SR, [{ score: page, name: "Chord chart" }], { tempo: 100 });
   expect(marked.ok && barErr(marked) < 0.15 && !marked.trials.some((t) => /×0\.5|×2/.test(t.grid)), "with a ♩ marking nothing changes: the marking sets the pace, no extra grids");
+  /* the extra grids are denser than the one a link used before: one that is too big for the DTW cap is skipped, it must not
+   * refuse a link the other grids can make (Codex on #207); the size refusal stays for when no grid fits */
+  const m = Math.max(...eng.scoreLinkParts([{ score: page, name: "Chord chart" }], {}).map((p) => p.len));
+  const oldSegs = Math.max(...old.trials.map((t) => t.segs)), newSegs = Math.max(...half.trials.map((t) => t.segs));
+  const capped = eng.linkScoreToAudio(take.audio, SR, [{ score: page, name: "Chord chart" }], { tempo: 0, maxCells: oldSegs * m });
+  expect(newSegs > oldSegs && capped.ok && capped.trials.length && capped.trials.every((t) => t.segs * m <= oldSegs * m),
+    `a candidate grid past the DTW cap is skipped, not fatal (cap ${oldSegs}×${m}, densest candidate ${newSegs} segments; ${capped.ok ? capped.trials.length + " trials ran" : capped.reason})`);
+  const none = eng.linkScoreToAudio(take.audio, SR, [{ score: page, name: "Chord chart" }], { tempo: 0, maxCells: 10 });
+  expect(!none.ok && /too long to link/.test(none.reason), "… and when no grid fits, the link is refused with the size sentence");
 }
 
 section("Harmony (all parts) for Guitar Pro / Power Tab, drum kits out");

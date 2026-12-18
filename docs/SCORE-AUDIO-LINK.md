@@ -649,8 +649,10 @@ p90 0.80 → 0.90 s (dev: 1.19 → 0.89 s). Owner's chart (seen — the case tha
 one review row (the real one, bar 3) instead of 11; in the real app the panel reads "sheet bars 1–24 ↔ 0:01–0:49 · ♩≈120 ·
 match 94%". Guards: `tests/score-link.mjs` (a page twice its recording through held chords; the old behaviour reproduced with
 both fixes off; two pages SHORTER than their takes stay on pace, and picking by total cost stretches them; even spacing
-between changes; a melody left alone; a ♩ marking adds no grids). Mutation-checked: no candidate grids, the total-cost pick,
-holds never ending — each fails the suite.
+between changes; a melody left alone; a ♩ marking adds no grids; a candidate grid past the DTW cap is skipped rather than
+refusing the link — the ×½ grid has twice the segments, Codex on #207 — and the size refusal stays for when none fits).
+Mutation-checked: no candidate grids, the total-cost pick, holds never ending, an oversized grid refusing the link — each
+fails the suite.
 
 **Also fixed — Sheet re-links were held for edits never made.** A Sheet link marks every chord `reviewed` (they are the
 sheet's), and the Audio panel counted reviewed chords as the user's edits — so switching Chords follow, or the ◀ beat ▶ nudge,
