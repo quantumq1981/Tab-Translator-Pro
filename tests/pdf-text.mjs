@@ -239,6 +239,79 @@ expect(rot.items.length === 0, "rotated text is skipped");
   expect(E.PDF_TEXT.smuflFont.test("Leland") && E.PDF_TEXT.smuflFont.test("BravuraText") && !E.PDF_TEXT.smuflFont.test("Edwin-Roman") && !E.PDF_TEXT.smuflFont.test("MuseJazzText"), "SMuFL font names (MuseJazz Text is a text font)");
 }
 
+
+// ---- a piano / vocal book whose chord ♭ / ♯ / parentheses are DRAWN SHAPES, not text (2026-12-18, a Hal Leonard
+// Sibelius print via iOS: "A♭6" arrives as "A" … raised "6"), noteheads drawn as filled paths (no music font), and the
+// piano's bar line drawn through both of its staves while the voice staff above carries its own
+{
+  const P = page(1000, 700);
+  // a filled curved shape (a ♭, ♯, notehead, parenthesis as an engraver draws it)
+  const fnArr = []; const shape = (x0, y0, x1, y1) => {
+    const Y = (y) => 1000 - y;
+    P._shapes = P._shapes || [];
+    P._shapes.push([x0, y0, x1, y1]);
+  };
+  // the page helper has no shape primitive: build the op list for shapes by hand and merge it after
+  const vecWith = () => {
+    const v = P.vec();
+    const extra = { fnArray: [], argsArray: [] };
+    for (const [x0, y0, x1, y1] of P._shapes || []) {
+      extra.fnArray.push(OPS.constructPath, OPS.fill);
+      extra.argsArray.push([[OPS.moveTo, OPS.curveTo, OPS.curveTo, OPS.closePath], [x0, 1000 - y1, x0, 1000 - y0, x1, 1000 - y0, x1, 1000 - (y0 + y1) / 2, x1, 1000 - y1, x0, 1000 - y1, x0, 1000 - y1], null], null);
+    }
+    const v2 = E.pdfPageVectors({ items: [] }, P.vp, extra, OPS);
+    return { ...v, blobs: [...v.blobs, ...v2.blobs] };
+  };
+  P.text("ROCKIN' AROUND THE", 200, 60, 4 * sp); P.text("CHRISTMAS TREE", 230, 60 + 4.4 * sp, 4 * sp);
+  P.text("Music and Lyrics by", 520, 110, 1.2 * sp); P.text("JOHN DOE", 530, 110 + 1.4 * sp, 1.2 * sp);
+  const tops = [200, 260, 340], E3 = [40, 200, 360, 520, 680];
+  for (const top of tops) for (let k = 0; k < 5; k++) P.line(E3[0], top + k * sp, E3[4], top + k * sp);
+  // voice staff: its own bar lines everywhere but at 200 (the voice staff draws one there too, the piano draws ONE
+  // stroke through both of its staves at every bar line)
+  for (const x of E3) { if (x !== 200) P.line(x, 200, x, 200 + 4 * sp); P.line(x, 260, x, 340 + 4 * sp); }
+  P.line(38, 200, 38, 340 + 4 * sp);                                                           // the system's left line joins the three staves
+  // noteheads as shapes on the piano staves (1.3 × 1.05 spaces), two per bar — the bar's content
+  for (let m = 0; m < 4; m++) for (const f of [0.2, 0.6]) { const x = E3[m] + f * 160; shape(x, 264, x + 1.3 * sp, 264 + 1.05 * sp); }
+  // chord row above the voice staff: baseline y = 185, letter size h = 1.6 sp; ♭ = narrow shape on the baseline; ♯ =
+  // wider shape reaching below it
+  const h = 1.6 * sp, by = 185, flat = (x) => shape(x, by - 0.92 * h, x + 0.28 * h, by + 0.05 * h), sharp = (x) => shape(x, by - 0.85 * h, x + 0.45 * h, by + 0.3 * h);
+  const lw = (s) => 0.6 * h * s.length;
+  // bar 1: A ♭ raised 6  → Ab6
+  P.text("A", 60, by, h, lw("A")); flat(60 + lw("A") + 1); P.text("6", 60 + lw("A") + 5, by - 0.35 * h, 0.75 * h, 0.45 * h);
+  // also bar 1: B ♭ m (same size) → Bbm
+  P.text("B", 130, by, h, lw("B")); flat(130 + lw("B") + 1); P.text("m", 130 + lw("B") + 5, by, h, lw("m"));
+  // bar 2: A ♭ raised "6(" ♭ "9)" → Ab6(b9)
+  { let x = 220; P.text("A", x, by, h, lw("A")); x += lw("A") + 1; flat(x); x += 4; P.text("6(", x, by - 0.35 * h, 0.75 * h, 0.9 * h); x += 0.9 * h + 1;
+    shape(x, by - 0.35 * h - 0.8 * 0.75 * h, x + 0.28 * 0.75 * h, by - 0.35 * h + 0.1 * 0.75 * h); x += 3; P.text("9)", x, by - 0.35 * h, 0.75 * h, 0.9 * h); }
+  // bar 3: E ♭ 7/B ♭ → Eb7/Bb; F ♯ m → F#m
+  { let x = 380; P.text("E", x, by, h, lw("E")); x += lw("E") + 1; flat(x); x += 4; P.text("7/B", x, by, h, lw("7/B")); x += lw("7/B") + 1; flat(x); }
+  { let x = 460; P.text("F", x, by, h, lw("F")); x += lw("F") + 1; sharp(x); x += 0.45 * h + 2; P.text("m", x, by, h, lw("m")); }
+  // bar 4: a quality set apart without any shape ("G" "m7") → Gm7; a bar number after a chord (smaller, NOT raised) stays apart
+  P.text("G", 540, by, h, lw("G")); P.text("m7", 540 + lw("G") + 4, by, h, lw("m7"));
+  P.text("C", 620, by, h, lw("C")); P.text("9", 620 + lw("C") + 3, by, 0.7 * h, 0.4 * h);
+  const V = vecWith();
+  const L3 = E.pdfScoreLayout(V);
+  expect(L3.systems.length === 1 && L3.systems[0].edges.length === 5, `shapes: the grand-staff bar line through two staves makes 4 bars (${L3.systems.map((s) => s.edges.map(Math.round))})`);
+  expect(L3.systems[0].content.length >= 8, `shapes: noteheads drawn as paths are bar content (${L3.systems[0].content.length})`);
+  const R3 = E.pdfChordPages([V]);
+  const got = R3.pages[0].layout.tokens.map((t, i) => [t.bar, R3.pages[0].reads[i] && R3.pages[0].reads[i].name]);
+  const want3 = [[0, "Ab6"], [0, "Bbm"], [1, "Ab6b9"], [2, "Eb7/Bb"], [2, "F#m"], [3, "Gm7"], [3, "C"]];
+  expect(JSON.stringify(got) === JSON.stringify(want3), `shapes: chords rebuilt from drawn ♭ / ♯ and split qualities (${JSON.stringify(got)})`);
+  const rd = (name) => R3.pages[0].reads.find((r) => r && r.name === name);
+  expect(rd("Ab6") && rd("Ab6").prob < 1 && rd("Ab6").prob >= 0.8 && rd("Ab6").rebuilt === "b", `shapes: a chord rebuilt from a drawn flat is marked, not 100 % (${JSON.stringify(rd("Ab6") && [rd("Ab6").prob, rd("Ab6").rebuilt])})`);
+  expect(rd("Ab6") && rd("Ab6").alternatives.includes("A6") && rd("Ab6").alternatives.includes("A#6"), `shapes: the other spellings are offered (${rd("Ab6") && rd("Ab6").alternatives})`);
+  expect(rd("Gm7") && rd("Gm7").rebuilt === "gap" && rd("Gm7").prob === 0.95, "shapes: a quality joined across a gap is marked");
+  expect(R3.rebuilt === 6, `shapes: the reading counts what it rebuilt (${R3.rebuilt})`);
+  expect(R3.title === "ROCKIN' AROUND THE CHRISTMAS TREE", `shapes: a two-line title is one title (${R3.title})`);
+  expect(R3.artist === "JOHN DOE", `shapes: the name under "Music and Lyrics by" is the artist (${R3.artist})`);
+  // the glyph rule on its own
+  const gb = E._pdfShapeGlyph({ x0: 0, x1: 2.3, y0: 213.4, y1: 221.2 }, 220.9, 8.3);
+  expect(gb.t === "b" && gb.prob >= 0.8, `shape rule: the measured Hal Leonard flat reads ♭ (${JSON.stringify(gb)})`);
+  expect(E._pdfShapeGlyph({ x0: 0, x1: 4, y0: 0, y1: 10 }, 7, 8).t === "#", "shape rule: wide and reaching below the line = ♯");
+  expect(E._pdfShapeGlyph({ x0: 0, x1: 2.5, y0: -1, y1: 10 }, 7, 8).t === "paren", "shape rule: narrow and reaching below = parenthesis");
+  // a shape-less page keeps every chord at 100 % (nothing rebuilt)
+  expect(!R.pages[0].reads.some((r) => r && r.rebuilt), "shapes: a normal UG page has nothing rebuilt");
+}
 // ---- the Scan panel wiring (browser glue)
 // ---- a Finale part in a jazz handwriting font: chords in small capitals with LOWERCASE roots in the text layer, sharps /
 // flats as separate music-font glyphs, slash chords as one item ("g/b"), bar numbers under the staff left of the clef,

@@ -235,12 +235,12 @@ section("UI contract");
   expect(/import\s*\{[^}]*\banalyzeAudioWithScore\b[^}]*\}\s*from\s*"\.\/engine\.tsx"/.test(uiSrc) && /\blinkedChartScore\b/.test(uiSrc), "UI imports the link engine");
   expect(/_offThread\("analyzeAudioWithScore", \[samples, sr, partScores, opts\], \(\) => analyzeAudioWithScore\(/.test(uiSrc), "linked analysis runs off-thread with the main-thread fallback (when no worker exists)");
   expect(/function ScoreLinkPanel\(/.test(uiSrc) && /<ScoreLinkPanel /.test(uiSrc), "Audio panel renders the 📎 score link panel");
-  expect(/chordChartWithOverrides\(score, ovr\)/.test(uiSrc) && /\}, \[score, ovr\]\);/.test(uiSrc), "the Scan chart publishes its ✎ Edit corrections to the link, and again when they change");
+  expect(/chordChartWithOverrides\(score, ovr\)/.test(uiSrc) && /\}, \[score, ovr, secOv\]\);/.test(uiSrc), "the Scan chart publishes its ✎ Edit corrections to the link, and again when they change");
   const panel = uiSrc.slice(uiSrc.indexOf("function ScoreLinkPanel("), uiSrc.indexOf("function AudioImport("));
   expect(/<input type="file" onChange=\{onPick\}/.test(panel) && !/accept=/.test(panel), "the score picker has no accept filter (iOS greys out .gp/.gpx/.ptb)");
   expect(/Link a recording/.test(uiSrc) && /setLinkAsk\(/.test(uiSrc) && /scoreFile=\{scoreFile\}/.test(uiSrc), "the score panel offers 🎧 Link a recording and hands its file to the Audio panel");
   expect(/recording: \{ label: "Recording", w: 0\.15/.test(uiSrc) && /balanced: \{ label: "Balanced", w: 0\.3/.test(uiSrc) && /score: \{ label: "Score", w: 1,/.test(uiSrc), "Chords follow: Recording / Balanced / Score weights (measured on the bench)");
-  expect(/fromScore \? "📄 score"/.test(uiSrc), "review rows mark the score's chord");
+  expect(/a\.fromScore \? `📄 \$\{scoreWord\}`/.test(uiSrc) && /scoreWord=\{isChartLink \? "sheet" : "score"\}/.test(uiSrc), "review rows mark the score's chord (\"sheet\" for a scanned chart)");
   // Scan → 📎: the scanned chart reaches the Audio panel and links as a one-part score
   expect(/<ScanPanel [^>]*onChart=\{setScanChart\}[^>]*onLinkRecording=\{/.test(uiSrc) && /scanChart=\{scanChart\} scanLinkAsk=\{scanLinkAsk\}/.test(uiSrc), "the Scan panel's chart and its 🎧 Link a recording reach the Audio panel");
   const scan = uiSrc.slice(uiSrc.indexOf("function ScanPanel("), uiSrc.indexOf("function LyricsPanel("));
@@ -248,7 +248,7 @@ section("UI contract");
   const audio = uiSrc.slice(uiSrc.indexOf("function AudioImport("));
   expect(/const useScanChart = \(\) =>/.test(audio) && /chart: true, tempo: c\.tempo \|\| null/.test(audio) && /name: "Chord chart" \}\]/.test(audio), "the scanned chart links as one part named Chord chart, flagged chart");
   expect(/scanLinkAsk !== _scanLinkAskSeen && scanChart\) \{ _scanLinkAskSeen = scanLinkAsk; useScanChart\(\); \}/.test(audio), "🎧 from Scan links the chart once the Audio panel opens");
-  expect(/Use the scanned chart “/.test(panel) && /file\.chart \? "chord chart from Scan"/.test(panel), "the SCORE box offers the scanned chart and names it");
+  expect(/Use the scanned chart “/.test(panel) && /file\.chart \? "chord chart from Scan"/.test(panel), "the SCORE / SHEET box offers the scanned chart and names it");
   expect(/if \(\(\n?\s*<button onClick=\{\(\) => selectPart\(HARMONY_PART\)\}/.test(uiSrc) || !/xmlScore\.source === "musicxml" \|\| xmlScore\.source === "midi"\) && \(\s*<button onClick=\{\(\) => selectPart\(HARMONY_PART\)/.test(uiSrc), "the Harmony chip is offered for every multi-part format");
 }
 

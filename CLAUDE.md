@@ -4732,3 +4732,60 @@ The Lyrics import (paste or a `.cho`/`.crd`/`.pro`/UG text file) now also shows 
 `| C G | % |` = chords sharing a bar (beats 1 and 3 in 4/4), `%` repeats the bar (also on a line of its own), `N.C.` = a no-chord bar, `[C Em]` = two bars, `[G_C]` = one;
 4/4 assumed. Built on `chordChartScore`, so chords are `written` (Pro keeps them, transpose moves the text) and the
 chart has every ChordPanel export + handoff. Plain lyrics → null (no chart). Guard: `tests/chord-text.mjs`.
+
+## Scan → chart → recording → Pro, fused (2026-12-18, the owner's Rockin' Around the Christmas Tree report)
+
+Owner's report (iPhone): a digital piano / vocal PDF (A♭ major) read A♭6 as "A", B♭m as "B" at 100 %; approving a chord
+left it sitting in the list; picking key G showed "G♯6" (and a hand edit "G6*"); linking a recording filled the review list
+with "📄 score" chords the sheet never had; sections in Chord Sheet Maker Pro didn't follow the chord changes; the grid was
+hard to edit. Owner's direction: fuse the settings so they serve the goal, no extra steps. Guards: `tests/pdf-text.mjs`
+(shapes block), `tests/scan-workflow.mjs` (new, in `npm test`, mutation-checked). Real app: `bench/scanflow-e2e.mjs --pdf
+<file>` — 20/20 at 390 / 820 / 1366 on the owner's PDF (copyrighted, not in the repo).
+- **Drawn ♭ / ♯ in chord symbols** (engine `_pdfRepairChordWords`, `_pdfShapeGlyph`): some engravers (Hal Leonard /
+  Sibelius, its iOS reprint) draw a chord's accidental — and parentheses — as FILLED PATHS; the text layer holds "A" … raised
+  "6". `pdfPageVectors` now keeps small filled curve/polygon paths as `blobs` (it used to drop every curve). A root letter is
+  rebuilt by walking right over the words and shapes on its line (each ≤ 0.8 letter height apart): a shape on the baseline
+  of the text BEFORE it = ♭, reaching below it and wide = ♯, narrow = "(" / ")"; a word is taken if it isn't a new chord and is
+  the same size or raised (never a smaller unraised one — a bar number). Reads carry `rebuilt` + prob 0.9 (clear) / 0.6
+  (unclear, To check, other spellings as alternatives) / 0.95 (a quality joined across a gap). On the owner's PDF: 35/35
+  chords (A♭6, B♭m, E♭7, A♭6(♭9), E♭/D♭, E♭7/B♭; before: 13 flats and 8 qualities lost); every UG / Finale PDF in the repo
+  reads exactly as before.
+- **Piano / vocal bar lines** (`pdfScoreLayout`): noteheads drawn as paths count as bar content (notehead-sized blobs), so the
+  first bar isn't dropped as "clef area"; a bar line drawn twice at one x is ONE line (was read as a double bar); one stroke
+  through two staves (the piano's grand staff) is a bar line even when the voice staff draws its own. 36 → 53 bars (OCR: 53).
+- **Title on two lines** and **"Music and Lyrics by" / name** → title + composer (handed to Pro).
+- **Scan review** (ScanPanel): opens on **To review**; an approved row leaves it, a toast confirms (Undo), "Reviewed n of N"
+  with a bar; "✓ Looks right — approve all N" when nothing is unsure; when all are approved a card offers **Open in Chord
+  Sheet Maker Pro** directly and "Link a recording (optional)". Unchecked chords (< 0.8) show "?" on the chart
+  (`chordChartScore` → `uncertain`). Rebuilt chords are tagged "drawn ♭". Picking a PDF before PDF.js loaded now waits (it
+  failed with "try again").
+- **ONE key control** (`KeyTransposeSelect`, ChartPanel toolbar): "Key A♭ · as written", "Key G (−1)" … — choosing a key
+  TRANSPOSES. The old picker is "Written in …" in Chart settings and says it only renames. The ♯1 spelling (G♯ in G) was
+  correct for a song in G; the bug was a rename presented as a key change. Edited chords are marked ✎, not "*".
+- **Chart editor** (LeadSheetView, ✎ Edit): tap a chord or **+** on an empty beat → a full-width row: 16 px field (no iOS
+  zoom), the chart's own chords + the key's chords (`diatonicChords`) one tap away, "all N copies", No chord, As read /
+  Remove, and **Section starts at bar n** (Intro … Outro or typed; `applySectionOverrides`). A chord on an empty beat is a
+  real chord (`insertChordOverrides`, before transpose — exports and the Pro handoff carry it). Chart settings: "Clear all
+  chord edits" (Undo). `chordChartScore` gives four chords in a 4/4 bar beats 1–4 (two used to share beat 4).
+- **Linking a scanned sheet** (`sheetChordsOnLink`, AudioImport): a chord chart links on **Sheet** by default (own pref
+  `ttp:linkFollowChart`): the sheet's chords placed through the link's bars (played order, `link.transpose`) — the recording
+  only gives WHEN. The recording is decoded with the sheet as a light hint (Recording weight) and a sheet chord is listed only
+  where the recording CLEARLY plays another one: < 3/4 of the heard notes in the sheet chord (Fm7 under A♭6 = the same notes),
+  over ≥ ½ the chord, heard at ≥ 0.5. Rows say "📄 your sheet" / "🎧 heard"; the panel says SHEET; "Chords early or late?
+  ◀ beat ▶". A Guitar Pro / MusicXML link is unchanged (Balanced).
+- **Sections** (`snapSectionsToChanges`): a detected section on a bar that only HOLDS the chord before moves to the nearest
+  bar (≤ 2) where the harmony changes. **Measured and NOT shipped:** naming sections from repeated chord progressions (a phrase
+  grid, then a DP over 2–8-bar phrases) — on this chart (5 bars of E♭7, 3 of A♭6) every scoring named "Interlude 1–4". Sections
+  are set by bar in the editor instead.
+- **ChartPanel `proFirst` / `proRef` / `composer`:** Scan's chart shows "Open in Chord Sheet Maker Pro →" first (FAMILY §3).
+- **Open (found, not fixed): link drift on held chords.** A take rendered from the chart (one changed bar) linked on Sheet:
+  bars 1–12 exact (only the real difference flagged); from ~bar 13 the link runs 2–3 bars ahead (tempo read double, 245),
+  so the listed differences there are drift, not the music. 12 bars of only A♭6 / E♭7 give the beat DTW no evidence; the
+  next step is a tempo-regularised link (penalise a local tempo far from the fitted one). The beat nudge fixes a constant
+  offset, not drift.
+- FAMILY-DESIGN §5 row **K** (all three repos, byte-identical again — Pro's copy also gained the W5/W6 rows): one Key control.
+- Codex on #206 (both real, fixed): a no-chord inside a bar is kept as a "—" event by `sheetChordsOnLink` (dropped, the linked
+  chart filled the chord before it to the bar line); sections set on Scan's chart are held by ScanPanel (ChartPanel
+  `sectionOverrides` / `setSectionOverrides`, controlled) and published with the chart, so they reach a recording link and Pro.
+  Third: a chord added LAST in a bar now carries through the following bars that only hold (`held`) in `insertChordOverrides`,
+  as `chordChartWithOverrides` already gave the link — the chart, the Pro handoff and a link agree.

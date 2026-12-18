@@ -351,3 +351,11 @@ Conditions clean / bleed / backing; GP songs and chorales reported separately. S
 node bench/lyricalign.mjs --split dev [--conds clean,bleed,backing] [--opts '{"alignParams":{"sig":0.45}}'] [--show] [--chorales 24]
 node bench/lyricalign.mjs --split test --engine /path/to/old/engine.tsx   # the previous configuration
 ```
+
+`scanflow-e2e.mjs` — the scan → chart → Chord Sheet Maker Pro flow on a phone-sized window (2026-12-18): text layer with
+drawn ♭ rebuilt, the review list (To review, approve all, toast, done card), Key G transposes (G6, never G♯6), ✎ Edit adds a
+chord on an empty beat and a section at a bar, "Open in Chord Sheet Maker Pro" writes `csm:handoff:v1` with the key, edit
+and section, no horizontal overflow, no console errors:
+```
+node bench/scanflow-e2e.mjs --pdf <piano-vocal.pdf> [--width 390|820|1366] [--out dir]
+```
