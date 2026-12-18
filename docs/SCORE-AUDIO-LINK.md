@@ -581,3 +581,16 @@ like a regression. The default is now 0.3.
 node bench/formlink.mjs --split dev|test [--conds clean,bleed] [--bars 16] [--variants audio,audioCons,plainLink,formNoTie,formLink]
 node bench/scorelink.mjs --split dev [--form 0] [--quick 1]
 ```
+
+## A scanned sheet keeps its chords — "Sheet" (2026-12-18)
+
+A chord chart read and checked in Scan already has the right chords; the recording only needs to say WHEN. Before, the link
+decoded the audio again with the sheet as evidence (Balanced), so a correct scan came back with 68 of 96 chords "uncertain"
+and "📄 score" chips the sheet never had. Now a chord chart links on **Sheet** (`useLinkFollowChart`, default "score"):
+`sheetChordsOnLink(link, chart, { heard, offsetBeats })` places every chart chord through `link.bars` (played order,
+`linkQToSec`, `link.transpose`), merges held chords, marks them `reviewed` + `fromSheet`. The decode still runs, at the
+Recording weight, only to find where the recording CLEARLY plays something else — < 3/4 of its notes in the sheet chord, over
+≥ half of it, heard at ≥ 0.5 — those rows keep the sheet chord with the heard one as the alternative.
+Measured on a take rendered from the owner's PDF chart with bar 3 changed (D♭ → B♭m): bars 1–12 place exactly and list only
+bar 3. From ~bar 13 the link itself drifts 2–3 bars ahead (held A♭6 / E♭7 bars, tempo read at double time), and the rows
+listed there are that drift — the open item for the linker (tempo-regularised DTW). Guards: `tests/scan-workflow.mjs`.

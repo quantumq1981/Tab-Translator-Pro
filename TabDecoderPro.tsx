@@ -271,6 +271,9 @@ import {
   HARMONY_PART,
   analyzeAudioWithScore,
   linkedChartScore,
+  sheetChordsOnLink,
+  snapSectionsToChanges,
+  applySectionOverrides,
   scoreInformedTab,
   scorePartRole,
   compareStemsToScore,
@@ -284,6 +287,8 @@ import {
   parseMidiFile,
   spellScoreForKey,
   keyNameForKey,
+  insertChordOverrides,
+  diatonicChords,
   audioBeatTimeline,
   estimateOnsetDelay,
   quantizeStepFor,
@@ -1844,7 +1849,7 @@ function ChartEmpty({ C, onOpen }) {
  * the same shape, so the renderer, editor and exporters are identical. Edits are
  * lifted to the parent as an `overrides` map ("<bar>.<beat>" -> symbol) so they
  * survive view/transpose changes and feed straight into export. */
-function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setOverrides, selKey, onPick, keyOverride, setKeyOverride, autoSimplify = true, defaultView = "chart", vocabPicker = true, lyricMap, scoreEdit: scoreEditProp, setScoreEdit: setScoreEditProp, getAudio, getBuffer, semisReq }) {
+function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setOverrides, selKey, onPick, keyOverride, setKeyOverride, autoSimplify = true, defaultView = "chart", vocabPicker = true, lyricMap, scoreEdit: scoreEditProp, setScoreEdit: setScoreEditProp, getAudio, getBuffer, semisReq, proRef, proFirst = false, composer }) {
   /* WO-1: note-level corrections. The edit is an op list replayed over the parsed score
    * (applyScoreEdits); controlled when the parent persists it (session meta), local otherwise.
    * Everything downstream — simplify, arrange, transpose, respell, every view and export — reads
@@ -1852,7 +1857,11 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
   const [localEdit, setLocalEdit] = useState(null);
   const scoreEdit = setScoreEditProp ? scoreEditProp : localEdit;
   const setScoreEdit = setScoreEditProp || setLocalEdit;
-  const score = useMemo(() => applyScoreEdits(rawScore, scoreEdit, { useSharp }), [rawScore, scoreEdit, useSharp]);
+  // a chord typed on an EMPTY beat (✎ Edit → +) becomes a real chord in the score, so every view, export and the Pro
+  // handoff carries it (insertChordOverrides); a chord typed over an existing one stays a relabel (overrides / symOf)
+  // section labels set by hand in the chart editor ("<bar>": name, "" = none) — they reach every export and the Pro handoff
+  const [secOv, setSecOv] = useState({});
+  const score = useMemo(() => applySectionOverrides(insertChordOverrides(applyScoreEdits(rawScore, scoreEdit, { useSharp }), overrides), secOv), [rawScore, scoreEdit, useSharp, overrides, secOv]);
   const [view, setView] = useState(defaultView);
   const [voicingChoices, setVoicingChoices] = useState(null);   // chord(s) whose voicing modal is open
   const [editMode, setEditMode] = useState(false);
@@ -2073,6 +2082,14 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
   };
   const bumpBpm = (d) => setBpm((b) => Math.max(40, Math.min(240, b + d)));
   const symOf = (bar, e) => { const v = ovT[`${bar.number}.${e.beat}`]; return v != null ? v : e.symbol; };
+  // the chart editor's one-tap suggestions: this chart's own chords (most used first), then the key's chords
+  const editSuggest = useMemo(() => {
+    if (!editMode) return [];
+    const n = new Map();
+    for (const b of tscore.bars) for (const e of b.events || []) { const v = symOf(b, e); if (v && v !== "—" && !e.held) n.set(v, (n.get(v) || 0) + 1); }
+    const own = [...n].sort((a, c) => c[1] - a[1]).map(([v]) => v).slice(0, 8);
+    return [...own, ...diatonicChords(key).filter((d) => !own.includes(d))].slice(0, 14);
+  }, [editMode, tscore, ovT, key]); // eslint-disable-line
   function symOfRaw(bar, e) { const v = ovT[`${bar.number}.${e.beat}`]; return v != null ? v : e.symbol; }
   // The tab as AlphaTex: what the Tab view draws AND what the AlphaTex export writes, so the two can
   // never disagree. Computed only while one of them is showing (it fingers every note).
@@ -2129,7 +2146,7 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
    * blocking. Wrapped in try/catch so a failure never wedges the UI. */
   const sendToPro = () => {
     try {
-      const opts = { overrides: ovT, title, key, useSharp, tempo: bpm, spellKey: keySpelled };
+      const opts = { overrides: ovT, title, key, useSharp, tempo: bpm, spellKey: keySpelled, ...(composer ? { composer } : {}) };
       const formats = { csmpn: scoreToCSMPN(tscore, opts), chordpro: scoreToChordPro(tscore, opts) };
       try { const xml = scoreToMusicXML(tscore, opts); if (xml && xml.length < 1500000) formats.musicxml = xml; } catch (_) {}
       const env = {
@@ -2147,6 +2164,7 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
       window.location.assign(`${window.location.origin}/chord-sheet-maker-pro/?import=handoff`);
     } catch (e) { setSent(false); showToast({ tone: "error", text: "Couldn't hand the chart to Chord Sheet Maker Pro: " + ((e && e.message) || e), action: { label: "Retry", fn: () => sendToPro() } }); }
   };
+  if (proRef) proRef.current = sendToPro;     // a parent's own "Open in Chord Sheet Maker Pro" (Scan's review card)
   /* ---- Edit in Chord Sheet Maker (csm:edit:v1 + ?import=edit) ----------------
    * Hands the tab the Tab view draws (scoreToAlphaTex: this part, transposed, with strings and
    * techniques) to Chord Sheet Maker's Write place, to be edited by hand. Same origin → shared
@@ -2228,6 +2246,14 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
           one tap away; nothing was removed. */}
       {/* the pinned block holds the toolbar AND its open panel, so a panel opened far down the chart opens on screen
           (Codex on #163); the panel scrolls inside itself so it can't cover the whole screen */}
+      {/* the main output first (FAMILY-DESIGN §3): a chart read off a page goes to Chord Sheet Maker Pro in one tap — it
+          was only inside ⇪ Share, so the one visible way on was "Link a recording", which isn't needed */}
+      {proFirst && (
+        <div className="no-print" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginBottom: 8 }}>
+          <button onClick={sendToPro} data-pro-first style={{ ...chip(C), padding: "8px 16px", borderColor: C.amber, background: C.amber, color: C.bg, fontWeight: 700 }}>{sent ? "Opening Chord Sheet Maker Pro…" : "Open in Chord Sheet Maker Pro →"}</button>
+          <span style={{ fontSize: TYPE.xs, color: C.dim }}>the chart as you see it — key, your edits and sections included</span>
+        </div>
+      )}
       <div className="no-print tdp-chart-toolbar" style={{ position: "sticky", top: 0, zIndex: 6, background: C.bg, marginBottom: 8 }}>
       <div role="toolbar" aria-label="Chart"
         style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6, padding: "6px 0", borderBottom: `1px solid ${C.border}` }}>
@@ -2242,7 +2268,11 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
         )}
         <span role="group" aria-label="Transpose" style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
           <button onClick={() => bump(-1)} aria-label="Transpose down" style={{ ...chip(C), padding: "3px 8px" }}>−</button>
-          <button onClick={() => setSemis(0)} disabled={!semis} title={semis ? "back to the written key" : "transpose"} style={{ ...chip(C), padding: "3px 6px", minWidth: 54, border: "none", background: "transparent", color: semis ? C.amber : C.dim }}>{semis ? `${semis > 0 ? "+" : ""}${semis} st` : "key ±0"}</button>
+          {/* ONE key control (2026-12-18, owner: "why would you change the key but not transpose the chords"): choosing a
+              key MOVES the chart to it; − / + step a semitone. Naming the key without moving anything is the rare
+              correction in Chart settings → "Written in". */}
+          {key ? <KeyTransposeSelect C={C} k={key} semis={semis} setSemis={setSemis} />
+            : <button onClick={() => setSemis(0)} disabled={!semis} title={semis ? "back to the written key" : "transpose"} style={{ ...chip(C), padding: "3px 6px", minWidth: 54, border: "none", background: "transparent", color: semis ? C.amber : C.dim }}>{semis ? `${semis > 0 ? "+" : ""}${semis} st` : "key ±0"}</button>}
           <button onClick={() => bump(1)} aria-label="Transpose up" style={{ ...chip(C), padding: "3px 8px" }}>+</button>
         </span>
         <span role="group" aria-label="Playback" style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
@@ -2277,6 +2307,14 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
               </select>
             )}
           </div>
+          {Object.keys(overrides || {}).length > 0 && (
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+              <span style={{ fontSize: TYPE.xs, letterSpacing: 2, color: C.dim, minWidth: 110 }}>YOUR EDITS</span>
+              <span style={{ fontSize: TYPE.xs, color: C.green }}>✎ {Object.keys(overrides).length} chord{Object.keys(overrides).length === 1 ? "" : "s"} changed by hand</span>
+              <button onClick={() => { const before = overrides; setOverrides({}); showToast({ text: `Cleared ${Object.keys(before).length} chord edit${Object.keys(before).length === 1 ? "" : "s"} — back to the chords as read.`, action: { label: "Undo", fn: () => setOverrides(before) } }); }}
+                style={{ ...chip(C), padding: "3px 9px" }}>Clear all chord edits</button>
+            </div>
+          )}
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
             <span style={{ fontSize: TYPE.xs, letterSpacing: 2, color: C.dim, minWidth: 110 }}>ARRANGEMENT</span>
             <button aria-pressed={simplify} onClick={() => setSimplify((s) => !s)} title="aggregate each bar's notes into one chord (for dense transcriptions)"
@@ -2391,7 +2429,8 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
         : view === "chart"
         ? <LeadSheetView score={tscore} C={C} overrides={ovT} setOverrides={setOverridesT} editMode={editMode}
             editKey={editKey} setEditKey={setEditKey} draft={draft} setDraft={setDraft} selKey={selKey}
-            playKey={playKey} showRoman={showRoman} nashville={nashville} musicKey={key} onPick={onPick} symOf={symOf} onVoicings={setVoicingChoices} />
+            playKey={playKey} showRoman={showRoman} nashville={nashville} musicKey={key} onPick={onPick} symOf={symOf} onVoicings={setVoicingChoices} suggest={editSuggest}
+            onSection={(bn, name) => setSecOv((o) => ({ ...o, [String(bn)]: name }))} />
         : <GridView score={tscore} C={C} symOf={symOf} selKey={selKey} onPick={onPick} onVoicings={setVoicingChoices} />}
       {voicingChoices && <ChordSheet key={voicingChoices.map((c) => c.symbol).join("|")} choices={voicingChoices} onClose={() => setVoicingChoices(null)} C={C} useSharp={useSharp} sequence={chordSeq}
         onRename={(k, sym, detected) => setOverridesT((o) => { const n = { ...o }; const v = (sym || "").trim(); if (!v || v === detected) delete n[k]; else n[k] = v; return n; })} />}
@@ -3536,6 +3575,22 @@ function NoteEditorView({ score, edit, setEdit, C, useSharp, playKey, getAudio, 
  * user can see WHY it chose what it chose — the relative major/minor mix-up that made
  * "Can't You See" read E minor is right there at the top of the list. Pure + controlled:
  * the value is a key NAME string ("" = auto), which is what gets persisted. */
+/* The toolbar's KEY: the key the chart is in now, and every other key of that mode — choosing one transposes the
+ * chart there (the step from the written key in brackets). Spelled the way keys are named (Db, Ab, F#). */
+function KeyTransposeSelect({ C, k, semis, setSemis }) {
+  const base = (((k.tonic - semis) % 12) + 12) % 12;
+  const steps = [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6];
+  if (!steps.includes(semis)) steps.push(semis);
+  steps.sort((a, b) => a - b);
+  const nm = (d) => keyNameForKey({ tonic: (((base + d) % 12) + 12) % 12, mode: k.mode });
+  return (
+    <select value={semis} onChange={(e) => setSemis(+e.target.value)} aria-label="Key — choose a key to move the chart to it"
+      title="choose a key: the chords move with it (transpose) · − / + step a semitone"
+      style={{ ...chip(C), padding: "3px 8px", minWidth: 92, background: C.raised, color: semis ? C.amber : C.text, borderColor: semis ? C.amber : C.border, cursor: "pointer", fontWeight: 600 }}>
+      {steps.map((d) => <option key={d} value={d}>{`Key ${nm(d)}${d ? ` (${d > 0 ? "+" : "−"}${Math.abs(d)})` : " · as written"}`}</option>)}
+    </select>
+  );
+}
 function KeyPicker({ C, value, onChange, cands, autoKey, useSharp, semis }) {
   // "auto" names the key the chart uses (autoKey: with a level on, the written key moved by the level),
   // so the label can't disagree with the chart; `semis` is every shift since the written chart
@@ -3547,16 +3602,16 @@ function KeyPicker({ C, value, onChange, cands, autoKey, useSharp, semis }) {
   const shift = (n) => { const k = parseKeyName(n); return k ? keyName({ tonic: (((k.tonic - semis) % 12) + 12) % 12, mode: k.mode }, useSharp) : n; };
   return (
     <select value={value || ""} onChange={(e) => onChange(e.target.value)}
-      title="the detected key drives the roman numerals and every export's key field — correct it here if the analysis called it wrong"
+      title="the key the music is WRITTEN in — only for when the analysis named it wrong. It renames, it doesn't move the chords (roman numerals, spelling, every export's key field). To play the chart in another key use Key in the toolbar."
       style={{ ...chip(C), padding: "3px 9px", borderColor: value ? C.green : C.border, color: value ? C.green : C.dim, background: C.raised, cursor: "pointer", maxWidth: 150 }}>
-      <option value="">{auto ? `Key: auto (${auto})` : "Key: auto"}</option>
+      <option value="">{auto ? `Written in ${auto} (detected)` : "Written in: detected"}</option>
       {alts.length > 1 && (
         <optgroup label="Analysis ranked">
           {alts.map((a, i) => <option key={"a" + i} value={shift(a.name)}>{a.name} · {a.pct}%</option>)}
         </optgroup>
       )}
-      <optgroup label="Major">{KEY_CHOICES.filter((k) => k.mode === "major").map((k) => <option key={"M" + k.name} value={k.name}>{k.name} major</option>)}</optgroup>
-      <optgroup label="Minor">{KEY_CHOICES.filter((k) => k.mode === "minor").map((k) => <option key={"m" + k.name} value={k.name}>{k.name.replace(/m$/, "")} minor</option>)}</optgroup>
+      <optgroup label="Written in (renames only — Key in the toolbar moves the chords)">{KEY_CHOICES.filter((k) => k.mode === "major").map((k) => <option key={"M" + k.name} value={k.name}>Written in {k.name} major</option>)}</optgroup>
+      <optgroup label="Written in (minor)">{KEY_CHOICES.filter((k) => k.mode === "minor").map((k) => <option key={"m" + k.name} value={k.name}>Written in {k.name.replace(/m$/, "")} minor</option>)}</optgroup>
     </select>
   );
 }
@@ -3576,8 +3631,68 @@ function MelodicNudge({ C, onSimplify }) {
 const SECTION_COLORS = { intro: "#9aa0a6", verse: "#57d1d6", pre: "#c678dd", chorus: "#ff6b35", bridge: "#98c379", solo: "#e9a24b", outro: "#9aa0a6", other: "#61afef" };
 const sectionColor = (label) => { const k = sectionKind(label); return k ? SECTION_COLORS[k] : null; };
 
-function LeadSheetView({ score, C, overrides, setOverrides, editMode, editKey, setEditKey, draft, setDraft, selKey, playKey, showRoman, nashville, musicKey, onPick, symOf, onVoicings }) {
+const SECTION_NAMES = ["Intro", "Verse", "Pre-Chorus", "Chorus", "Bridge", "Solo", "Outro"];
+function LeadSheetView({ score, C, overrides, setOverrides, editMode, editKey, setEditKey, draft, setDraft, selKey, playKey, showRoman, nashville, musicKey, onPick, symOf, onVoicings, suggest = [], onSection }) {
   let prevSig = null, secCol = null;
+  const [all, setAll] = useState(false);            // "change every copy of this chord" in the editor
+  useEffect(() => { setAll(false); }, [editKey]);
+  // every chord by its key, for the editor ("as read" and "change all")
+  const byKey = new Map();
+  for (const b of score.bars) for (const e of b.events || []) byKey.set(`${b.number}.${e.beat}`, { b, e });
+  const curOf = (k) => { const x = byKey.get(k); return x ? symOf(x.b, x.e) : overrides[k] || ""; };
+  const sameKeys = (k) => { const v = curOf(k); if (!v) return [k]; const out = []; for (const [kk, x] of byKey) if (!x.e.held && symOf(x.b, x.e) === v) out.push(kk); return out.length ? out : [k]; };
+  // write one chord (or every copy of it): blank = back to what was read; the name that was read = no edit
+  const commit = (v, keys) => {
+    const val = String(v == null ? "" : v).trim();
+    setOverrides((o) => {
+      const n = { ...o };
+      for (const k of keys) { const x = byKey.get(k), read = x ? x.e.symbol : null; if (!val || (x && !x.e.inserted && val === read)) delete n[k]; else n[k] = val; }
+      return n;
+    });
+    setEditKey("");
+  };
+  const editor = (bar) => {
+    if (!editMode || !editKey || !editKey.startsWith(`${bar.number}.`)) return null;
+    const beat = +editKey.split(".")[1], x = byKey.get(editKey), cur = curOf(editKey), edited = overrides[editKey] != null;
+    const copies = x && !x.e.held ? sameKeys(editKey).length : 1;
+    const keys = all && copies > 1 ? sameKeys(editKey) : [editKey];
+    const ok = !draft.trim() || /^(n\.?\s*c\.?|—)$/i.test(draft.trim()) || !!chordFromWritten(draft.trim());
+    return (
+      <div key={`ed${bar.number}`} data-chart-editor style={{ gridColumn: "1 / -1", margin: "2px 0 6px", padding: "8px 10px", border: `1px solid ${C.amber}`, borderRadius: 8, background: C.panel, display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+        <span style={{ fontSize: TYPE.xs, color: C.dim }}>Bar {bar.number} · beat {beat + 1}{x ? "" : " · add a chord"}</span>
+        <input autoFocus value={draft} onChange={(ev) => setDraft(ev.target.value)} placeholder={cur || "e.g. Bb7"} aria-label={`chord for bar ${bar.number} beat ${beat + 1}`}
+          onKeyDown={(ev) => { if (ev.key === "Enter" && ok) commit(draft, keys); if (ev.key === "Escape") setEditKey(""); }}
+          autoCapitalize="off" autoCorrect="off" spellCheck={false}
+          style={{ width: 110, background: C.bg, color: C.text, border: `1px solid ${ok ? C.border : C.red}`, borderRadius: 6, padding: "6px 8px", fontSize: 16, fontFamily: "'Space Mono', monospace" }} />
+        <button disabled={!ok || !draft.trim()} onClick={() => commit(draft, keys)} style={{ ...chip(C), color: C.green, borderColor: C.green }}>✓ Use</button>
+        {copies > 1 && (
+          <label style={{ fontSize: TYPE.xs, color: all ? C.amber : C.dim, display: "inline-flex", alignItems: "center", gap: 4 }}>
+            <input type="checkbox" checked={all} onChange={(ev) => setAll(ev.target.checked)} style={{ width: 18, height: 18 }} /> all {copies} “{cur}”
+          </label>
+        )}
+        <span style={{ flexBasis: "100%", height: 0 }} />
+        {suggest.filter((g) => g !== cur).map((g) => (
+          <button key={g} onClick={() => commit(g, keys)} style={{ ...chip(C), padding: "3px 9px", fontFamily: "'Space Mono', monospace", color: C.cyan }}>{g}</button>
+        ))}
+        <button onClick={() => commit("N.C.", keys)} style={chip(C)}>No chord</button>
+        {(edited || (x && x.e.inserted)) && <button onClick={() => commit("", keys)} style={chip(C)}>↺ {x && x.e.inserted ? "Remove" : "As read"}</button>}
+        <button onClick={() => setEditKey("")} aria-label="close the editor" style={chip(C)}>✕</button>
+        {onSection && (
+          <div style={{ flexBasis: "100%", display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", borderTop: `1px solid ${C.border}`, paddingTop: 6 }}>
+            <span style={{ fontSize: TYPE.xs, color: C.dim }}>Section starts at bar {bar.number}:</span>
+            {SECTION_NAMES.map((nm) => (
+              <button key={nm} onClick={() => onSection(bar.number, nm)} aria-pressed={bar.section === nm}
+                style={{ ...chip(C), padding: "3px 8px", borderColor: bar.section === nm ? C.amber : C.border, color: bar.section === nm ? C.amber : C.dim }}>{nm}</button>
+            ))}
+            <input key={bar.section || ""} defaultValue={bar.section && !SECTION_NAMES.includes(bar.section) ? bar.section : ""} placeholder="other name"
+              onKeyDown={(ev) => { if (ev.key === "Enter") onSection(bar.number, ev.currentTarget.value.trim()); }} onBlur={(ev) => { const v = ev.currentTarget.value.trim(); if (v && v !== bar.section) onSection(bar.number, v); }}
+              aria-label={`section name at bar ${bar.number}`} style={{ width: 110, background: C.bg, color: C.text, border: `1px solid ${C.border}`, borderRadius: 6, padding: "5px 8px", fontSize: 16 }} />
+            {bar.section && <button onClick={() => onSection(bar.number, "")} style={chip(C)}>No section here</button>}
+          </div>
+        )}
+      </div>
+    );
+  };
   return (
     <>
       {/* UX review #15: the chart flows in the page (the toolbar above is pinned) — no inner scroll box to trap the finger */}
@@ -3587,42 +3702,45 @@ function LeadSheetView({ score, C, overrides, setOverrides, editMode, editKey, s
           const sigChanged = !prevSig || prevSig[0] !== sig[0] || prevSig[1] !== sig[1];
           prevSig = sig;
           if (bar.section) secCol = sectionColor(bar.section);
-          return (
-            <div key={bar.number} className="tdp-bar" style={{ position: "relative", borderLeft: `2px solid ${secCol ? secCol + "b0" : C.border}`, background: secCol ? `${secCol}0d` : "transparent", padding: "16px 8px 6px 10px", minHeight: 44 }}>
+          const starts = new Set(bar.events.map((e) => e.beat));
+          return [
+            <div key={bar.number} className="tdp-bar" style={{ position: "relative", minWidth: 0, borderLeft: `2px solid ${secCol ? secCol + "b0" : C.border}`, background: secCol ? `${secCol}0d` : "transparent", padding: "16px 8px 6px 10px", minHeight: 44 }}>
               <span style={{ position: "absolute", top: 2, left: 10, fontSize: TYPE.xs, color: C.dim }}>{bar.number}</span>
               {bar.section && <span data-section={sectionKind(bar.section)} title={bar.section} style={{ position: "absolute", top: 2, left: 28, right: 34, fontSize: TYPE.xs, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", color: secCol || C.dim, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{bar.section}</span>}
               {sigChanged && <span style={{ position: "absolute", top: 2, right: 6, fontSize: TYPE.xs, color: C.amber }}>{sig.join("/")}</span>}
-              <div style={{ display: "grid", gridTemplateColumns: `repeat(${sig[0]}, 1fr)`, alignItems: "center", columnGap: 2, minHeight: 24 }}>
+              <div style={{ display: "grid", gridTemplateColumns: `repeat(${sig[0]}, minmax(0, 1fr))`, alignItems: "center", columnGap: 2, minHeight: 24 }}>
                 {bar.events.map((e, i) => {
                   const k = `${bar.number}.${e.beat}`;
                   const cur = symOf(bar, e);
-                  const edited = overrides[k] != null;
-                  const gridCol = `${e.beat + 1} / span ${Math.max(1, e.durBeats)}`;
-                  if (editMode && editKey === k) {
-                    const commit = () => { const v = draft.trim(); setOverrides((o) => { const n = { ...o }; if (!v || v === e.symbol) delete n[k]; else n[k] = v; return n; }); setEditKey(""); };
-                    return (
-                      <input key={i} autoFocus value={draft} onChange={(ev) => setDraft(ev.target.value)} onBlur={commit}
-                        onKeyDown={(ev) => { if (ev.key === "Enter") commit(); if (ev.key === "Escape") setEditKey(""); }}
-                        style={{ gridColumn: gridCol, width: "100%", boxSizing: "border-box", background: C.bg, color: C.amber, border: `1px solid ${C.amber}`, borderRadius: 4, padding: "1px 3px", font: "700 14px 'Space Mono', monospace" }} />
-                    );
-                  }
-                  const isSel = selKey === k;
+                  const edited = overrides[k] != null || !!e.inserted;
+                  // in Edit mode every chord takes one beat, so the empty beats can each offer "+"
+                  const gridCol = editMode ? `${e.beat + 1} / span 1` : `${e.beat + 1} / span ${Math.max(1, e.durBeats)}`;
+                  const isSel = selKey === k || (editMode && editKey === k);
                   const isPlaying = playKey === k;
+                  const long = cur.length > 5 ? 11 : cur.length > 4 ? 13 : 16;
                   return (
-                    <button key={i} className={isPlaying ? "tdp-now" : undefined} onClick={() => (editMode ? (setEditKey(k), setDraft(cur)) : (onPick(k, e), onVoicings && onVoicings([{ symbol: cur, frets: e.frets, midis: e.midis, key: k, detected: e.symbol }])))} title={editMode ? "click to re-label" : `beat ${e.beat + 1} · tap for its notes and guitar voicings`}
-                      style={{ gridColumn: gridCol, justifySelf: "start", textAlign: "left", background: isPlaying ? `${C.green}22` : "transparent", borderRadius: 4, border: "none", borderBottom: isSel ? `2px solid ${C.amber}` : "2px solid transparent", padding: "0 2px", cursor: "pointer", color: isPlaying ? C.green : edited ? C.green : isSel ? C.amber : C.cyan, fontFamily: "'Space Mono', monospace", fontWeight: 700, fontSize: cur.length > 4 ? 13 : 16, lineHeight: 1.2, transition: "background .1s, color .1s, transform .09s" }}>
-                      <span style={{ display: "block", opacity: e.uncertain && !edited ? 0.55 : 1, borderBottom: e.uncertain && !edited ? `1px dashed ${C.amber}` : "none" }} title={e.uncertain && !edited ? "uncertain — see the review list" : undefined}>{cur}{edited ? "*" : ""}{e.uncertain && !edited ? <sup style={{ color: C.amber, fontSize: TYPE.xs }}>?</sup> : null}</span>
+                    <button key={i} className={isPlaying ? "tdp-now" : undefined} onClick={() => (editMode ? (setEditKey(k), setDraft("")) : (onPick(k, e), onVoicings && onVoicings([{ symbol: cur, frets: e.frets, midis: e.midis, key: k, detected: e.symbol }])))} title={editMode ? "tap to change this chord" : `beat ${e.beat + 1} · tap for its notes and guitar voicings`}
+                      style={{ gridColumn: gridCol, minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere", justifySelf: "start", textAlign: "left", background: isPlaying ? `${C.green}22` : editMode && editKey === k ? `${C.amber}22` : "transparent", borderRadius: 4, border: editMode ? `1px dashed ${editKey === k ? C.amber : C.border}` : "none", borderBottom: isSel ? `2px solid ${C.amber}` : editMode ? `1px dashed ${C.border}` : "2px solid transparent", padding: editMode ? "2px 3px" : "0 2px", cursor: "pointer", color: isPlaying ? C.green : edited ? C.green : isSel ? C.amber : C.cyan, fontFamily: "'Space Mono', monospace", fontWeight: 700, fontSize: long, lineHeight: 1.2, transition: "background .1s, color .1s, transform .09s" }}>
+                      <span style={{ display: "block", opacity: e.uncertain && !edited ? 0.55 : 1, borderBottom: e.uncertain && !edited ? `1px dashed ${C.amber}` : "none" }} title={e.uncertain && !edited ? "uncertain — see the review list" : undefined}>{cur}{edited ? <sup aria-label="edited" title="your edit" style={{ color: C.green, fontSize: TYPE.xs, marginLeft: 1, fontFamily: UI_FONT }}>✎</sup> : null}{e.uncertain && !edited ? <sup style={{ color: C.amber, fontSize: TYPE.xs }}>?</sup> : null}</span>
                       {showRoman && musicKey && <span style={{ display: "block", fontSize: TYPE.xs, fontWeight: 400, color: C.dim, marginTop: 1 }}>{nashville ? nashvilleFor(cur, musicKey) : romanFor(cur, musicKey)}</span>}
                     </button>
                   );
                 })}
+                {editMode && Array.from({ length: sig[0] }, (_, bt) => bt).filter((bt) => !starts.has(bt)).map((bt) => {
+                  const k = `${bar.number}.${bt}`;
+                  return (
+                    <button key={"add" + bt} onClick={() => { setEditKey(k); setDraft(""); }} aria-label={`add a chord on beat ${bt + 1} of bar ${bar.number}`} title={`add a chord on beat ${bt + 1}`}
+                      style={{ gridColumn: `${bt + 1} / span 1`, minWidth: 0, justifySelf: "start", background: editKey === k ? `${C.amber}22` : "transparent", border: `1px dashed ${editKey === k ? C.amber : C.border}`, borderRadius: 4, color: C.dim, fontSize: 14, lineHeight: 1.2, padding: "2px 5px", cursor: "pointer" }}>+</button>
+                  );
+                })}
               </div>
-            </div>
-          );
+            </div>,
+            editor(bar),
+          ];
         })}
       </div>
       <div style={{ fontSize: TYPE.xs, color: C.dim, marginTop: 8 }}>
-        {editMode ? "Edit mode · click a chord to re-label it (blank = revert to detected). * marks edits." : "Lead sheet · chords sit on the beat they change. Tap a chord for its notes and voicings."}
+        {editMode ? "Edit mode · tap a chord to change it, or + on an empty beat to add one. ✎ marks your edits." : "Lead sheet · chords sit on the beat they change. Tap a chord for its notes and voicings."}
       </div>
     </>
   );
@@ -4796,7 +4914,7 @@ function ScanReviewRow({ C, it, pg, tok, checked, onCheck, onApprove, onReject, 
   const col = it.status === "approved" ? C.green : it.status === "sure" ? C.text : C.amber;
   const badge = it.status === "approved" ? "✓" : it.status === "sure" ? `${Math.round(it.prob * 100)}%` : `${Math.round(it.prob * 100)}% ?`;
   return (
-    <div style={{ position: "relative", borderRadius: 8, overflow: "hidden", border: `1px solid ${selected ? C.amber : C.border}`, background: dx > 0 ? "rgba(30,142,62,0.25)" : dx < 0 ? "rgba(217,48,37,0.22)" : C.bg }}>
+    <div style={{ position: "relative", borderRadius: 8, overflow: "hidden", border: `1px solid ${selected || it.status === "check" ? C.amber : C.border}`, background: dx > 0 ? "rgba(30,142,62,0.25)" : dx < 0 ? "rgba(217,48,37,0.22)" : C.bg }}>
       <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 14px", fontSize: 12, color: C.text, pointerEvents: "none" }}>
         <span style={{ opacity: dx > 20 ? 1 : 0 }}>✓ approve</span><span style={{ opacity: dx < -20 ? 1 : 0 }}>not a chord ✕</span>
       </div>
@@ -4806,7 +4924,7 @@ function ScanReviewRow({ C, it, pg, tok, checked, onCheck, onApprove, onReject, 
           aria-label={`select bar ${it.bar} ${it.name}`} style={{ width: 18, height: 18, flex: "none" }} />
         <div aria-hidden style={{ flex: "none", width: Math.round(bw * k), height: Math.round(bh * k), borderRadius: 3, background: `#fff url(${pg.preview}) no-repeat`, backgroundSize: `${pg.width * k}px ${pg.height * k}px`, backgroundPosition: `${-bx0 * k}px ${-by0 * k}px` }} />
         <span style={{ fontSize: TYPE.xs, color: C.dim, flex: "none", width: 42 }}>bar {it.bar}</span>
-        <span style={{ fontSize: 15, fontWeight: 700, color: col, flex: 1, minWidth: 0, fontFamily: UI_FONT }}>{it.name}</span>
+        <span style={{ fontSize: 15, fontWeight: 700, color: col, flex: 1, minWidth: 0, fontFamily: UI_FONT }}>{it.name}{it.rebuilt && it.rebuilt !== "gap" && it.status !== "approved" ? <span title="this PDF draws the ♭ / ♯ as a shape, not text — read from its shape; check it against the page" style={{ fontSize: TYPE.xs, fontWeight: 400, color: C.amber, marginLeft: 6 }}>drawn {it.rebuilt.replace(/b/g, "♭").replace(/#/g, "♯").replace(/[()]/g, "")}</span> : null}</span>
         {it.status === "check" && onPick && it.alternatives.slice(0, 2).map((a) => (
           // the reader's runner-up readings: one tap uses (and approves) it
           <button key={a} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onPick(a); }}
@@ -4821,6 +4939,7 @@ function ScanReviewRow({ C, it, pg, tok, checked, onCheck, onApprove, onReject, 
 
 function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }) {
   const fileRef = useRef(null);
+  const pdfReadyRef = useRef(pdfReady); pdfReadyRef.current = pdfReady;
   const [name, setName] = useState("");
   const [busy, setBusy] = useState("");
   const [ocrStall, setOcrStall] = useState(0);    // seconds the chord reader has been silent (m6)
@@ -4831,7 +4950,8 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
   const [sel, setSel] = useState(null);            // "page.box"
   const [draft, setDraft] = useState("");
   const [ovr, setOvr] = useState({});
-  const [filter, setFilter] = useState("all");     // "check" | "all" | "approved"
+  const [filter, setFilter] = useState("todo");    // "todo" (not approved yet) | "approved" | "all" — an approved chord LEAVES "todo"
+  const proRef = useRef(null);                     // the chart's "Open in Chord Sheet Maker Pro" (ChartPanel fills it)
   const [picked, setPicked] = useState({});        // "page.box" → true (ticked for a bulk approve)
   const [style, setStyle] = _usePref("ttp:scanStyle", "auto", (x) => x === "auto" || x === "printed" || x === "hand");   // which reader ("auto": engine chordReaderAuto)
   const [readWith, setReadWith] = useState("");    // the reader the shown pages were read with
@@ -4877,7 +4997,7 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
       if (!out.some((p) => p.layout.staves.length)) setErr("No staves found. Scan Path B reads lead sheets (chord symbols above a staff); a straight, well-lit, flat shot works best.");
       const chosen = res.style || (which === "auto" ? "printed" : which);
       setPages(out); setReadWith(chosen); setDoc(null); restoreFix(chosen);
-      setFilter("all");
+      setFilter("todo");
     } catch (ex) { setErr(isCancelled(ex) ? "Cancelled." : "Couldn't read it: " + (ex && ex.message ? ex.message : String(ex))); }
     finally { setBusy(""); setOcrStall(0); }
   };
@@ -4892,7 +5012,12 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
       const bytes = new Uint8Array(await f.arrayBuffer());
       fileKeyRef.current = await _scanFileKey(bytes, f.name);
       const isPdf = bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46;
-      if (isPdf && !pdfReady) throw new Error("PDF.js is still loading — try again in a moment");
+      // the PDF reader loads on demand: a PDF picked the moment Scan opens waits for it (it used to fail with "try again")
+      if (isPdf && !pdfReadyRef.current) {
+        setBusy("loading the PDF reader…");
+        for (let i = 0; i < 150 && !pdfReadyRef.current; i++) await new Promise((r) => setTimeout(r, 200));
+        if (!pdfReadyRef.current) throw new Error("the PDF reader didn't load — check the connection and try again");
+      }
       setBusy("preparing the page…");
       const { imgs, vecs } = isPdf ? await _scanPdfPages(bytes) : await _scanImagePage(f);
       imgsRef.current = imgs;
@@ -4905,9 +5030,9 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
   // a PDF read from its text layer: exact chords, bars from its bar lines, its own meter / sections / tempo
   const showText = (tr) => {
     const imgs = imgsRef.current;
-    setErr(""); fixKeyRef.current = ""; setFix({}); setHist([]); setPicked({}); setSel(null); setOvr({}); setFilter("all");
+    setErr(""); fixKeyRef.current = ""; setFix({}); setHist([]); setPicked({}); setSel(null); setOvr({}); setFilter("todo");
     setPages(tr.pages.map((r, i) => ({ preview: imgs[i].preview, width: imgs[i].width, height: imgs[i].height, layout: r.layout, reads: r.reads })));
-    setReadWith("text"); setAutoPick(null); setDoc({ title: tr.title, artist: tr.artist, tempo: tr.tempo, tuning: tr.tuning });
+    setReadWith("text"); setAutoPick(null); setDoc({ title: tr.title, artist: tr.artist, tempo: tr.tempo, tuning: tr.tuning, rebuilt: tr.rebuilt || 0 });
     restoreFix("text");
   };
   // every correction (review list, ✎ Edit on the chart, Undo) is kept for this file + reading
@@ -4936,17 +5061,26 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
   }, [score, ovr]); // eslint-disable-line
   const n = { check: 0, sure: 0, approved: 0 };
   for (const it of items) n[it.status]++;
-  const shown = items.filter((it) => filter === "all" || (filter === "check" ? it.status === "check" : it.status === "approved"));
+  const todo = n.check + n.sure;
+  const shown = items.filter((it) => filter === "all" || (filter === "todo" ? it.status !== "approved" : it.status === "approved"));
   const pickedKeys = items.filter((it) => picked[it.key] && it.status !== "approved").map((it) => it.key);
 
   // every change to the readings goes through here, so it can be undone
   const applyFix = (upd) => { setHist((h) => [...h.slice(-40), fix]); setFix((f) => ({ ...f, ...upd })); };
+  // approving says so: the row leaves "To review", a toast confirms it (with Undo), the count goes up, and an unsure
+  // chord's "?" leaves the chart
   const approve = (keys) => {
-    const upd = {}; for (const k of keys) { const it = items.find((x) => x.key === k); if (it) upd[k] = it.name; }
-    if (Object.keys(upd).length) applyFix(upd);
+    const upd = {}, names = []; for (const k of keys) { const it = items.find((x) => x.key === k); if (it && it.status !== "approved") { upd[k] = it.name; names.push(it); } }
+    if (!names.length) return;
+    const before = fix;
+    applyFix(upd);
     setPicked((p) => { const q = { ...p }; for (const k of keys) delete q[k]; return q; });
+    showToast({ text: names.length === 1 ? `✓ ${names[0].name} approved (bar ${names[0].bar})` : `✓ ${names.length} chords approved`, action: { label: "Undo", fn: () => setFix(before) } });
   };
-  const reject = (keys) => { const upd = {}; for (const k of keys) upd[k] = ""; applyFix(upd); if (keys.includes(sel)) setSel(null); setPicked((p) => { const q = { ...p }; for (const k of keys) delete q[k]; return q; }); };
+  const reject = (keys) => {
+    const before = fix, upd = {}; for (const k of keys) upd[k] = ""; applyFix(upd); if (keys.includes(sel)) setSel(null); setPicked((p) => { const q = { ...p }; for (const k of keys) delete q[k]; return q; });
+    showToast({ text: keys.length === 1 ? "Removed — not a chord" : `${keys.length} boxes removed — not chords`, action: { label: "Undo", fn: () => setFix(before) } });
+  };
   const undo = () => { if (!hist.length) return; setFix(hist[hist.length - 1]); setHist((h) => h.slice(0, -1)); };
   const pick = (k) => {
     if (sel === k) { setSel(null); return; }
@@ -5006,7 +5140,7 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
           {n.approved ? <span style={{ color: C.green }}> · {n.approved} approved</span> : null}
           {n.check ? <span style={{ color: C.amber }}> · {n.check} to check</span> : null}
           {readWith === "text"
-            ? <span style={{ color: C.green }}> · read from the PDF's text layer (exact — no OCR){doc && doc.tempo ? ` · ♩=${doc.tempo}` : ""}{doc && doc.tuning ? ` · tuning ${doc.tuning}` : ""} </span>
+            ? <span style={{ color: C.green }}> · read from the PDF's text layer{doc && doc.rebuilt ? <span style={{ color: C.amber }}> — {doc.rebuilt} chord{doc.rebuilt === 1 ? "" : "s"} rebuilt from ♭ / ♯ the PDF draws as shapes (marked below)</span> : " (exact — no OCR)"}{doc && doc.tempo ? ` · ♩=${doc.tempo}` : ""}{doc && doc.tuning ? ` · tuning ${doc.tuning}` : ""} </span>
             : <span> · read as {readWith === "hand" ? "hand-copied" : "printed"}{autoPick ? (autoPick.asked ? " (auto: both readers tried)" : " (auto)") : ""} </span>}
           {restoredN > 0 && <span style={{ color: C.green }}> · {restoredN} earlier correction{restoredN > 1 ? "s" : ""} restored </span>}
           {imgsRef.current && <button onClick={reread} disabled={!!busy} style={{ ...chip(C), marginLeft: 4 }}>{readWith === "text" ? "↻ Read with OCR instead" : `↻ Read again as ${other === "hand" ? "hand-copied (Real Book)" : "printed"}`}</button>}
@@ -5015,13 +5149,26 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
       )}
       {items.length > 0 && (
         <div style={{ marginTop: 10, border: `1px solid ${C.border}`, borderRadius: 10, padding: 8, background: C.bg }}>
+          <div data-review-progress style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+            <span style={{ fontSize: 13, fontWeight: 700, color: todo ? C.text : C.green }}>{todo ? `Reviewed ${n.approved} of ${items.length}` : `✓ All ${items.length} chords approved`}</span>
+            <span aria-hidden style={{ flex: 1, height: 6, borderRadius: 3, background: C.border, overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: `${Math.round((100 * n.approved) / Math.max(1, items.length))}%`, background: C.green, transition: "width .2s" }} /></span>
+          </div>
+          {!todo && (
+            <div data-review-done style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", padding: "8px 10px", border: `1px solid ${C.green}`, borderRadius: 8, marginBottom: 8, background: `${C.green}12` }}>
+              <span style={{ fontSize: 12, color: C.text, flex: "1 1 200px" }}>The chart below is ready — every chord checked.</span>
+              <button onClick={() => proRef.current && proRef.current()} style={{ ...chip(C), padding: "6px 14px", borderColor: C.amber, color: C.amber, fontWeight: 700 }}>Open in Chord Sheet Maker Pro</button>
+              {onLinkRecording && <button onClick={onLinkRecording} title="optional: play it with a recording — your chords stay, the recording gives the timing" style={{ ...chip(C), padding: "6px 12px", borderColor: C.cyan, color: C.cyan }}>🎧 Link a recording (optional)</button>}
+            </div>
+          )}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
-            {fbtn("check", `To check (${n.check})`)}{fbtn("all", `All (${items.length})`)}{fbtn("approved", `Approved (${n.approved})`)}
+            {fbtn("todo", `To review (${todo})`)}{fbtn("approved", `Approved (${n.approved})`)}{fbtn("all", `All (${items.length})`)}
             <span style={{ flex: 1 }} />
             <button onClick={undo} disabled={!hist.length} style={{ ...chip(C), opacity: hist.length ? 1 : 0.4 }}>↶ Undo</button>
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginTop: 8 }}>
-            {n.sure > 0 && <button onClick={() => approve(items.filter((x) => x.status === "sure").map((x) => x.key))} style={{ ...chip(C), color: C.green, borderColor: C.green }}>✓ Approve all sure ({n.sure})</button>}
+            {todo > 0 && n.check === 0 && <button onClick={() => approve(items.filter((x) => x.status !== "approved").map((x) => x.key))} style={{ ...chip(C), color: C.green, borderColor: C.green, fontWeight: 700 }}>✓ Looks right — approve all {todo}</button>}
+            {n.check > 0 && n.sure > 0 && <button onClick={() => approve(items.filter((x) => x.status === "sure").map((x) => x.key))} style={{ ...chip(C), color: C.green, borderColor: C.green }}>✓ Approve the {n.sure} sure ones</button>}
+            {n.check > 0 && <span style={{ fontSize: TYPE.xs, color: C.amber }}>{n.check} need a look (amber)</span>}
             <button onClick={() => { const q = {}; for (const it of shown) if (it.status !== "approved") q[it.key] = true; setPicked(q); }} style={chip(C)}>Select shown</button>
             {pickedKeys.length > 0 && <>
               <button onClick={() => approve(pickedKeys)} style={{ ...chip(C), color: C.green, borderColor: C.green }}>✓ Approve selected ({pickedKeys.length})</button>
@@ -5031,7 +5178,7 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
           </div>
           <div style={{ fontSize: TYPE.xs, color: C.dim, margin: "8px 2px 6px" }}>Swipe a row right to approve it, left if it isn't a chord; tap it to change it.</div>
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            {shown.length === 0 && <div style={{ fontSize: 12, color: C.dim, padding: 8 }}>{filter === "check" ? "Nothing left to check." : "None yet."}</div>}
+            {shown.length === 0 && <div style={{ fontSize: 12, color: C.dim, padding: 8 }}>{filter === "todo" ? "✓ Nothing left to review." : "None yet."}</div>}
             {shown.map((it) => (
               <ScanReviewRow key={it.key} C={C} it={it} pg={pages[it.page]} tok={pages[it.page].layout.tokens[it.box]} selected={sel === it.key}
                 checked={!!picked[it.key]} onCheck={(v) => setPicked((p) => { const q = { ...p }; if (v) q[it.key] = true; else delete q[it.key]; return q; })}
@@ -5066,11 +5213,11 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
               <button onClick={onLinkRecording}
                 title="have a recording of this song? link it to this chart: the chords are read from the recording WITH the chart as evidence, on the recording's timing, and every place they disagree is listed"
                 style={{ ...chip(C), padding: "4px 12px", borderColor: C.cyan, color: C.cyan }}>🎧 Link a recording →</button>
-              <span>chart + audio: the recording's timing, these chords — set "Chords follow: Score" to keep the page's chords</span>
+              <span>optional — play this chart with a recording: your chords stay, the recording gives the timing</span>
             </div>
           )}
           <ChartPanel score={score} title={(doc && doc.title) || name || "Scanned chart"} meta={`${score.bars.length} bars · read from ${pages.length > 1 ? pages.length + " pages" : "the page"}${readWith === "text" ? ` · the PDF's text layer${doc && doc.artist ? " · " + doc.artist : ""}` : " · 4/4 assumed"}`}
-            C={C} useSharp={useSharp} overrides={ovr} setOverrides={setOvr} selKey="" onPick={() => {}} autoSimplify={false} />
+            C={C} useSharp={useSharp} overrides={ovr} setOverrides={setOvr} selKey="" onPick={() => {}} autoSimplify={false} proRef={proRef} proFirst composer={doc && doc.artist} />
         </div>
       )}
     </div>
@@ -5582,6 +5729,10 @@ const LINK_FOLLOW = {
   score: { label: "Score", w: 1, tip: "trust the file — an accurate transcription; the recording supplies the timing" },
 };
 function useLinkFollow() { return _usePref("ttp:linkFollow", "balanced", (x) => !!LINK_FOLLOW[x]); }
+/* A CHORD CHART (a scanned sheet) has its own setting, "Sheet" by default (2026-12-18): a sheet the user read and checked
+ * keeps its chords — the recording supplies the timing (engine sheetChordsOnLink) and only the places it clearly plays
+ * something else are listed. A Guitar Pro / MusicXML score keeps "Balanced". */
+function useLinkFollowChart() { return _usePref("ttp:linkFollowChart", "score", (x) => !!LINK_FOLLOW[x]); }
 let _linkAskSeen = 0;   // "🎧 Link a recording" taps already acted on (the Audio panel remounts on every mode switch)
 let _scanLinkAskSeen = 0;   // the same, from the Scan panel
 
@@ -5637,14 +5788,18 @@ function ScoreTabPanel({ C, r, parts, part, onPart, follow, onFollow, onSeek, fm
   );
 }
 
-function ScoreLinkPanel({ C, file, res, busy, follow, onFollow, onPick, openName, onUseOpen, scanName, onUseScan, onUnlink, onForce, fmt, hasAudio }) {
+function ScoreLinkPanel({ C, file, res, busy, follow, onFollow, onPick, openName, onUseOpen, scanName, onUseScan, onUnlink, onForce, fmt, hasAudio, sheetOffset = 0, onSheetOffset }) {
   const lk = res && res.link;
+  // a scanned chart is "your sheet" everywhere on this panel — never "score", which reads as a MusicXML / Guitar Pro file
+  const isSheet = !!(file && file.chart), word = isSheet ? "sheet" : "score";
+  const followLabel = (k, v) => (isSheet && k === "score" ? "Sheet" : v.label);
+  const followTip = (k, v) => (isSheet ? { recording: "the recording decides the chords; your sheet only tips close calls", balanced: "your sheet's chords unless the recording clearly plays something else", score: "your sheet's chords exactly — the recording only gives the timing; places it clearly plays something else are listed (default for a scanned sheet)" }[k] : v.tip);
   const bars = lk && lk.bars ? lk.bars.filter((b) => b.matched) : [];
   const pct = (x) => `${Math.round(100 * (x || 0))}%`;
   return (
     <div style={{ marginBottom: 14, border: `1px solid ${file ? C.cyan : C.border}`, borderRadius: 10, padding: "10px 12px", background: C.raised, fontSize: TYPE.xs, lineHeight: 1.6 }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-        <span style={{ fontSize: TYPE.xs, letterSpacing: 2, color: C.dim }}>SCORE</span>
+        <span style={{ fontSize: TYPE.xs, letterSpacing: 2, color: C.dim }}>{isSheet ? "SHEET" : "SCORE"}</span>
         {/* No `accept` filter — iOS greys out .gp/.gpx/.ptb (no UTI); the engine detects the format from the bytes. */}
         <label style={{ ...chip(C), padding: "4px 12px", cursor: busy ? "default" : "pointer", borderColor: file ? C.border : C.cyan, color: file ? C.dim : C.cyan }}>
           📎 {file ? "Link another score" : "Link a score"}
@@ -5661,8 +5816,8 @@ function ScoreLinkPanel({ C, file, res, busy, follow, onFollow, onPick, openName
         {file && <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }} title="how far the score steers the chords">
           <span style={{ color: C.dim }}>Chords follow:</span>
           {Object.entries(LINK_FOLLOW).map(([k, v]) => (
-            <button key={k} onClick={() => onFollow(k)} disabled={busy} title={v.tip}
-              style={{ ...chip(C), padding: "3px 8px", borderColor: follow === k ? C.cyan : C.border, color: follow === k ? C.cyan : C.dim }}>{v.label}</button>
+            <button key={k} onClick={() => onFollow(k)} disabled={busy} title={followTip(k, v)} aria-pressed={follow === k}
+              style={{ ...chip(C), padding: "3px 8px", borderColor: follow === k ? C.cyan : C.border, color: follow === k ? C.cyan : C.dim }}>{followLabel(k, v)}</button>
           ))}
         </span>}
         {file && <button onClick={onUnlink} disabled={busy} style={{ ...chip(C), padding: "3px 8px", color: C.dim }}>✕ Unlink</button>}
@@ -5677,16 +5832,26 @@ function ScoreLinkPanel({ C, file, res, busy, follow, onFollow, onPick, openName
       )}
       {lk && lk.ok && !res.failed && (
         <div style={{ marginTop: 6, color: C.dim }}>
-          📄 <b style={{ color: C.text }}>{file && file.name}</b> linked — score bars {bars.length ? `${bars[0].index + 1}–${bars[bars.length - 1].index + 1}` : "–"} ↔ {fmt(lk.coverage.audioFrom)}–{fmt(lk.coverage.audioTo)} of the recording · ♩≈<b style={{ color: C.amber }}>{Math.round(lk.tempo)}</b>{lk.scoreTempo ? ` (score says ${lk.scoreTempo})` : ""}
-          {" · "}{lk.transpose ? <b style={{ color: C.amber }}>recording is {lk.transpose > 0 ? "+" : ""}{lk.transpose} semitone{Math.abs(lk.transpose) === 1 ? "" : "s"} from the score (capo / transposed file) — the chart is in the recording's key</b> : "same key"}
+          📄 <b style={{ color: C.text }}>{file && file.name}</b> linked — {word} bars {bars.length ? `${bars[0].index + 1}–${bars[bars.length - 1].index + 1}` : "–"} ↔ {fmt(lk.coverage.audioFrom)}–{fmt(lk.coverage.audioTo)} of the recording · ♩≈<b style={{ color: C.amber }}>{Math.round(lk.tempo)}</b>{lk.scoreTempo ? ` (score says ${lk.scoreTempo})` : ""}
+          {" · "}{lk.transpose ? <b style={{ color: C.amber }}>recording is {lk.transpose > 0 ? "+" : ""}{lk.transpose} semitone{Math.abs(lk.transpose) === 1 ? "" : "s"} from the {word} (capo / transposed) — the chart is in the recording's key</b> : "same key"}
           {" · "}match <b style={{ color: C.green }}>{pct(lk.confidence)}</b>{lk.runnerUp ? <span title="similarity at the best WRONG transposition — the gap is how sure the link is"> (next best key {pct(lk.runnerUp.confidence)})</span> : null}
           {lk.form && lk.form.jumps && lk.form.jumps.length > 0 && <>
             <br /><span data-link-form>↩ The recording doesn't play the page front to back — followed it: {lk.form.jumps.map((j, i) => <span key={i}>{i ? ", " : ""}<b style={{ color: C.amber }}>bar {j.fromBar} → bar {j.toBar}</b> at {fmt(j.sec)} ({j.back ? "back — a repeat / D.S. / an extra pass" : "forward — a cut"})</span>)}. The chart plays the bars in that order; bars heard twice are read as one.</span>
           </>}
-          {res.agreement != null && <>
-            <br />The recording agrees with the score <b style={{ color: C.green }}>{pct(res.agreement)}</b> of the time{res.disagreements ? <> — <b style={{ color: C.amber }}>{res.disagreements}</b> chord{res.disagreements === 1 ? "" : "s"} differ: they're in the review list with the score's chord one tap away.</> : "."}
+          {res.sheet ? <>
+            <br /><b style={{ color: C.text }}>Your sheet's chords</b>, on the recording's timing. {res.disagreements
+              ? <>The recording sounds different in <b style={{ color: C.amber }}>{res.disagreements}</b> place{res.disagreements === 1 ? "" : "s"} — listed below; your chord stays unless you pick what the recording plays.</>
+              : <>The recording plays the same chords throughout.</>}
+            {onSheetOffset && <span style={{ display: "inline-flex", alignItems: "center", gap: 4, marginLeft: 6 }}>
+              Chords early or late?
+              <button onClick={() => onSheetOffset(sheetOffset - 1)} disabled={busy} aria-label="move the sheet's chords one beat earlier" style={{ ...chip(C), padding: "1px 8px" }}>◀ beat</button>
+              <b style={{ color: sheetOffset ? C.amber : C.dim, minWidth: 26, textAlign: "center" }}>{sheetOffset > 0 ? "+" : ""}{sheetOffset}</b>
+              <button onClick={() => onSheetOffset(sheetOffset + 1)} disabled={busy} aria-label="move the sheet's chords one beat later" style={{ ...chip(C), padding: "1px 8px" }}>beat ▶</button>
+            </span>}
+          </> : res.agreement != null && <>
+            <br />The recording agrees with the {word} <b style={{ color: C.green }}>{pct(res.agreement)}</b> of the time{res.disagreements ? <> — <b style={{ color: C.amber }}>{res.disagreements}</b> chord{res.disagreements === 1 ? "" : "s"} differ: they're in the review list with the {word}'s chord one tap away.</> : "."}
           </>}
-          <br /><span>Bars, tempo map and sections come from the score (Guitar → Tab too, with the score's strings); <b>Tempo &amp; bars</b> applies to Voices (ML).</span>
+          <br /><span>Bars, tempo map and sections come from the {word}{isSheet ? "" : " (Guitar → Tab too, with the score's strings)"}; <b>Tempo &amp; bars</b> applies to Voices (ML).</span>
         </div>
       )}
     </div>
@@ -5755,9 +5920,13 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
   // 📎 a linked score: { name, parts:[{score,name,drum}], tempo, bars } and the last link result
   const [linkFile, setLinkFile] = useState(null);
   const [linkRes, setLinkRes] = useState(null);        // { link, agreement, disagreements, failed? }
-  const [linkFollow, setLinkFollow] = useLinkFollow();
+  const [scoreFollow, setScoreFollow] = useLinkFollow();
+  const [chartFollow, setChartFollow] = useLinkFollowChart();
+  const [sheetOffset, setSheetOffset] = useState(0);   // beats: nudge the sheet's chords against the recording
+  const isChartLink = !!(linkFile && linkFile.chart);
+  const linkFollow = isChartLink ? chartFollow : scoreFollow, setLinkFollow = isChartLink ? setChartFollow : setScoreFollow;
   const linkRef = useRef({ file: null, follow: "balanced", force: false });
-  linkRef.current = { ...linkRef.current, file: linkFile, follow: linkFollow };
+  linkRef.current = { ...linkRef.current, file: linkFile, follow: linkFollow, offset: sheetOffset };
   // ⚡ Auto: uncertain chords take the decoder's best match with nothing left pending (per device)
   const [autoPick, setAutoPick] = useState(() => { try { return localStorage.getItem("ttp:autoPick") === "1"; } catch (_) { return false; } });
   const autoPickRef = useRef(autoPick);
@@ -5821,8 +5990,17 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
           const lf = linkRef.current;
           if (lf.file) {
             // 📎 read WITH the linked score: the decode runs on the score's beats with its harmony as evidence
-            const lr = (await analyzeWithScoreOffThread(ds, sr, lf.file.parts, { ...opts, tempo: lf.file.tempo, scoreWeight: (LINK_FOLLOW[lf.follow] || LINK_FOLLOW.balanced).w, force: !!lf.force })) || {};
-            if (lr.events && lr.link && lr.link.ok) { r = lr; setLinkRes({ link: lr.link, agreement: lr.agreement, disagreements: lr.disagreements || 0 }); }
+            // a scanned sheet on "Sheet": its own chords on the recording's timing; the decode (with the sheet only as a
+            // light hint) is kept as what the recording PLAYS, to list the places it clearly differs
+            const sheet = !!(lf.file.chart && lf.follow === "score");
+            const lr = (await analyzeWithScoreOffThread(ds, sr, lf.file.parts, { ...opts, tempo: lf.file.tempo, scoreWeight: (LINK_FOLLOW[sheet ? "recording" : lf.follow] || LINK_FOLLOW.balanced).w, force: !!lf.force })) || {};
+            if (lr.events && lr.link && lr.link.ok && sheet) {
+              const evs = sheetChordsOnLink(lr.link, lf.file.parts[0].score, { heard: lr.events, offsetBeats: lf.offset || 0, useSharp });
+              const differ = evs.filter((e) => e.disagree);
+              const tot = evs.reduce((a, e) => a + e.durSec, 0), same = evs.reduce((a, e) => a + (e.disagree ? 0 : e.durSec), 0);
+              r = { ...lr, events: evs };
+              setLinkRes({ link: lr.link, agreement: tot ? +(same / tot).toFixed(3) : null, disagreements: differ.length, sheet: true });
+            } else if (lr.events && lr.link && lr.link.ok) { r = lr; setLinkRes({ link: lr.link, agreement: lr.agreement, disagreements: lr.disagreements || 0 }); }
             else setLinkRes({ link: lr.link || { ok: false, reason: "no result" }, failed: true });
           } else setLinkRes(null);
           if (!r) r = (await analyzeChordsOffThread(ds, sr, opts)) || {};
@@ -5926,15 +6104,15 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
       parts: [{ score: { source: sc.source, timeSig: sc.timeSig, tempo: sc.tempo, bars: sc.bars }, name: "Chord chart" }] };
     setErr("");
     guardRead("Linking this chart", () => {
-      linkRef.current = { ...linkRef.current, file, force: false };
-      setLinkFile(file); setLinkRes(null);
+      linkRef.current = { ...linkRef.current, file, force: false, offset: 0 };
+      setLinkFile(file); setLinkRes(null); setSheetOffset(0); followRef.current = chartFollow + "|0";
       relink();
     });
   };
   const unlinkScore = () => guardRead("Unlinking the score", () => { linkRef.current = { ...linkRef.current, file: null, force: false }; setLinkFile(null); setLinkRes(null); relink(); });
   const forceLink = () => guardRead("Linking anyway", () => { linkRef.current = { ...linkRef.current, force: true }; relink(); });
-  const followRef = useRef(linkFollow);
-  useEffect(() => { if (followRef.current !== linkFollow) { followRef.current = linkFollow; if (linkFile) holdRead("The score weight changed", relink); } }, [linkFollow]); // eslint-disable-line
+  const followRef = useRef(linkFollow + "|" + sheetOffset);
+  useEffect(() => { const v = linkFollow + "|" + sheetOffset; if (followRef.current !== v) { followRef.current = v; if (linkFile) holdRead("The score weight changed", relink); } }, [linkFollow, sheetOffset]); // eslint-disable-line
   // "🎧 Link a recording →" in the score panel: link the open score as soon as this panel opens
   useEffect(() => { if (linkAsk && linkAsk !== _linkAskSeen && scoreFile) { _linkAskSeen = linkAsk; useOpenScore(); } }, [linkAsk]); // eslint-disable-line
   // "🎧 Link a recording →" in the Scan panel: link the scanned chart as soon as this panel opens
@@ -6285,11 +6463,13 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
     if (linked) {
       // 📎 linked: the SCORE's bars (sections, meter, repeats as played) on the recording's clock
       const sc = linkedChartScore(linked, raw, { useSharp });
-      if (sc) return sections.length && !sc.bars.some((b) => b.section) ? applySectionsToScore(sc, sections, { beatsPerBar: sc.timeSig[0] }) : sc;
+      // detected sections land on seconds; each one that falls on a bar only HOLDING the chord before moves to the
+      // nearest bar where the harmony changes (≤ 2 bars), so Chord Sheet Maker Pro's sections start with their chords
+      if (sc) return sections.length && !sc.bars.some((b) => b.section) ? snapSectionsToChanges(applySectionsToScore(sc, sections, { beatsPerBar: sc.timeSig[0] })) : sc;
     }
     // chord events sit on the decoder's (half-)beat grid → quantise to half beats on the timeline
     const sc = audioEventsToScore(raw, { timeline: tl, beatsPerBar: bpb, quantize: { step: 0.5 }, useSharp });
-    return sections.length ? applySectionsToScore(sc, sections, { beatsPerBar: bpb }) : sc;
+    return sections.length ? snapSectionsToChanges(applySectionsToScore(sc, sections, { beatsPerBar: bpb })) : sc;
   }, [kind, raw, bg.grid, useSharp, sections, linked]);
   const noteEvents = kind === "notes" ? raw.map((e) => ({ label: e.note, midi: e.midi, startSec: e.startSec, durSec: e.durSec })) : [];
   const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
@@ -6356,7 +6536,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
 
       {/* 📎 SCORE LINK — notation + recording read together (the bridge to the MusicXML / GP / Power Tab paths) */}
       {kind === "chords" && (
-        <ScoreLinkPanel C={C} file={linkFile} res={linkRes} busy={busy} follow={linkFollow} onFollow={setLinkFollow}
+        <ScoreLinkPanel C={C} file={linkFile} res={linkRes} busy={busy} follow={linkFollow} onFollow={setLinkFollow} sheetOffset={sheetOffset} onSheetOffset={setSheetOffset}
           onPick={onLinkPick} openName={scoreFile ? scoreFile.name : ""} onUseOpen={useOpenScore} scanName={scanChart ? scanChart.name : ""} onUseScan={useScanChart} onUnlink={unlinkScore} onForce={forceLink} fmt={fmt} hasAudio={!!ref.current.cur} />
       )}
 
@@ -6609,7 +6789,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
               {songKey ? null : <> Knowing the key? Pick <b>Song key</b> above — the chords are re-read in it.</>}
             </div>
           )}
-          <ChordReview events={raw} C={C} fmt={fmt} onSeek={(t) => play(t)} onCommit={commitChoices} auto={autoPick} onAuto={toggleAuto} onRemove={removeChords} onMergeShort={mergeShort} beatSec={60 / Math.max(30, bpm || 120)} />
+          <ChordReview events={raw} C={C} fmt={fmt} onSeek={(t) => play(t)} onCommit={commitChoices} auto={autoPick} onAuto={toggleAuto} onRemove={removeChords} onMergeShort={mergeShort} beatSec={60 / Math.max(30, bpm || 120)} scoreWord={isChartLink ? "sheet" : "score"} />
           <CorrectionsNote C={C} />
           <ChartPanel score={audioScore} vocabPicker={false} lyricMap={linkLyrics} title={name || "Audio stem"} meta={linked
               ? `${audioScore.bars.length} bars (the score's) · ♩≈${Math.round(linked.tempo)} (follows the recording) · from audio + ${linkFile ? linkFile.name : "score"}${songKey ? ` · read in ${songKey}` : ""}`
@@ -7266,7 +7446,7 @@ function CorrectionsNote({ C }) {
   );
 }
 
-function ChordReview({ events, C, fmt, onSeek, onCommit, auto, onAuto, onRemove, onMergeShort, beatSec }) {
+function ChordReview({ events, C, fmt, onSeek, onCommit, auto, onAuto, onRemove, onMergeShort, beatSec, scoreWord = "score" }) {
   const [open, setOpen] = useState(false);
   const [sel, setSel] = useState(() => new Set());
   const [choice, setChoice] = useState({});                 // row index → chosen candidate symbol
@@ -7288,6 +7468,8 @@ function ChordReview({ events, C, fmt, onSeek, onCommit, auto, onAuto, onRemove,
     return scored ? <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: TYPE.xs, color: C.dim, marginBottom: 8 }}>{autoBtn}<span>✓ All {scored} chords decoded with confidence — none to review.</span>{mergeBtn}</div> : null;
   }
   const pending = rows.filter(({ e }) => e.ambiguous).length, autoN = rows.length - pending;
+  // a linked sheet on "Sheet": the rows are the sheet's chords where the recording sounds different
+  const sheetRows = rows.length > 0 && rows.every(({ e }) => e.fromSheet);
   const shown = open ? rows : rows.slice(0, 6);
   const allSel = rows.every(({ i }) => sel.has(i));
   const toggle = (i) => setSel((s0) => { const n = new Set(s0); n.has(i) ? n.delete(i) : n.add(i); return n; });
@@ -7298,7 +7480,9 @@ function ChordReview({ events, C, fmt, onSeek, onCommit, auto, onAuto, onRemove,
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: TYPE.xs, marginBottom: 6 }}>
         {autoBtn}
         <span style={{ color: pending ? C.amber : C.green }}>
-          {pending ? <>⚠ <b>{pending}</b> of {scored || events.length} chords uncertain — listen, choose, commit.</> : null}
+          {pending ? (sheetRows
+            ? <>🎧 The recording sounds different from your sheet in <b>{pending}</b> place{pending === 1 ? "" : "s"} — listen; your sheet's chord stays unless you pick the other.</>
+            : <>⚠ <b>{pending}</b> of {scored || events.length} chords uncertain — listen, choose, commit.</>) : null}
           {autoN ? <>{pending ? " · " : ""}⚡ <b>{autoN}</b> auto-resolved with the best match — change any below.</> : null}
         </span>
       </div>
@@ -7313,7 +7497,7 @@ function ChordReview({ events, C, fmt, onSeek, onCommit, auto, onAuto, onRemove,
       <div style={{ display: "grid", gap: 6 }}>
         {shown.map(({ e, i }) => {
           const cur = choice[i] != null ? choice[i] : e.symbol;
-          const cands = [{ symbol: e.symbol, prob: e.prob }, ...e.alternatives];
+          const cands = [{ symbol: e.symbol, prob: e.prob, sheet: !!e.fromSheet }, ...e.alternatives];
           return (
             <div key={i} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, fontSize: 12 }}>
               <input type="checkbox" checked={sel.has(i)} onChange={() => toggle(i)} aria-label={`select chord at ${fmt(e.startSec)}`} />
@@ -7323,7 +7507,7 @@ function ChordReview({ events, C, fmt, onSeek, onCommit, auto, onAuto, onRemove,
               {cands.map((a) => (
                 <button key={a.symbol} onClick={() => pick(i, a.symbol)} title={a.symbol === e.symbol ? `keep ${a.symbol}` : `use ${a.symbol}`}
                   style={{ ...chip(C), padding: "2px 8px", fontFamily: "'Space Mono', monospace", fontWeight: a.symbol === cur ? 700 : 400, color: a.symbol === cur ? C.cyan : C.dim, borderColor: a.symbol === cur ? C.cyan : C.border }}>
-                  {a.symbol} <span style={{ fontWeight: 400, color: a.fromScore ? C.cyan : C.dim }}>{a.fromScore ? "📄 score" : pct(a.prob)}</span>
+                  {a.symbol} <span style={{ fontWeight: 400, color: a.fromScore || a.sheet ? C.cyan : C.dim }}>{a.sheet ? "📄 your sheet" : a.fromScore ? `📄 ${scoreWord}` : a.heard ? `🎧 heard ${pct(a.prob)}` : pct(a.prob)}</span>
                 </button>
               ))}
               {onRemove && <button onClick={() => onRemove([i])} title="delete this chord — the chord before it rings on through its time" aria-label={`delete chord at ${fmt(e.startSec)}`}
