@@ -1849,7 +1849,7 @@ function ChartEmpty({ C, onOpen }) {
  * the same shape, so the renderer, editor and exporters are identical. Edits are
  * lifted to the parent as an `overrides` map ("<bar>.<beat>" -> symbol) so they
  * survive view/transpose changes and feed straight into export. */
-function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setOverrides, selKey, onPick, keyOverride, setKeyOverride, autoSimplify = true, defaultView = "chart", vocabPicker = true, lyricMap, scoreEdit: scoreEditProp, setScoreEdit: setScoreEditProp, getAudio, getBuffer, semisReq, proRef, proFirst = false, composer }) {
+function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setOverrides, selKey, onPick, keyOverride, setKeyOverride, autoSimplify = true, defaultView = "chart", vocabPicker = true, lyricMap, scoreEdit: scoreEditProp, setScoreEdit: setScoreEditProp, getAudio, getBuffer, semisReq, proRef, proFirst = false, composer, sectionOverrides, setSectionOverrides }) {
   /* WO-1: note-level corrections. The edit is an op list replayed over the parsed score
    * (applyScoreEdits); controlled when the parent persists it (session meta), local otherwise.
    * Everything downstream — simplify, arrange, transpose, respell, every view and export — reads
@@ -1860,7 +1860,9 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
   // a chord typed on an EMPTY beat (✎ Edit → +) becomes a real chord in the score, so every view, export and the Pro
   // handoff carries it (insertChordOverrides); a chord typed over an existing one stays a relabel (overrides / symOf)
   // section labels set by hand in the chart editor ("<bar>": name, "" = none) — they reach every export and the Pro handoff
-  const [secOv, setSecOv] = useState({});
+  // controlled when the parent keeps them (Scan: they must reach the chart it publishes to a recording link — Codex on #206)
+  const [localSecOv, setLocalSecOv] = useState({});
+  const secOv = setSectionOverrides ? sectionOverrides || {} : localSecOv, setSecOv = setSectionOverrides || setLocalSecOv;
   const score = useMemo(() => applySectionOverrides(insertChordOverrides(applyScoreEdits(rawScore, scoreEdit, { useSharp }), overrides), secOv), [rawScore, scoreEdit, useSharp, overrides, secOv]);
   const [view, setView] = useState(defaultView);
   const [voicingChoices, setVoicingChoices] = useState(null);   // chord(s) whose voicing modal is open
@@ -4950,6 +4952,7 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
   const [sel, setSel] = useState(null);            // "page.box"
   const [draft, setDraft] = useState("");
   const [ovr, setOvr] = useState({});
+  const [secOv, setSecOv] = useState({});         // sections set in the chart editor ("<bar>": name) — part of the published chart
   const [filter, setFilter] = useState("todo");    // "todo" (not approved yet) | "approved" | "all" — an approved chord LEAVES "todo"
   const proRef = useRef(null);                     // the chart's "Open in Chord Sheet Maker Pro" (ChartPanel fills it)
   const [picked, setPicked] = useState({});        // "page.box" → true (ticked for a bulk approve)
@@ -4973,7 +4976,7 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
 
   // read prepared page images with one reader; corrections and approvals start over (the boxes may change)
   const readImages = async (imgs, which) => {
-    setErr(""); fixKeyRef.current = ""; setFix({}); setHist([]); setPicked({}); setSel(null); setOvr({});
+    setErr(""); fixKeyRef.current = ""; setFix({}); setHist([]); setPicked({}); setSel(null); setOvr({}); setSecOv({});
     setBusy("reading chords…");
     try {
       setOcrStall(0);
@@ -5005,7 +5008,7 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
     const f = e.target.files && e.target.files[0]; e.target.value = "";
     if (!f) return;
     fixKeyRef.current = ""; fileKeyRef.current = ""; setRestoredN(0);
-    setErr(""); setPages(null); setFix({}); setHist([]); setPicked({}); setSel(null); setOvr({}); setName(f.name.replace(/\.[^.]+$/, ""));
+    setErr(""); setPages(null); setFix({}); setHist([]); setPicked({}); setSel(null); setOvr({}); setSecOv({}); setName(f.name.replace(/\.[^.]+$/, ""));
     imgsRef.current = null;
     try {
       if (typeof window.TTP_CHORD_OCR !== "function") throw new Error("the chord reader isn't loaded — reload the page");
@@ -5030,7 +5033,7 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
   // a PDF read from its text layer: exact chords, bars from its bar lines, its own meter / sections / tempo
   const showText = (tr) => {
     const imgs = imgsRef.current;
-    setErr(""); fixKeyRef.current = ""; setFix({}); setHist([]); setPicked({}); setSel(null); setOvr({}); setFilter("todo");
+    setErr(""); fixKeyRef.current = ""; setFix({}); setHist([]); setPicked({}); setSel(null); setOvr({}); setSecOv({}); setFilter("todo");
     setPages(tr.pages.map((r, i) => ({ preview: imgs[i].preview, width: imgs[i].width, height: imgs[i].height, layout: r.layout, reads: r.reads })));
     setReadWith("text"); setAutoPick(null); setDoc({ title: tr.title, artist: tr.artist, tempo: tr.tempo, tuning: tr.tuning, rebuilt: tr.rebuilt || 0 });
     restoreFix("text");
@@ -5056,9 +5059,9 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
   // (the review list's fixes are in `score`; the chart's own ✎ Edit corrections are applied here too)
   useEffect(() => {
     if (!onChart || !score || !score.bars.some((b) => b.events && b.events.length)) return;
-    const edited = chordChartWithOverrides(score, ovr);
+    const edited = applySectionOverrides(chordChartWithOverrides(score, ovr), secOv);
     onChart({ name: (doc && doc.title) || name || "Scanned chart", score: edited, tempo: (doc && doc.tempo) || null, bars: edited.bars.length });
-  }, [score, ovr]); // eslint-disable-line
+  }, [score, ovr, secOv]); // eslint-disable-line
   const n = { check: 0, sure: 0, approved: 0 };
   for (const it of items) n[it.status]++;
   const todo = n.check + n.sure;
@@ -5217,7 +5220,7 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
             </div>
           )}
           <ChartPanel score={score} title={(doc && doc.title) || name || "Scanned chart"} meta={`${score.bars.length} bars · read from ${pages.length > 1 ? pages.length + " pages" : "the page"}${readWith === "text" ? ` · the PDF's text layer${doc && doc.artist ? " · " + doc.artist : ""}` : " · 4/4 assumed"}`}
-            C={C} useSharp={useSharp} overrides={ovr} setOverrides={setOvr} selKey="" onPick={() => {}} autoSimplify={false} proRef={proRef} proFirst composer={doc && doc.artist} />
+            C={C} useSharp={useSharp} overrides={ovr} setOverrides={setOvr} selKey="" onPick={() => {}} autoSimplify={false} proRef={proRef} proFirst composer={doc && doc.artist} sectionOverrides={secOv} setSectionOverrides={setSecOv} />
         </div>
       )}
     </div>

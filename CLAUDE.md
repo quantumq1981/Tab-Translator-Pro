@@ -4784,3 +4784,6 @@ hard to edit. Owner's direction: fuse the settings so they serve the goal, no ex
   next step is a tempo-regularised link (penalise a local tempo far from the fitted one). The beat nudge fixes a constant
   offset, not drift.
 - FAMILY-DESIGN §5 row **K** (all three repos, byte-identical again — Pro's copy also gained the W5/W6 rows): one Key control.
+- Codex on #206 (both real, fixed): a no-chord inside a bar is kept as a "—" event by `sheetChordsOnLink` (dropped, the linked
+  chart filled the chord before it to the bar line); sections set on Scan's chart are held by ScanPanel (ChartPanel
+  `sectionOverrides` / `setSectionOverrides`, controlled) and published with the chart, so they reach a recording link and Pro.

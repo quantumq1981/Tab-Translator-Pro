@@ -10892,7 +10892,7 @@ function _sameChordClass(a, b) {
  *     `ambiguous`, with the heard chord as its one alternative (`heard: true`) — the review list shows only those.
  *   opts.offsetBeats — move every chord by this many beats (a link that lands a beat early / late).
  * → events [{ symbol, midis, startSec, durSec, prob: 1, reviewed: true, fromSheet: true, alternatives, … }], in time
- *   order, a chord held over several bars merged into one. */
+ *   order, a chord held over several bars merged into one; a no-chord is an event "—" (the stop of the chord before it). */
 function sheetChordsOnLink(link, chart, opts = {}) {
   if (!link || !link.bars || !link.bars.length || !chart || !chart.bars) return [];
   const n = link.transpose || 0, useSharp = opts.useSharp !== false, off = opts.offsetBeats || 0, minHeard = opts.minHeard != null ? opts.minHeard : 0.5;
@@ -10934,8 +10934,11 @@ function sheetChordsOnLink(link, chart, opts = {}) {
     let inSheet = 0; for (const pc of b) if (a.has(pc)) inSheet++;
     return inSheet / b.size < 0.75;
   };
-  return out.filter((e) => e.symbol !== "—").map((e) => {
+  // a no-chord stays an event ("—"): it is the stop that ends the chord before it inside a bar — dropped, the linked chart
+  // filled that chord to the bar line (C on beat 1 + N.C. on beat 3 came back as four beats of C; Codex on #206)
+  return out.map((e) => {
     const ev = { symbol: e.symbol, midis: e.midis, startSec: e.startSec, durSec: +(e.endSec - e.startSec).toFixed(3), prob: 1, confidence: 1, reviewed: true, fromSheet: true, alternatives: [] };
+    if (e.symbol === "—") return ev;
     if (opts.heard && opts.heard.length) {
       let best = null, bo = 0;
       for (const h of opts.heard) {

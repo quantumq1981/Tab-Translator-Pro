@@ -55,6 +55,14 @@ expect(E.sheetChordsOnLink(link, chart, { offsetBeats: 1 })[0].startSec === 1.5,
   expect(eb && eb.symbol === "Eb" && eb.ambiguous && eb.reviewed && eb.alternatives.length === 1 && eb.alternatives[0].heard && eb.alternatives[0].symbol === "Gm7", "a difference keeps the sheet's chord, with what the recording plays one tap away");
 }
 expect(E.sheetChordsOnLink(null, chart).length === 0 && E.sheetChordsOnLink(link, null).length === 0, "no link / no chart → no events");
+{ // a no-chord is the STOP of the chord before it: C on beat 1 + N.C. on beat 3 stays two beats of C (Codex on #206)
+  const nc = E.chordChartScore([{ number: 1, timeSig: [4, 4], chords: [{ x: 0.05, symbol: "C", midis: V("C") }, { x: 0.55, symbol: "—", midis: [], noChord: true }] }, { number: 2, timeSig: [4, 4], chords: [{ x: 0.05, symbol: "G", midis: V("G") }] }]);
+  const lk = { ok: true, transpose: 0, beatTimes: Array.from({ length: 12 }, (_, i) => 1 + 0.5 * i), bars: [0, 1].map((k) => ({ index: k, srcIdx: k, q0: 4 * k, q1: 4 * k + 4, timeSig: [4, 4], sec: 1 + 2 * k, endSec: 3 + 2 * k, bpm: 120 })) };
+  const evn = E.sheetChordsOnLink(lk, nc, { heard: [{ symbol: "F", startSec: 2, durSec: 1, prob: 0.9 }] });
+  expect(evn.map((e) => e.symbol).join(" ") === "C — G" && !evn[1].disagree, `a no-chord stays an event and is never a review row (${evn.map((e) => e.symbol)})`);
+  const lc = E.linkedChartScore(lk, evn, {}), b1 = lc.bars[0].events.map((e) => `${e.symbol}@${e.beat}/${e.durBeats}`).join(" ");
+  expect(b1 === "C@0/2 —@2/2", `the linked chart keeps the sheet's stop (${b1})`);
+}
 // the link chart built from them keeps the sheet's names
 {
   const sc = E.linkedChartScore({ ...link, bars: link.bars.map((b) => ({ ...b, sec: 1 + 2 * b.index, endSec: 3 + 2 * b.index, bpm: 120 })) }, ev, { useSharp: true });
@@ -121,6 +129,7 @@ expect(/isSheet \? "SHEET" : "SCORE"/.test(panel) && /Your sheet's chords/.test(
 const review = ui.slice(ui.indexOf("function ChordReview("), ui.indexOf("/* ---- SECTION EDITOR"));
 expect(/📄 your sheet/.test(review) && /🎧 heard/.test(review) && /sounds different from your sheet/.test(review), "review rows name your sheet's chord and what the recording plays — never a bare \"score\"");
 const scan = ui.slice(ui.indexOf("function ScanPanel("), ui.indexOf("function LyricsPanel("));
+expect(/applySectionOverrides\(chordChartWithOverrides\(score, ovr\), secOv\)/.test(scan) && /\}, \[score, ovr, secOv\]\)/.test(scan) && /sectionOverrides=\{secOv\} setSectionOverrides=\{setSecOv\}/.test(scan) && /setSectionOverrides \? sectionOverrides/.test(chartPanel), "sections set on Scan's chart are kept by Scan and published with it (they reach a recording link and Pro — Codex on #206)");
 expect(/proRef=\{proRef\} proFirst composer=\{doc && doc\.artist\}/.test(scan) && /optional — play this chart with a recording/.test(scan), "Scan's chart goes to Pro first; linking a recording is optional");
 const row = ui.slice(ui.indexOf("function ScanReviewRow("), ui.indexOf("function ScanPanel("));
 expect(/rebuilt from ♭ \/ ♯ the PDF draws as shapes/.test(scan) && /drawn \{it\.rebuilt/.test(row), "the status line and the rows say which chords were rebuilt from drawn ♭ / ♯");

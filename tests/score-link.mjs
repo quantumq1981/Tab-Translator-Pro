@@ -235,7 +235,7 @@ section("UI contract");
   expect(/import\s*\{[^}]*\banalyzeAudioWithScore\b[^}]*\}\s*from\s*"\.\/engine\.tsx"/.test(uiSrc) && /\blinkedChartScore\b/.test(uiSrc), "UI imports the link engine");
   expect(/_offThread\("analyzeAudioWithScore", \[samples, sr, partScores, opts\], \(\) => analyzeAudioWithScore\(/.test(uiSrc), "linked analysis runs off-thread with the main-thread fallback (when no worker exists)");
   expect(/function ScoreLinkPanel\(/.test(uiSrc) && /<ScoreLinkPanel /.test(uiSrc), "Audio panel renders the 📎 score link panel");
-  expect(/chordChartWithOverrides\(score, ovr\)/.test(uiSrc) && /\}, \[score, ovr\]\);/.test(uiSrc), "the Scan chart publishes its ✎ Edit corrections to the link, and again when they change");
+  expect(/chordChartWithOverrides\(score, ovr\)/.test(uiSrc) && /\}, \[score, ovr, secOv\]\);/.test(uiSrc), "the Scan chart publishes its ✎ Edit corrections to the link, and again when they change");
   const panel = uiSrc.slice(uiSrc.indexOf("function ScoreLinkPanel("), uiSrc.indexOf("function AudioImport("));
   expect(/<input type="file" onChange=\{onPick\}/.test(panel) && !/accept=/.test(panel), "the score picker has no accept filter (iOS greys out .gp/.gpx/.ptb)");
   expect(/Link a recording/.test(uiSrc) && /setLinkAsk\(/.test(uiSrc) && /scoreFile=\{scoreFile\}/.test(uiSrc), "the score panel offers 🎧 Link a recording and hands its file to the Audio panel");
