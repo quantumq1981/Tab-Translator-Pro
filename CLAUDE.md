@@ -4838,3 +4838,11 @@ hand. `_ocrChordRow` dropped every MoiraChd chord whose "sus"/"maj" is one cursi
 pages 81.9 → **90.2 %** right (test (seen): the bug was found there); on unseen validation pages the fix adds 24
 reads, 23 right, 0 lost; rendered pages identical. Guard: `tests/chord-ocr.mjs` (cursive-stroke chord kept, bracket
 still dropped; fails on the old engine). Write-up: docs/OMR-PLAN.md "Real Pop Book, second batch".
+
+### Batch 2 labelled; hand-reader retrain fails the gate, not shipped (2026-12-19)
+`truth/real-pop-vol1-batch2-crops.json` = 3,090 train/validation boxes of batch 2, checked by eye (label as drawn,
+"" = not a chord); `scripts/chord-ocr/export_boxes.mjs` re-cuts them byte for byte (or drafts new pages). A fine-tune
+of the hand reader on them + the Berklee dev crops: batch-2 test 90.2 / 90.6 → 91.9 / 96.1 % right / precision (seen),
+held-out fonts 95.5 → 96.5 %, but Berklee test (read once) 87.6 → 86.8 % and Auto precision on Schoolbell-rendered
+pages −0.8. Not shipped; the shipped readers are unchanged. Next lever: label Berklee-style hand-copied pages
+(the owner sent book pp. 120–141 and 172–485). Numbers: docs/OCR-TRAINING-HANDOFF.md "Batch 2 labelled".
