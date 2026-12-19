@@ -162,3 +162,34 @@ on those pages, test (seen); details in OMR-PLAN.md). Not done: labelling the 60
 cut, drafts from the hand reader) and the retrain. Labels would be free if the owner's original Real Pop Book PDF (with
 the MoiraChd text layer) covers these songs: run `pop_truth.py` on it and map the chords onto these pages by position.
 The gate's Berklee test pages are not in this container.
+
+### Batch 2 labelled; hand-reader retrain tried, gate FAILED, not shipped (2026-12-19)
+- **Labels committed:** `truth/real-pop-vol1-batch2-crops.json`: 2,299 train + 791 validation boxes from the 30 + 10
+  non-test songs (1,700 + 584 chords, 599 + 207 not-a-chord), every one checked by eye (method in the file's `note`).
+  `export_boxes.mjs labels <that file> <pages> <out>` cuts them again (checked: all 3,090 crops byte-identical to the
+  labelled ones); `export_boxes.mjs draft …` makes drafts for new pages.
+- **Berklee dev crops rebuilt exactly** (110 / 65, as `split_real.py` says) with the pre-2026-12-14 hand model
+  (`git show 07cb34d~1:models/chord-ocr/chord-ocr-hand.onnx`, SHA 905a861f) and the engine of that commit.
+  The 2026-12-14 Real Pop crops (`pop_crops`) could not be rebuilt: that PDF is not here.
+- **Run:** `from_onnx.py` (shipped hand reader) → `finetune_real.py 2000`, `WEIGHTS=0.35,0.65`,
+  train = Berklee dev train + batch-2 train, val = Berklee val + batch-2 val. Checkpoint 1000 chosen on validation
+  (Berklee val pages p-20 / p-37 64/68 right, tied with the shipped reader; batch-2 val crops 87.7 → 96.0 %).
+- **Gate:**
+
+| check | shipped | retrained (step 1000) | rule | |
+|---|---|---|---|---|
+| Berklee test, chord right / precision (read once) | 87.6 / 87.8 % | 86.8 / 87.0 % | ≥ 87.6 | **fail** (3 chords) |
+| held-out fonts, `eval_crops.mjs hold` dev / test | 96.0 / 95.5 % | 96.1 / 96.5 % | no drop | pass |
+| rendered pages, Auto P / R (printed · Kalam · Schoolbell), dev | 97.7/97.4 · 96.5/96.8 · 96.9/96.7 | 97.7/97.4 · 96.4/97.4 · 96.0/96.8 | no drop | **fail** (Schoolbell P −0.9) |
+| same, test | 100/100 · 99.3/100 · 99.2/98.1 | 100/100 · 99.3/100 · 98.4/98.5 | no drop | **fail** (Schoolbell P −0.8) |
+| batch-2 test pages, hand reader right / precision — **test (seen)** | 90.2 / 90.6 % | 91.9 / 96.1 % | — | |
+
+  The hand reader ALONE improved on every rendered set; the Auto drop is Auto switching to it more often (Schoolbell
+  pages: 3 → 11 switches), on pages where the printed reader is better. Printed rock-book scans were not available.
+- **Read:** this batch (103 ppi iOS print) teaches the batch's own look and the "not a chord" boxes (precision
+  90.6 → 96.1 %), but not the Berklee pages. The Berklee test has now been read once for this candidate: a next candidate
+  must not be tuned on it.
+- **Next:** more hand-copied Real Book pages in the Berklee style are the lever. The owner has sent two (in no repo):
+  The Berklee Real Book book pages 172–485 (314 pages) and pp. 120–141 (22 pages); both are vector, no chord text,
+  song-disjoint from the gate's pp. 40–99. Label them with `export_boxes.mjs draft` + contact sheets as done here.
+

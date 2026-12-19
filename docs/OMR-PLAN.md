@@ -447,3 +447,9 @@ labels. Split by song (song index i: i%5==1 test, i%5==3 validation, rest train;
 - What the hand reader still misses on the test pages: `D6/9/F#` (15 — read as D9b9/F# or nothing), `B11` (read B13),
   `G(add9)`, and extras read from lyric letters, "1." ending marks and "AND FADE". Those are the targets for retraining
   on this batch (crops not labelled yet; the Berklee test pages for the gate are not in this container).
+- **Follow-up, same day: batch 2 labelled and a hand-reader retrain tried — not shipped.** 3,090 boxes of the train +
+  validation songs checked by eye (`truth/real-pop-vol1-batch2-crops.json`, `export_boxes.mjs`). Fine-tuned from the
+  shipped hand reader with the Berklee dev crops: batch-2 test pages 90.2 / 90.6 → 91.9 / 96.1 % right / precision
+  (test (seen)), held-out fonts 95.5 → 96.5 %, but the Berklee test (read once) 87.6 / 87.8 → 86.8 / 87.0 % and Auto's
+  precision on Schoolbell-rendered pages −0.8…−0.9 (it switches to the surer hand reader more often). Fails the gate.
+  Numbers and next steps: docs/OCR-TRAINING-HANDOFF.md "Batch 2 labelled".
