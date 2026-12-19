@@ -10292,6 +10292,8 @@ const SCORE_LINK = {
   formMinGain: 2,        // … and the jump path must beat the plain path's total cost by at least this much
   phraseBars: 4,         // a chart with no section/repeat marks may jump only at every this-many bars
   gridOffWeight: 0.3,    // no ♩ marking: a beat grid's path is judged by its match less this × its off-diagonal share
+  paceRange: [60, 200],  // no ♩ marking: the quarter-note pace a written chart plausibly has; a path outside it pays…
+  paceWeight: 0.1,       // …this × the octaves (log2) it lies outside (Rockin', 2026-12-19: ♩≈40 stretched bars 23–43 over the song)
   holdSim: 0.98,         // score quarters this alike are one held chord: the quarters inside it are spaced evenly
 };
 const _LINK_DRUM_NAME = /\b(drums?|drum\s*kit|percussion|perc|kit)\b/i;
@@ -10628,7 +10630,10 @@ function linkScoreToAudio(samples, sampleRate, partScores, opts = {}) {
       let off = 0; for (let q = 1; q < r.path.length; q++) if (r.path[q][0] === r.path[q - 1][0] || r.path[q][1] === r.path[q - 1][1]) off++;
       const p0 = r.path[0], p1 = r.path[r.path.length - 1];
       const aSec = p0 && p1 ? segs[p1[0]].t1 - segs[p0[0]].t0 : 0;
-      trials.push({ k, grid: g, segs, path: r.path, cost: r.cost, sim: ns ? sim / ns : 0, n: ns, off: r.path.length > 1 ? off / (r.path.length - 1) : 0, aSec, bpm: aSec > 0 ? (60 * (p1[1] - p0[1] + 1)) / aSec : 0 });
+      // how much of the page (score quarters) and of the recording (its sounding span) the path explains — reported per trial
+      const sounding = segs.filter((sg) => !sg.quiet), audSec = sounding.length ? sounding[sounding.length - 1].t1 - sounding[0].t0 : 0;
+      const scov = p0 && p1 ? (p1[1] - p0[1] + 1) / m : 0, acov = audSec > 0 ? Math.min(1, aSec / audSec) : 0;
+      trials.push({ k, grid: g, segs, path: r.path, cost: r.cost, sim: ns ? sim / ns : 0, n: ns, off: r.path.length > 1 ? off / (r.path.length - 1) : 0, aSec, bpm: aSec > 0 ? (60 * (p1[1] - p0[1] + 1)) / aSec : 0, scov, acov });
     }
   }
   /* With a ♩ marking the winner is the lowest TOTAL path cost (mismatch + skipped beats + off-diagonal steps), not
@@ -10643,7 +10648,14 @@ function linkScoreToAudio(samples, sampleRate, partScores, opts = {}) {
    * their recording): the path's pace right 116 times, against 85 by total cost and 110 by match alone. */
   if (!trials.length) return { ok: false, reason: "This recording and score are too long to link in one piece (more than " + Math.round(Math.sqrt(maxCells)) + " beats each)." };
   const freePace = !(opts.tempo > 0) && opts.ratioCandidates !== false && opts.paceBy !== "cost";
-  const pick = (t) => (freePace ? -(t.sim - SCORE_LINK.gridOffWeight * t.off) : t.cost);
+  /* …and a path at a pace no chart is written at is suspect: a coarse grid (×2: two tracker beats per score quarter)
+   * lets the DTW stretch a STRETCH of the page over the whole recording at ♩≈40 and skip the rest — on held, repetitive
+   * changes its mean match is as good as the right path's. Measured on the owner's Rockin' Around the Christmas Tree
+   * (53-bar PVG page, Brenda Lee's record): bars 23–43 over all 2 minutes at ♩≈41 (match 0.700, off 0.125) beat the
+   * page front to back at ♩≈127 (0.694, 0.110) by 0.002, so bars 1–22 fell before the recording and showed empty.
+   * A soft hinge: no cost inside `paceRange`, `paceWeight` per octave outside it. */
+  const [pLo, pHi] = SCORE_LINK.paceRange, paceOut = (b) => (b > 0 ? Math.max(0, Math.log2(pLo / b), Math.log2(b / pHi)) : 0);
+  const pick = (t) => (freePace ? -(t.sim - SCORE_LINK.gridOffWeight * t.off - (opts.pacePrior === false ? 0 : SCORE_LINK.paceWeight * paceOut(t.bpm))) : t.cost);
   trials.sort((a, b) => pick(a) - pick(b));
   const best = trials[0];
   const runnerUp = trials.find((t) => t.k !== best.k);
@@ -10728,7 +10740,7 @@ function linkScoreToAudio(samples, sampleRate, partScores, opts = {}) {
     tempo: matchedBpm.length ? matchedBpm[matchedBpm.length >> 1] : sbpm, scoreTempo: opts.tempo > 0 ? opts.tempo : null, beatRatio: best.grid.r,
     tuning: fr.tuning != null ? +fr.tuning.toFixed(1) : 0,
     parts: parts.map((p) => ({ name: p.name, weight: p.weight, voice: p.voice })),
-    trials: trials.map((t) => ({ transpose: t.k > 6 ? t.k - 12 : t.k, grid: t.grid.uniform ? "uniform" : `tracker×${+t.grid.r.toFixed(3)}${t.grid.phase ? "+" + t.grid.phase : ""}`, sim: +t.sim.toFixed(4), cost: +t.cost.toFixed(2), segs: t.segs.length, off: +t.off.toFixed(3), matchedSec: +t.aSec.toFixed(2), bpm: +t.bpm.toFixed(1) })),
+    trials: trials.map((t) => ({ transpose: t.k > 6 ? t.k - 12 : t.k, grid: t.grid.uniform ? "uniform" : `tracker×${+t.grid.r.toFixed(3)}${t.grid.phase ? "+" + t.grid.phase : ""}`, sim: +t.sim.toFixed(4), cost: +t.cost.toFixed(2), segs: t.segs.length, off: +t.off.toFixed(3), matchedSec: +t.aSec.toFixed(2), bpm: +t.bpm.toFixed(1), scoreCov: +t.scov.toFixed(3), audioCov: +t.acov.toFixed(3) })),
   };
 }
 

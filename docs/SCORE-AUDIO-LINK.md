@@ -674,3 +674,30 @@ Balanced left bar 6 on the page's Em). Sheet chords now carry `sheetSymbol`; onl
 node bench/scorelink.mjs --split dev [--pages 0.6,1.5,2] [--alignDiag 1] [--trialDump f.jsonl] [--barDump f.jsonl] [--engine copy.tsx]
 ```
 
+
+## A link at ♩≈40 that left the page's first bars empty — fixed (2026-12-19)
+
+**Report (iPhone):** after linking a recording to a scanned sheet, the chart's first half was empty: on the owner's
+Rockin' Around the Christmas Tree (53-bar piano/vocal page from its text layer, Brenda Lee's record, 2:02) the first chord
+was on beat 4 of bar 22.
+
+**Cause, reproduced with the owner's files:** the page has no ♩, so the link picks among beat-grid candidates by match
+less 0.3 × off-diagonal share (the 2026-12-18 rule). The tracker reads the record at ~71 bpm (half time). On its ×2 grid
+(two tracker beats per score quarter) the DTW stretched page bars 23–43 over the whole recording at ♩≈41 and skipped the
+rest of the page: match 0.700, off 0.125 → 0.663. The page front to back at ♩≈127 (×0.5 grid) scored 0.694 / 0.110 → 0.661.
+A 0.002 margin put bars 1–22 before 0:00: in Balanced / Recording they had no decoded chords; in Sheet their chords sat at
+negative times.
+
+**Fix:** a soft pace prior on that pick: no cost for a path between ♩60 and ♩200 (`SCORE_LINK.paceRange`), 0.1 per octave
+outside it (`paceWeight`; `opts.pacePrior: false` = the old pick). With a ♩ marking nothing changes (that pick is total
+cost). Every trial now also reports `scoreCov` / `audioCov` (how much of the page and of the recording its path explains).
+- Owner's files: bar 1 at 0.2 s, ♩≈140, page quarters 0–212, sheet agreement 98.7 %, no empty bars (sheet or decoded).
+- `bench/scorelink.mjs --split dev --conds clean,noise` (every chart variant, pages 0.6–2×): **identical** to before — no
+  synthetic link has a path outside ♩60–200, so the prior only acts on stretches like this one.
+- Guard: `tests/score-link.mjs` "a real recording …" replays the real link from `tests/fixtures/link-rockin-features.json`
+  (the page's chord names + the record's NNLS chroma frames and tracked beats — derived features, no audio; built by
+  `scripts/link_features_fixture.mjs`) and checks the old pick still reproduces the stretch with `pacePrior: false`.
+
+**Still open:** a chart honestly written below ♩60 pays a small cost (0.02 at ♩52); the "What Is Hip" page has no text layer
+(Scan reads it by OCR) and no recording of it was supplied, so the owner's other screenshot (first chord at bar 49) is
+presumed the same cause, not checked.

@@ -276,6 +276,29 @@ section("Harmony (all parts) for Guitar Pro / Power Tab, drum kits out");
   expect(one.partIndex === 1 && !one.merged, "a single part is still a single part");
 }
 
+section("a real recording: the link must not stretch a stretch of the page over the song (Rockin', 2026-12-19)");
+{
+  /* The owner's 53-bar piano/vocal page of Rockin' Around the Christmas Tree linked to Brenda Lee's record (no ♩ on the
+   * page). The fixture holds the page's chord names and the record's NNLS chroma frames + tracked beats — derived
+   * features, no audio (scripts/link_features_fixture.mjs). The tracker reads ~71 bpm (half time); on its ×2 grid the
+   * DTW stretched bars 23–43 over the whole 2 minutes at ♩≈41 and won the no-♩ pick by 0.002 of match, so bars 1–22 fell
+   * before the recording and the decoded chart opened with 21 empty bars. */
+  const fx = JSON.parse(fs.readFileSync(path.join(here, "fixtures/link-rockin-features.json"), "utf8"));
+  const voiced = (sym) => { const p = eng.parseChordSymbolForVoicings(sym), root = 48 + p.rootPc; const m = [...new Set(p.formula.tones.map((x) => root + x.semi))]; if (p.bassPc != null) m.unshift(36 + p.bassPc); return m; };
+  const chart = eng.chordChartScore(fx.bars.map((cs, i) => ({ number: i + 1, timeSig: fx.timeSig,
+    chords: cs.filter(([s]) => s !== "—").map(([s, q]) => ({ x: q / fx.timeSig[0] + 0.01, symbol: s, midis: voiced(s) })) })));
+  const frames = fx.frames.map((f) => ({ t: f[0], chroma: Float64Array.from(f.slice(1, 13)), bass: Float64Array.from(f.slice(13, 25)), level: f[25], energy: f[26] }));
+  const parts = [{ score: chart, name: "Chord chart" }];
+  const run = (o) => eng.linkScoreToAudio(null, fx.sampleRate, parts, { tempo: 0, _frames: { frames }, beats: fx.beats, bpm: fx.bpm, ...o });
+  const lk = run({});
+  expect(lk.ok && lk.coverage.scoreFromQ === 0 && Math.abs(lk.bars[0].sec) < 1.5 && lk.tempo > 110 && lk.tempo < 160,
+    `the whole page front to back: bar 1 at ${lk.ok ? lk.bars[0].sec.toFixed(1) : "?"} s, ♩≈${lk.tempo}, page quarters ${lk.coverage && lk.coverage.scoreFromQ}–${lk.coverage && lk.coverage.scoreToQ}`);
+  const sc = eng.linkedChartScore(lk, eng.sheetChordsOnLink(lk, chart, {}), {});
+  expect(sc && sc.bars.slice(0, 22).every((b) => b.events.length && b.events.every((e) => e.startSec == null || e.startSec >= 0)), "the linked chart's first 22 bars carry the page's chords");
+  const old = run({ pacePrior: false });
+  expect(old.ok && old.coverage.scoreFromQ > 40 && old.tempo < 60, `… without the pace prior it is the old stretch (♩≈${old.tempo}, from page quarter ${old.coverage && old.coverage.scoreFromQ})`);
+}
+
 section("UI contract");
 {
   expect(/import\s*\{[^}]*\banalyzeAudioWithScore\b[^}]*\}\s*from\s*"\.\/engine\.tsx"/.test(uiSrc) && /\blinkedChartScore\b/.test(uiSrc), "UI imports the link engine");

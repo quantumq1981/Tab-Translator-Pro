@@ -4818,3 +4818,13 @@ Full write-up + held-out numbers: `docs/SCORE-AUDIO-LINK.md` (last section). Gua
   when a review pick changed it. `bench/scanlink-e2e.mjs` updated to Sheet mode (it still expected "score bars" from before
   #206) + a nudge step: 12/12.
 
+
+## Link at ♩≈40 left the page's first bars empty — fixed (2026-12-19)
+
+Owner's report: after linking a recording to a scanned sheet the chart started around bar 22. Reproduced with the owner's
+PDF + Brenda Lee's record: with no ♩ the link's grid pick (match − 0.3 × off-diagonal) chose a ×2 tracker grid on which the
+DTW stretched bars 23–43 over the whole song at ♩≈41 (0.663 vs 0.661 for the right path at ♩≈127), so bars 1–22 fell before
+0:00. Fix: a soft pace prior on that pick (`SCORE_LINK.paceRange` [60, 200], `paceWeight` 0.1 per octave outside;
+`opts.pacePrior: false` = old). Trials now report `scoreCov` / `audioCov`. Dev bench (`scorelink.mjs`, all chart variants):
+identical. Guard: `tests/score-link.mjs` replays the real link from `tests/fixtures/link-rockin-features.json` (chord names +
+NNLS chroma/beats, no audio; `scripts/link_features_fixture.mjs`). Write-up: `docs/SCORE-AUDIO-LINK.md` (last section).
