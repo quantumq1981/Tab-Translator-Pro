@@ -93,6 +93,15 @@ python export.py hand-real_1250.pt chord-ocr-hand.onnx --int8
 contact sheet (`truth/berklee-real-book-pp40-99-dev-crops.json`: 8 merged boxes dropped, 7 words kept as not-a-chord, 3
 relabelled as drawn). It reproduces the 2026-12-14 lists byte for byte (110 / 65, 2,581 / 569). Results and the split: docs/OMR-PLAN.md "Real hand-copied pages for training".
 
+Image-only books (no chord text) are labelled by eye (Real Pop Book batch 2, 2026-12-19):
+```sh
+pdftoppm -gray -png -scale-to-x 1500 -scale-to-y -1 <book.pdf> pages/p          # as the truth file's source says
+node export_boxes.mjs draft ../../models/chord-ocr/chord-ocr-hand.onnx pages drafts p-001.png,p-002.png,…
+# → drafts/draft.json; check on contact sheets, write {train:[{page, box, label}], val:[…]} (label as drawn, "" = not a chord)
+node export_boxes.mjs labels truth/real-pop-vol1-batch2-crops.json pages batch2   # → batch2/train.json, val.json
+```
+The 2026-12-19 retrain on batch 2 + the Berklee dev crops failed the gate (docs/OCR-TRAINING-HANDOFF.md "Batch 2 labelled").
+
 ## Digital score PDFs (Ultimate Guitar "Pro", MuseScore exports)
 
 `bench_pdf_text.mjs` reads a PDF from its text layer (engine `pdfChordPages`) and scores it against the Guitar Pro file
