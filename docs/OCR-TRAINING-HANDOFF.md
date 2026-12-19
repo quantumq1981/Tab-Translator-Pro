@@ -154,3 +154,11 @@ All 308 pages, ~4 min. Crops per tier: **agree 397 · alt 3 · text 23 · neg 51
 3. Retrain the printed reader with the `agree` crops at a low weight; pass the gate above.
 4. Steely Dan book: same pipeline (`ia_words.py` + `ia_export.mjs`); Black Crowes book has no text layer — test set
    material only.
+
+### Real Pop Book batch 2 (2026-12-19)
+102 pages, but an iOS print: images only, no text layer — no free labels. Done: a hand-checked test set
+(`truth/real-pop-vol1-batch2-test.json`, 20 pages / 569 chords), the cursive-"sus" layout fix (hand reader 81.9 → 90.2 %
+on those pages, test (seen); details in OMR-PLAN.md). Not done: labelling the 60 train + 22 validation pages (4,401 boxes
+cut, drafts from the hand reader) and the retrain. Labels would be free if the owner's original Real Pop Book PDF (with
+the MoiraChd text layer) covers these songs: run `pop_truth.py` on it and map the chords onto these pages by position.
+The gate's Berklee test pages are not in this container.

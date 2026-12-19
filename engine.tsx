@@ -14977,9 +14977,18 @@ function _ocrChordRow(ink, w, h, st, prev, edges, strict = ink) {
     // a tuplet bracket / 8va line end: a THIN horizontal stroke longer than any letter's and a good part of
     // the box (measured on the strict mask, only a few rows thick — blur on a photo can fuse a row of a long
     // chord such as "E7sus4(b7)" into one run, but it is a small part of the box)
+    // A bracket's or a line end's stroke runs out to the box's edge; a long stroke INSIDE a word is a letter's
+    // (Hal Leonard's hand-copied MoiraChd writes "sus" with one cursive stroke: "Bsus4", "A7sus4" were dropped).
     let longRows = 0;
-    const lineLen = Math.max(2.2 * s, 0.35 * (t.x1 - t.x0 + 1));
-    for (let y = t.y0; y <= t.y1; y++) { let r = 0, run = 0; for (let x = t.x0; x <= t.x1; x++) { if (strict[y * w + x]) { if (++r > run) run = r; } else r = 0; } if (run >= lineLen) longRows++; }
+    const lineLen = Math.max(2.2 * s, 0.35 * (t.x1 - t.x0 + 1)), edge = 0.5 * s;
+    for (let y = t.y0; y <= t.y1; y++) {
+      let r = 0;
+      for (let x = t.x0; x <= t.x1 + 1; x++) {
+        if (x <= t.x1 && strict[y * w + x]) { r++; continue; }
+        if (r >= lineLen && (x - r <= t.x0 + edge || x - 1 >= t.x1 - edge)) { longRows++; break; }
+        r = 0;
+      }
+    }
     if (longRows && longRows <= Math.max(2, 0.3 * th)) continue;
     // gaps between the word's ink runs along x → where it could be split
     const xs = t.g.map((c) => [c.x0, c.x1]).sort((a, b) => a[0] - b[0]), cuts = [];
