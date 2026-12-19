@@ -173,6 +173,21 @@ expect(!LR.tokens.some((t) => t.y0 >= 205 && t.y1 <= 220), "8va dashes are not t
 expect(!LR.tokens.some((t) => t.y1 >= 238 && t.y0 <= 242 && t.x1 - t.x0 > 30), "a tuplet bracket is not text");
 expect(LR.tokens.filter((t) => t.staff === 1).length === 1 && LR.tokens.find((t) => t.staff === 1).cuts.length >= 1, "two chords written touching are one box with a cut between them");
 {
+  // Hal Leonard's MoiraChd writes "sus" as one cursive stroke: a long thin line INSIDE the word ("Bsus4"), which
+  // the tuplet-bracket rule used to drop with the whole chord. A bracket's line runs out to its box's edge.
+  const CS = page(1000, 320);
+  staff(CS, 250, 40, 960);
+  for (const x of [40, 500, 954]) rect(CS, x, 250, x + 5, 290);
+  rect(CS, 300, 196, 308, 209);                                                  // "B"
+  rect(CS, 311, 207, 341, 208);                                                  // the cursive stroke under "sus"
+  for (const x of [313, 323, 333]) rect(CS, x, 200, x + 5, 206);                 // its three humps
+  rect(CS, 344, 196, 351, 209);                                                  // "4"
+  rect(CS, 600, 238, 640, 238); rect(CS, 600, 234, 600, 238); rect(CS, 640, 234, 640, 238);   // a tuplet bracket in bar 2
+  const L = E.chordPageLayout(CS), sus = L.tokens.find((t) => t.x0 <= 300 && t.x1 >= 351);
+  expect(sus && sus.y0 <= 196 && sus.y1 >= 209, `a chord whose "sus" is one long stroke keeps its box (${sus ? [sus.x0, sus.y0, sus.x1, sus.y1] : "dropped"})`);
+  expect(!L.tokens.some((t) => t.x0 >= 590 && t.y1 >= 234), "a tuplet bracket beside it is still not text");
+}
+{
   // fake recogniser: by the box's shape — a digit is narrow, a chord wide, two chords touching wider still
   const widths = [];
   const run = async (data, width) => { widths.push(width); const { a, T } = logits(width < 45 ? ["3", "_"] : width > 110 ? ["C", "m", "j"] : ["C", "_", "7"]); return { logits: a, frames: T, classes: K }; };

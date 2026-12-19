@@ -4828,3 +4828,13 @@ DTW stretched bars 23–43 over the whole song at ♩≈41 (0.663 vs 0.661 for t
 `opts.pacePrior: false` = old). Trials now report `scoreCov` / `audioCov`. Dev bench (`scorelink.mjs`, all chart variants):
 identical. Guard: `tests/score-link.mjs` replays the real link from `tests/fixtures/link-rockin-features.json` (chord names +
 NNLS chroma/beats, no audio; `scripts/link_features_fixture.mjs`). Write-up: `docs/SCORE-AUDIO-LINK.md` (last section).
+
+## Scan: Real Pop Book batch 2 test set + cursive "sus" layout fix (2026-12-19)
+
+102 more Real Pop Book Vol. 1 pages (iOS print, images only, no chord text). Song-disjoint split (i%5==1 test,
+i%5==3 validation); `scripts/chord-ocr/truth/real-pop-vol1-batch2-test.json` = 20 test pages, 569 chords, checked by
+hand. `_ocrChordRow` dropped every MoiraChd chord whose "sus"/"maj" is one cursive stroke (`Bsus4`, `A7sus4`,
+`Emaj7`) as a tuplet bracket; now only a long stroke reaching the box's edge counts as one. Hand reader on those test
+pages 81.9 → **90.2 %** right (test (seen): the bug was found there); on unseen validation pages the fix adds 24
+reads, 23 right, 0 lost; rendered pages identical. Guard: `tests/chord-ocr.mjs` (cursive-stroke chord kept, bracket
+still dropped; fails on the old engine). Write-up: docs/OMR-PLAN.md "Real Pop Book, second batch".

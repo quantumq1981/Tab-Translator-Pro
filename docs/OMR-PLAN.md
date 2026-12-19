@@ -422,3 +422,28 @@ honest limits are in the engine block "LEAD SHEET" and CLAUDE.md. Guards: `tests
 (31 checks, incl. all 338 Bach chorales: soprano picked every time, melody + chords identical
 after export → re-read on the 336 chorales on a 16th grid, ~26 ms per chorale). The export was
 also checked with music21 (every bar the right length, every chord symbol read back).
+
+## Real Pop Book, second batch: a test set and the cursive "sus" layout fix (2026-12-19)
+
+The owner sent 102 more pages of The Real Pop Book Vol. 1 (50 songs, *Fifty Ways to Leave Your Lover* … *It's Too
+Late*). It is an **iOS print: 779 × 1010 images at 103 ppi, no text layer** — so, unlike the 2026-12-14 batch, no free
+labels. Split by song (song index i: i%5==1 test, i%5==3 validation, rest train; 20 / 22 / 60 pages).
+- **Test set** `truth/real-pop-vol1-batch2-test.json`: the 20 test pages (569 chords), every system checked by hand
+  against the page (drafted from the hand reader). Pages stay out of the repo.
+- **Baseline** (`bench_page.mjs`, chord right / precision): hand reader **81.9 / 89.8 %**, printed 68.7 / 83.0 %; Auto
+  picks the hand reader.
+- **Layout bug found there:** MoiraChd writes "sus" (and "maj") with one long cursive stroke; `_ocrChordRow` dropped any
+  word with a thin horizontal stroke longer than a letter as a tuplet bracket / 8va line, so `Bsus4`, `Gsus2`,
+  `A7sus4`, `Emaj7` got no box at all. Fix: only a long stroke that runs out to the box's edge (within ½ space) counts
+  as a bracket. Measured:
+
+| | hand reader right / precision | printed right / precision |
+|---|---|---|
+| test pages, before | 81.9 / 89.8 % | 68.7 / 83.0 % |
+| test pages, after — **test (seen)**: the bug was found on these pages | **90.2 / 90.6 %** | 70.1 / 80.6 % |
+| validation pages (unseen, 22 pages), boxes the fix adds | +24 read, 23 right chords (sus4, 7sus4, maj7, maj9), 1 extra ("TO⊕ 1"), 0 lost | — |
+| rendered pages (verovio; printed, Kalam, Schoolbell; dev and test) | identical | identical |
+
+- What the hand reader still misses on the test pages: `D6/9/F#` (15 — read as D9b9/F# or nothing), `B11` (read B13),
+  `G(add9)`, and extras read from lyric letters, "1." ending marks and "AND FADE". Those are the targets for retraining
+  on this batch (crops not labelled yet; the Berklee test pages for the gate are not in this container).
