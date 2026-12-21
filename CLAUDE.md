@@ -4853,3 +4853,9 @@ owner's Berklee Real Book prints. A retrain with them + batch 2 + the Berklee de
 87.6 / 87.8 → 87.9 / 89.9 % right / precision, held-out fonts 95.5 → 96.1 %, batch-2 test (seen) 90.2 → 92.3 %, but Auto on
 the rendered Kalam test pages P −0.5. Not shipped yet (owner's call). Numbers: docs/OCR-TRAINING-HANDOFF.md "Berklee pages labelled".
 
+### All Berklee pages labelled; hand reader retrained (2026-12-21)
+`truth/berklee-real-book-pp246-485-crops.json` (8,503 hand-checked boxes, book pp. 246-485) completes the owner's Berklee PDFs:
+12,333 labelled boxes in all. `chord-ocr-hand.onnx` retrained on them (SHA-256 `5850395a…178b`): Berklee test (read once)
+87.6 / 87.8 → 88.4 / 88.4 % right / precision, held-out fonts 95.5 → 96.1 %, rendered Auto pages unchanged or better except
+one chord of recall on the Kalam test pages. Numbers: docs/OCR-TRAINING-HANDOFF.md "All Berklee pages labelled".
+

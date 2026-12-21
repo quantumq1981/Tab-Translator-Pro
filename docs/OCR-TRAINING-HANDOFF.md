@@ -215,3 +215,26 @@ The gate's Berklee test pages are not in this container.
   Run 1 (no Berklee pages) failed the Berklee test (86.8 %); the Berklee-style pages fixed that. The only drop is ~1–2
   chords of Auto on the rendered Kalam test pages. Printed rock-book scans not available here. Shipping is the owner's call.
 
+### All Berklee pages labelled; hand reader retrained and shipped (2026-12-21)
+- **Labels:** `truth/berklee-real-book-pp246-485-crops.json` = the rest of the owner's 314-page Berklee PDF (book pp. 246-485,
+  182 songs, 36 validation, continuing the earlier song order): 9,930 boxes viewed, 8,503 kept (6,649 chords, 1,854 not-a-chord;
+  1,415 left out: two chords in one box, chords plus ending marks, cut-off fragments, page numbers, triplet 3s, and the
+  spellings the grammar can't read: A7(13), Bb7(13), C7(13), D-b9, F#-(maj9)). Confident reads were checked grouped by reading;
+  37 of 6,090 were relabelled. `export_boxes.mjs labels` re-cuts all 8,503 byte-identical.
+  All Berklee label files together: 12,333 boxes from book pp. 120-141 and 172-485.
+- **Run 3:** from the 2026-12-14 hand reader, `finetune_real.py 2000`, `WEIGHTS=0.1,0.25,0.1,0.2,0.35` (Berklee dev crops,
+  Real Pop batch 2, pp. 120-141, pp. 172-245, pp. 246-485; set before training). Step 2000 chosen on validation (best mean,
+  ties 1750). SHA-256 `5850395a…178b`.
+
+| check | shipped (12-14) | run 2 (not shipped) | run 3 (shipped) | rule |
+|---|---|---|---|---|
+| Berklee test, chord right / precision (read once) | 87.6 / 87.8 % | 87.9 / 89.9 % | **88.4 / 88.4 %** | ≥ 87.6 |
+| held-out fonts dev / test | 96.0 / 95.5 % | 96.3 / 96.1 % | 96.1 / 96.1 % | no drop |
+| rendered Auto P / R, dev (printed · Kalam · Schoolbell) | 97.7/97.4 · 96.5/96.8 · 96.9/96.7 | 97.7/97.4 · 96.9/97.4 · 97.0/96.6 | 97.7/97.4 · 97.0/97.4 · 97.2/96.7 | no drop |
+| same, test | 100/100 · 99.3/100 · 99.2/98.1 | 100/100 · 98.8/99.9 · 99.3/98.3 | 100/100 · 99.3/99.7 · 99.3/98.3 | no drop |
+| Real Pop batch-2 test (seen) | 90.2 / 90.6 % | 92.3 / 97.4 % | 92.8 / 97.2 % | — |
+| crop validation pp. 246-485 | 87.8 % | — | 96.1 % | — |
+
+  The one drop: Auto recall on the rendered Kalam test pages, 100 → 99.7 (one chord). Printed rock-book scans were not
+  available to re-check. Shipped on the owner's go-ahead to label everything first and then retrain.
+
