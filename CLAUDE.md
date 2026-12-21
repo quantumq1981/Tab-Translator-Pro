@@ -4859,3 +4859,9 @@ the rendered Kalam test pages P −0.5. Not shipped yet (owner's call). Numbers:
 87.6 / 87.8 → 88.4 / 88.4 % right / precision, held-out fonts 95.5 → 96.1 %, rendered Auto pages unchanged or better except
 one chord of recall on the Kalam test pages. Numbers: docs/OCR-TRAINING-HANDOFF.md "All Berklee pages labelled".
 
+
+### Real Pop Book batches 3 and 4 labelled (2026-12-21)
+`truth/real-pop-vol1-batch3-crops.json` + `batch4-crops.json` = 7,967 hand-checked boxes from two more of the owner's Real Pop
+prints (123 songs, none in batch 2; validation = song i%5==3, no test songs). The shipped hand reader already reads 99.5 % of
+the kept chord boxes as labelled, so a retrain on them can add only a little on this book. Not retrained yet.
+Numbers: docs/OCR-TRAINING-HANDOFF.md "Real Pop Book batches 3 and 4 labelled".

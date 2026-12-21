@@ -238,3 +238,20 @@ The gate's Berklee test pages are not in this container.
   The one drop: Auto recall on the rendered Kalam test pages, 100 → 99.7 (one chord). Printed rock-book scans were not
   available to re-check. Shipped on the owner's go-ahead to label everything first and then retrain.
 
+
+### Real Pop Book batches 3 and 4 labelled (2026-12-21)
+- **Pages:** two more iOS prints from the owner, "Real pop 10-110" (101 pages, 48 songs, All She Wants to Do Is Dance ...
+  Feelin' Alright) and "Real pop remaining" (164 pages, 75 songs, Open Arms ... You've Got a Friend). 82 ppi pictures, no
+  text layer. No song is also in batch 2 (Fifty Ways ... It's Too Late). Pages are not in the repo.
+- **Labels:** `truth/real-pop-vol1-batch3-crops.json` (3,234 boxes: 2,836 chords, 398 not-a-chord) and
+  `truth/real-pop-vol1-batch4-crops.json` (4,733: 4,124 chords, 609 not-a-chord). Song-disjoint split by song order
+  (i%5==3 validation, 24 of 123 songs; no test songs). Drafts from the shipped hand reader (run 3); every unsure or unread
+  box (959) checked one by one, the 7,065 confident reads checked grouped by reading, a random 600 of the 6,591 lyric-row
+  boxes checked and kept as not-a-chord. Left out: two chords in one box, a chord plus an ending bracket / segno / coda /
+  lyric text, stacked or cut-off chords, and the spellings the grammar can't read (Dsus9/F#, F(add#4), G7(no3)/D).
+  `export_boxes.mjs labels` re-cuts all 7,967 byte-identical.
+- **What it says about the reader:** on the kept chord boxes the shipped hand reader already gives the labelled chord
+  99.5 % of the time (both batches), and reads 95.7-96.4 % of the kept not-a-chord boxes as nothing. That is optimistic
+  (the hard boxes were left out, and the drafts came from this reader), but it means a retrain on these pages can only add
+  a little on this book. Misreads found among the confident reads: F/A read F/Ab, B7b9(#9) read B7b9(b9), (G7) read G7).
+- **Not done:** a retrain with these labels.
