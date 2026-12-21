@@ -4846,3 +4846,10 @@ of the hand reader on them + the Berklee dev crops: batch-2 test 90.2 / 90.6 →
 held-out fonts 95.5 → 96.5 %, but Berklee test (read once) 87.6 → 86.8 % and Auto precision on Schoolbell-rendered
 pages −0.8. Not shipped; the shipped readers are unchanged. Next lever: label Berklee-style hand-copied pages
 (the owner sent book pp. 120–141 and 172–485). Numbers: docs/OCR-TRAINING-HANDOFF.md "Batch 2 labelled".
+
+### Berklee pages labelled; hand-reader run 2 (2026-12-19)
+`truth/berklee-real-book-pp120-141-crops.json` + `pp172-245-crops.json` = 3,830 hand-checked boxes (63 songs) from the
+owner's Berklee Real Book prints. A retrain with them + batch 2 + the Berklee dev crops: Berklee test (read once)
+87.6 / 87.8 → 87.9 / 89.9 % right / precision, held-out fonts 95.5 → 96.1 %, batch-2 test (seen) 90.2 → 92.3 %, but Auto on
+the rendered Kalam test pages P −0.5. Not shipped yet (owner's call). Numbers: docs/OCR-TRAINING-HANDOFF.md "Berklee pages labelled".
+

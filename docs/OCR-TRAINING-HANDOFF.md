@@ -193,3 +193,25 @@ The gate's Berklee test pages are not in this container.
   The Berklee Real Book book pages 172–485 (314 pages) and pp. 120–141 (22 pages); both are vector, no chord text,
   song-disjoint from the gate's pp. 40–99. Label them with `export_boxes.mjs draft` + contact sheets as done here.
 
+### Berklee pages labelled; hand-reader retrain passes the main gates (2026-12-19, not shipped yet)
+- **Labels committed:** `truth/berklee-real-book-pp120-141-crops.json` (858 boxes, book pp. 120–141) and
+  `truth/berklee-real-book-pp172-245-crops.json` (2,972 boxes, book pp. 172–245) — 3,830 boxes of 63 songs, 2,923 chords +
+  907 not-a-chord (boxed rehearsal letters, section names, directions, ending marks), every box checked by eye; split by
+  song (13 songs validation). `export_boxes.mjs labels` re-cuts all of them byte-identical. Pages 246–485 of the 314-page
+  PDF are rendered but not labelled.
+- **Run 2:** from the shipped hand reader, `finetune_real.py 2000`, `WEIGHTS=0.15,0.3,0.15,0.4` (Berklee dev crops, Real Pop
+  batch 2, Berklee pp. 120–141, pp. 172–245); validation = the four val lists. Checkpoint 2000 chosen on validation (ties
+  1500 on every list; Berklee val pages p-20 / p-37 64/68, precision 85.3 → 88.9 %).
+
+| check | shipped | run 2 | rule | |
+|---|---|---|---|---|
+| Berklee test, chord right / precision (read once) | 87.6 / 87.8 % | **87.9 / 89.9 %** | ≥ 87.6 | pass |
+| held-out fonts, `eval_crops.mjs hold` dev / test | 96.0 / 95.5 % | 96.3 / 96.1 % | no drop | pass |
+| rendered pages, Auto P / R (printed · Kalam · Schoolbell), dev | 97.7/97.4 · 96.5/96.8 · 96.9/96.7 | 97.7/97.4 · 96.9/97.4 · 97.0/96.6 | no drop | Schoolbell R −0.1 |
+| same, test | 100/100 · 99.3/100 · 99.2/98.1 | 100/100 · 98.8/99.9 · 99.3/98.3 | no drop | **Kalam P −0.5, R −0.1** |
+| Real Pop batch-2 test (seen) | 90.2 / 90.6 % | 92.3 / 97.4 % | — | |
+| Berklee val crops pp. 120–141 / 172–245 | 90.3 / 91.7 % | 99.2 / 98.5 % | — | |
+
+  Run 1 (no Berklee pages) failed the Berklee test (86.8 %); the Berklee-style pages fixed that. The only drop is ~1–2
+  chords of Auto on the rendered Kalam test pages. Printed rock-book scans not available here. Shipping is the owner's call.
+
