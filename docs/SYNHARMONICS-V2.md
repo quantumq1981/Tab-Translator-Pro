@@ -362,3 +362,39 @@ Dev, same order: chance 8.1 / 3.0 / 1.4 / 0.7 / 8.4 / 16.3 · majority 11.6 / 6.
 - The link and the decoder both read chroma, so songs with unreadable chroma are gated out: these numbers describe the
   readable part of the collection.
 - Nothing was tuned on this set. Dev is free for that; test is now `test (seen)` for any later change.
+
+## 11. Full records decode differently from isolated instruments (2026-12-24)
+
+The §10 bench showed what goes wrong on real records: the band's charts move at ~21 chords a minute, the decoder changed 38
+times (one-chord songs worst: Come Together 9 vs 33). Tuned on the dev songs only, with `tests/bench/realsweep.mjs` (cached front
+end; paired differences with a standard error over songs; calibration columns; it refuses to touch the test half).
+
+**`FULL_RECORD.decode`** (engine): `changePenalty` 0.5 (was 0.14) · Stage D repetition on, `threshold` 0.75 · `songPrior` 0.1 (one
+more pass that leans toward the chords the song already used) · `temperature` 0.1 (percentages only; see below).
+
+| | root | majmin | sevenths | exact notes | bass | seg |
+|---|---|---|---|---|---|---|
+| dev, before | 61.8 | 53.7 | 39.2 | 35.1 | 63.0 | 58.8 |
+| dev, after | 67.8 | 61.7 | 48.6 | 44.5 | 70.1 | 71.4 |
+| **test, before** | 60.7 | 48.8 | 33.1 | 31.5 | 61.3 | 60.7 |
+| **test, after** | **66.6** | **56.8** | **37.4** | **35.2** | **67.4** | **67.8** |
+
+(dev = mean per song, test = mean per recording; chance and majority rows in §10.) The test songs were used for no choice. They
+were read twice for this change: 66.4 / 56.2 / 37.5 with the settings frozen, then again after the temperature was set on dev.
+Changes a minute on dev 38 → 22 (truth 21); majmin better on 18 of 24 dev songs, worse on 2.
+
+**Gated, because the same settings hurt an isolated instrument** (rendered dev stems, clean: majmin 81.5 → 76.3; bleed 73.0 → 67.5).
+`isFullRecord`: ≥ 90 s long and ≥ 0.3 of the log-frequency spectrogram's energy below B2 (bass guitar + kick): dev records
+0.40–0.95 but for one thin master (0.10, read the old way), rendered comping parts ≤ 0.24, isolated vocals ≤ 0.001. Everything
+else — stems, clips, a decode with a linked score, an explicit `changePenalty` — is byte-identical to before.
+`fullRecord: true | false` overrides it.
+
+**Percentages.** With the higher change price the old temperature said 94 % where the root was right 69 % and emptied the review
+list; 0.1 says 81 % (gap 14 points, 15 before this change) with 8 % of the time under 40 %. Still overconfident on real records.
+
+**Measured on dev, not kept:** bass weight up (−2…−6 majmin) or down (±1), key weight up, inversion penalties, minimum chord length on
+top (nothing), 2–4 × longer repetition context or more matches (±0.5), per-frame loudness normalisation (0), subtracting a chroma
+floor (−2…−6), smoothing over beats (−1), NNLS-only treble (−11), longer HPSS (−1), a stronger or repeated song prior (less).
+
+**Limits.** Sunday Morning (~21 root) is still probably a bad link. Sevenths stay low, partly because charts write Dm7 where the
+record plays Dm. Not measured: a song split into stems first, which §8 found to be the bigger lever on a full mix.

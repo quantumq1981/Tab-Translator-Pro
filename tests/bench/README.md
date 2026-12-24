@@ -375,3 +375,8 @@ ffmpeg; never commit the folder or its caches. Links first (gate 0.6 / 0.06), th
 node bench/realpairs.mjs --dir <private folder> --links
 node bench/realpairs.mjs --dir <private folder> --split dev|test --variants v1,full,chart,basic [--per 1]
 ```
+
+`realsweep.mjs` — tune decoder options on the DEV half of the same recordings (docs §11); never reads the test half:
+```
+node bench/realsweep.mjs --dir <private folder> --sets '{"base":{},"cp":{"changePenalty":0.6}}' [--front '{"trebleBlend":1}'] [--per 1]
+```

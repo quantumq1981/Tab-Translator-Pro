@@ -6014,7 +6014,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
           const mono = ref.current.mono;
           if (mono) drumLikenessOffThread(mono, sr).then((d) => setDrumLike(d ? d.percussive : null)).catch(() => {});
           setTracked(r.beats && r.beats.length ? r.beats : null);
-          setBeatInfo(r.bpm || r.tuning != null ? { bpm: r.bpm || 0, method: r.method, tuning: r.tuning, key: r.key, evidence: r.evidence, adapted: r.adapted } : null);
+          setBeatInfo(r.bpm || r.tuning != null ? { bpm: r.bpm || 0, method: r.method, tuning: r.tuning, key: r.key, evidence: r.evidence, adapted: r.adapted, fullRecord: r.fullRecord } : null);
           // cache the beat grid: the structure pass reuses it instead of tracking twice
           ref.current.beats = r.beats && r.beats.length ? r.beats : null;
           ref.current.beatBpm = r.bpm || 0;
@@ -6787,6 +6787,11 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
               {beatInfo && beatInfo.tuning != null && Math.abs(beatInfo.tuning) >= 5 && <> · tuning <b style={{ color: C.amber }}>{beatInfo.tuning > 0 ? "+" : ""}{Math.round(beatInfo.tuning)}¢</b> (compensated)</>}
             </span>
           </div>
+          {beatInfo && beatInfo.fullRecord && (
+            <div style={{ fontSize: TYPE.xs, color: C.textDim, border: `1px solid ${C.border}`, borderRadius: 8, padding: "7px 10px", marginBottom: 8, lineHeight: 1.6 }}>
+              <b>Read as a full record</b> (bass and drums in the mix): the parts of the song that repeat were read together, with fewer passing changes. On real records the root is right about two thirds of the time, so check it by ear. For a closer reading, <button onClick={() => { const el = document.getElementById("ttp-stems"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }} style={{ ...chip(C), padding: "1px 8px" }}>✂ split the mix</button> and use the <b>Guitar / keys</b> chart, or link a score.
+            </div>
+          )}
           {beatInfo && beatInfo.adapted && (
             <div style={{ fontSize: TYPE.xs, color: C.amber, background: `${C.amber}12`, border: `1px solid ${C.amber}55`, borderRadius: 8, padding: "7px 10px", marginBottom: 8, lineHeight: 1.6 }}>
               ⚠ <b>Weak chord evidence</b> ({Math.round(100 * (beatInfo.evidence || 0))}% average confidence) — this sounds like a <b>full mix</b> (vocals, drums, bass and horns over the chords), so the chords were read more steadily: at least a beat each, fewer changes.

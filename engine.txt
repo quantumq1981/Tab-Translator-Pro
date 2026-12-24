@@ -7109,6 +7109,20 @@ function _trebleWeight(m) { return m <= 40 ? 0 : m >= 52 ? (m > 88 ? Math.max(0.
 /* PCM → NNLS chroma frames { t, chroma (treble), bass, level (dB) } + { tuning }.
  * The frame shape is the one `beatSegments` already consumes (plus `level`), so the
  * downstream segmentation is shared. */
+/* FULL RECORDS decode differently from isolated instruments. Tuned on the dev half of real recordings scored against the band's
+ * own charts (tests/bench/realpairs.mjs, realsweep.mjs): a record's chart moves at ~21 chords a minute where the decoder changed
+ * 38 times, and a whole song says each progression several times. So a full record gets a higher change price and Stage D
+ * (repetitionSmooth) — +5…7 points on the dev songs, and −3…−6 on rendered isolated stems, which is why it is gated — plus a
+ * temperature that keeps the shown percentages honest under it (0.05 said 94 % where the root was right 69 %) and a
+ * last pass that leans toward the chords the song already used (songPrior: a record uses few; +1…2 points).
+ * The gate = the share of the log-frequency spectrogram's energy below B2 (~120 Hz): bass guitar + kick. Dev records 0.40–0.95
+ * (one thin master 0.10), rendered comping parts ≤ 0.24 (an organ), isolated vocals ≤ 0.001. Repetition needs a whole song, so
+ * clips under `minSec` keep the ordinary settings, and so does a decode that already has a score as evidence. */
+const FULL_RECORD = { lowMidi: 47, lowShare: 0.3, minSec: 90, decode: { changePenalty: 0.5, repetition: true, threshold: 0.75, songPrior: 0.1, temperature: 0.1 } };
+function isFullRecord(fr) {
+  const f = fr && fr.frames;
+  return !!(f && f.length && fr.lowShare >= FULL_RECORD.lowShare && f[f.length - 1].t - f[0].t >= FULL_RECORD.minSec);
+}
 function nnlsChromagram(samples, sampleRate, opts = {}) {
   const lf = logFreqSpectrogram(samples, sampleRate, opts);
   const { spec, times, J, minMidi } = lf;
@@ -7117,6 +7131,10 @@ function nnlsChromagram(samples, sampleRate, opts = {}) {
   // raw level per frame (dB), BEFORE any masking — the gate's evidence
   const level = new Float64Array(T);
   for (let t = 0; t < T; t++) { let e = 0; const r = spec[t]; for (let j = 0; j < J; j++) e += r[j] * r[j]; level[t] = 10 * Math.log10(e + 1e-20); }
+  // the share of the recording's energy below ~120 Hz (bass guitar + kick), BEFORE any masking: see FULL_RECORD
+  let eLow = 0, eAll = 0;
+  const jLow = Math.max(0, Math.round((FULL_RECORD.lowMidi - minMidi) * _LF_BPS));
+  for (let t = 0; t < T; t++) { const row = spec[t]; for (let j = 0; j < J; j++) { const e = row[j] * row[j]; eAll += e; if (j < jLow) eLow += e; } }
   if (opts.hpss !== false) {
     const hopS = lf.hop / sampleRate;
     _hpssLogFreq(spec, { hpssTimeFrames: Math.round((opts.hpssTimeSec != null ? opts.hpssTimeSec : 0.6) / hopS), hpssFreqBins: opts.hpssFreqBins });
@@ -7196,7 +7214,7 @@ function nnlsChromagram(samples, sampleRate, opts = {}) {
     }
     frames[t] = { t: times[t], chroma: tr, bass: bs, level: level[t], energy: lf.energy[t] };
   }
-  return { frames, tuning, tuningMeasured: lf.tuning, tuningReliability: +lf.tuningR.toFixed(3) };
+  return { frames, tuning, tuningMeasured: lf.tuning, tuningReliability: +lf.tuningR.toFixed(3), lowShare: eAll > 0 ? +(eLow / eAll).toFixed(4) : 0 };
 }
 
 /* ---- Stage C: chord states with inversions -------------------------------
@@ -7690,7 +7708,12 @@ function transcribeChordsV2(samples, sampleRate, opts = {}) {
    * split (−6 on a 12-bar blues, where bars sharing a groove but not a chord borrow each
    * other's evidence); a longer 4-bar context erased the dev gain. It did not
    * generalise, so it is not a default. */
-  if (opts.repetition === true) segs = repetitionSmooth(segs, opts);
+  if (opts.repetition === true) {
+    // the passes of one analysis share their frames and grid, so the smoothing (O(beats²)) is done once
+    const memo = opts._repMemo;
+    if (memo && memo.segs && memo.n === segs.length) segs = memo.segs;
+    else { const n = segs.length; segs = repetitionSmooth(segs, opts); if (memo) { memo.segs = segs; memo.n = n; } }
+  }
   const states = chordStatesV2(opts);
   let keyFit = null;
   if (opts.keyScale && opts.keyScale.length === 12) {
@@ -7698,8 +7721,10 @@ function transcribeChordsV2(samples, sampleRate, opts = {}) {
   }
   // the user's key (opts.key, "G" / { tonic, mode }) — see keyLockPenalties
   const keyPen = opts.key && opts.keyLock !== "off" ? keyLockPenalties(states, opts.key, opts) : null;
+  // the song's own chords (opts.songPrior with opts._songChords = name → share of the time, slash left off)
+  const songPen = opts.songPrior && opts._songChords ? states.map((st, k) => (keyPen ? keyPen[k] : 0) - (opts.songPrior / 6) * Math.log((opts._songChords.get(NOTE_SHARP[st.root] + (st.writeQ || st.quality).suffix) || 0) + 0.003)) : null;
   const priors = typeof opts.scorePrior === "function" ? segs.map((s) => _scorePriorBonus(opts.scorePrior(s.t0, s.t1), states, opts)) : null;
-  let E = segs.map((s, i) => _emitV2(s, states, opts, keyFit, keyPen, priors && priors[i]));
+  let E = segs.map((s, i) => _emitV2(s, states, opts, keyFit, songPen || keyPen, priors && priors[i]));
   if (typeof opts.tieKeyAt === "function") E = tieChordEvidence(E, segs, gated, opts.tieKeyAt, opts.tieWeight);
   const hm = hmmChordDecode(E, gated, opts);
   const post = hm.post;
@@ -7860,6 +7885,19 @@ function sectionTieKeyAt(sections, beats) {
   };
 }
 
+/* One more decode that leans toward the chords the song already used (FULL_RECORD.decode.songPrior). */
+function _songChordPass(r, base, samples, sampleRate) {
+  if (!(base.songPrior > 0) || !r.events.length) return r;
+  const names = base.useSharp !== false ? NOTE_SHARP : NOTE_FLAT, share = new Map();
+  let T = 0; for (const e of r.events) T += e.durSec;
+  for (const e of r.events) {
+    const m = /^([A-G][#b]?)(.*)$/.exec(e.symbol.replace(/\/[A-G][#b]?$/, "")); if (!m) continue;
+    const n = NOTE_SHARP[names.indexOf(m[1])] + m[2]; share.set(n, (share.get(n) || 0) + e.durSec / T);
+  }
+  const q = transcribeChordsV2(samples, sampleRate, { ...base, _songChords: share });
+  return q.events.length ? { ...q, evidence: r.evidence, adapted: r.adapted } : r;
+}
+
 /* The v2 panel entry point (same contract as analyzeAudioChords, plus `tuning`).
  * Two passes like v1: decode, read the key off the decode, re-decode with the
  * diatonic prior when the key reading is confident. The NNLS front-end is computed
@@ -7869,6 +7907,8 @@ function analyzeAudioChordsV2(samples, sampleRate, opts = {}) {
   // frames passes them in, so every chart of a song shares ONE grid (see chartsFromStems)
   const bt = opts.beats && opts.beats.length >= 3 ? { beats: opts.beats, bpm: opts.bpm || 0 } : detectBeats(samples, sampleRate, opts);
   const fr = opts._frames || nnlsChromagram(samples, sampleRate, opts);
+  const fullRecord = opts.fullRecord != null ? !!opts.fullRecord : opts.changePenalty == null && opts.adaptive !== false && typeof opts.scorePrior !== "function" && isFullRecord(fr);
+  if (fullRecord) opts = { ...FULL_RECORD.decode, _repMemo: {}, ...opts };
   const base = { ...opts, beats: bt.beats && bt.beats.length >= 3 ? bt.beats : null, bpm: bt.bpm, _frames: fr };
   /* The user's key: decode ONCE with it (the diatonic prior + the key lock); no guessing. */
   const userKey = _keyOf(opts.key);
@@ -7876,8 +7916,8 @@ function analyzeAudioChordsV2(samples, sampleRate, opts = {}) {
     const scale = new Array(12).fill(false);
     for (const rel of _KEY_SCALE[userKey.mode]) scale[(userKey.tonic + rel) % 12] = true;
     const kb = { ...base, key: userKey, keyScale: scale };
-    const r1 = _consistentPass(_adaptToEvidence(transcribeChordsV2(samples, sampleRate, kb), kb, samples, sampleRate, opts), kb, samples, sampleRate, opts);
-    return { events: r1.events, sections: r1.sections || null, bpm: base.beats ? bt.bpm : 0, beats: bt.beats || [], key: { ...userKey, confidence: 1, set: true }, evidence: r1.evidence, adapted: !!r1.adapted, tuning: +fr.tuning.toFixed(1), tuningMeasured: fr.tuningMeasured != null ? +fr.tuningMeasured.toFixed(1) : null, tuningReliability: fr.tuningReliability, method: base.beats ? "synharmonics-v2" : "synharmonics-v2-grid" };
+    const r1 = _consistentPass(_songChordPass(_adaptToEvidence(transcribeChordsV2(samples, sampleRate, kb), kb, samples, sampleRate, opts), kb, samples, sampleRate), kb, samples, sampleRate, opts);
+    return { events: r1.events, sections: r1.sections || null, bpm: base.beats ? bt.bpm : 0, beats: bt.beats || [], key: { ...userKey, confidence: 1, set: true }, evidence: r1.evidence, adapted: !!r1.adapted, fullRecord, tuning: +fr.tuning.toFixed(1), tuningMeasured: fr.tuningMeasured != null ? +fr.tuningMeasured.toFixed(1) : null, tuningReliability: fr.tuningReliability, method: base.beats ? "synharmonics-v2" : "synharmonics-v2-grid" };
   }
   let r = transcribeChordsV2(samples, sampleRate, base);
   r = _adaptToEvidence(r, base, samples, sampleRate, opts);
@@ -7895,8 +7935,8 @@ function analyzeAudioChordsV2(samples, sampleRate, opts = {}) {
       if (second.events.length) { second.evidence = r.evidence; second.adapted = r.adapted; r = second; }
     } else key = null;
   }
-  r = _consistentPass(r, base, samples, sampleRate, opts);
-  return { events: r.events, sections: r.sections || null, bpm: base.beats ? bt.bpm : 0, beats: bt.beats || [], key, evidence: r.evidence, adapted: !!r.adapted, tuning: +fr.tuning.toFixed(1), tuningMeasured: fr.tuningMeasured != null ? +fr.tuningMeasured.toFixed(1) : null, tuningReliability: fr.tuningReliability, method: base.beats ? "synharmonics-v2" : "synharmonics-v2-grid" };
+  r = _consistentPass(_songChordPass(r, base, samples, sampleRate), base, samples, sampleRate, opts);
+  return { events: r.events, sections: r.sections || null, bpm: base.beats ? bt.bpm : 0, beats: bt.beats || [], key, evidence: r.evidence, adapted: !!r.adapted, fullRecord, tuning: +fr.tuning.toFixed(1), tuningMeasured: fr.tuningMeasured != null ? +fr.tuningMeasured.toFixed(1) : null, tuningReliability: fr.tuningReliability, method: base.beats ? "synharmonics-v2" : "synharmonics-v2-grid" };
 }
 
 /* ============================================================================
@@ -16640,6 +16680,7 @@ export {
   sameChordName, CHORD_GRAMMAR,
   synthVoice, synthVoiceGain, synthBus,
   sniffFile, classifyPdfText,
+  FULL_RECORD, isFullRecord,
   readChord, SECTION_KINDS, sectionKind, waveformPeaks,
   chordOcrSplitRead,
   PDF_TEXT, pdfPageVectors, pdfScoreLayout, pdfChordPages, _pdfBoxed, _pdfShapeGlyph, _pdfRepairChordWords, _pdfJazzChordFont, _pdfJazzSplitFonts, _pdfJazzChordWords, _PDF_JAZZ_QUAL, _pdfMeasureAt,

@@ -23,7 +23,7 @@ const DIR = arg("dir"); if (!DIR) { console.error("--dir <folder with audio/ and
 const PAIRS = JSON.parse(fs.readFileSync(path.join(L.here, "realpairs.json"), "utf8"));
 const SPLIT = L.songSplits(PAIRS.map((p) => p.song)), CACHE = path.join(DIR, "cache"); fs.mkdirSync(CACHE, { recursive: true });
 const [GM, GD] = String(arg("gate", "0.6,0.06")).split(",").map(Number);
-const VARIANTS = { v1: { engine: "v1" }, full: {}, chart: { vocabulary: "chart" }, basic: { vocabulary: "basic" } };
+const VARIANTS = { v1: { engine: "v1" }, full: {}, chart: { vocabulary: "chart" }, chartOld: { vocabulary: "chart", fullRecord: false }, basic: { vocabulary: "basic" } };
 const names = String(arg("variants", "v1,full,chart")).split(",");
 const linkFile = (i) => path.join(CACHE, `link-${i}.json`), decFile = (i, v) => path.join(CACHE, `dec-${v}-${i}.json`);
 
