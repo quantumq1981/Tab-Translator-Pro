@@ -187,3 +187,12 @@ PNGJS_FROM=<dir>/package.json ORT_WEB=<dir>/node_modules/onnxruntime-web/dist/or
   node bench_pdf_text.mjs <pdf> <gp|-> --ocr ../../models/chord-ocr/chord-ocr.onnx     # + the raster reader (poppler renders)
 cd ../../tests && node bench/scan-pdf-e2e.mjs --deps <react+babel bundle> --pdf <pdf> --expect "Dm,C" [--meter 3/4] [--section "Verse 1"] [--ocr]
 ```
+
+## Finale charts whose jazz font was cut in two (2026-12-24)
+
+Charts printed through Bullzip (2013-14) embed the chord font twice: root letters in one font ("g", "g/a a/b"), qualities
+in another. `_pdfJazzChordFont` found neither, so these PDFs fell back to OCR or read no chords. `_pdfJazzSplitFonts` finds the pair
+(a font that is ≥ 90 % root letters, plus the fonts whose qualities sit right after them) and is asked only when no single
+font holds both. 87 of the band's chart PDFs, before vs after: 7 newly read, 80 identical, 0 changed otherwise; three
+pages checked by eye. Two guards: a note's sharp is never joined to a B or E root, and a jazz chord is never "repaired" with a loose
+accidental after it ("A/B#").

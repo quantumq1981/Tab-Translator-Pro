@@ -367,3 +367,11 @@ and section, no horizontal overflow, no console errors:
 ```
 node bench/scanflow-e2e.mjs --pdf <piano-vocal.pdf> [--width 390|820|1366] [--out dir]
 ```
+
+`realpairs.mjs` — the chord decoder on 57 REAL recordings against the band's own charts (2026-12-24; numbers in
+`docs/SYNHARMONICS-V2.md` §10). Needs the owner's private folder (`audio/`, `charts/`, names in `realpairs.json`) and
+ffmpeg; never commit the folder or its caches. Links first (gate 0.6 / 0.06), then the decoder, 4 processes, cached:
+```
+node bench/realpairs.mjs --dir <private folder> --links
+node bench/realpairs.mjs --dir <private folder> --split dev|test --variants v1,full,chart,basic [--per 1]
+```

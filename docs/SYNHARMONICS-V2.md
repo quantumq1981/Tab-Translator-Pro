@@ -326,3 +326,39 @@ joined QUALITIES (oracle unchanged: 0 of 100,179 corpus names moved), and vocabu
 gained a bass filter, a bass-rooted tie-break, a no-invented-notes guard and sus2/add9 → triad.
 The audio decoder gained too (vocabulary-level held-out +1.1 root / +1.0 majmin / +1.1 sevenths).
 Full detail and numbers: CLAUDE.md, "Chord vocabulary".
+
+## 10. Real records: the band's recordings against its own charts (2026-12-24)
+
+Until now almost every chord number came from synthetic stems. `tests/bench/realpairs.mjs` scores the decoder on 57 real
+recordings of songs the owner's band has charts for. The audio and the charts are the owner's private copies: the repo
+holds only the file names (`realpairs.json`) and the scores.
+
+**Truth** = the chords in the chart's PDF text, placed on the recording by the score ↔ recording link (Sheet mode) and
+reduced to the Pro vocabulary. A pair counts only if the link matches ≥ 0.6 and beats the best wrong key by ≥ 0.06;
+that gate was fixed before any decoder score was read. 51 of 57 pass (out: Play That Funky Music, Hella Good, Diggin' On
+James Brown, I Feel Good, Cissy Strut, Give It To Me Baby). Split by song: dev 24 songs / 25 recordings, test 25 / 26.
+
+Test, **read once**, mean per song (% of time):
+
+| | root | majmin | sevenths | exact notes | bass | seg |
+|---|---|---|---|---|---|---|
+| chance | 8.2 | 2.7 | 1.0 | 0.6 | 8.4 | 20.5 |
+| majority (Dm7, from dev) | 8.9 | 5.1 | 5.1 | 4.9 | 10.1 | 11.9 |
+| v1 (HPSS chroma) | 57.2 | 33.9 | 22.6 | 19.8 | 52.6 | 62.5 |
+| v2, Full names | 60.4 | 45.7 | 32.4 | 30.7 | 60.8 | 60.8 |
+| **v2, Pro names (shipped)** | **60.7** | **48.8** | **33.1** | **31.5** | **61.3** | **60.7** |
+| v2, Basic names | 60.7 | 49.0 | 33.3 | 31.9 | 62.7 | 61.4 |
+
+Dev, same order: chance 8.1 / 3.0 / 1.4 / 0.7 / 8.4 / 16.3 · majority 11.6 / 6.8 / 6.2 / 4.6 / 11.8 / 19.3 · v1 59.5 /
+39.7 / 25.0 / 20.6 / 53.3 / 59.1 · Full 60.5 / 51.2 / 37.6 / 33.7 / 58.1 / 56.9 · Pro 61.1 / 52.9 / 38.8 / 34.8 / 61.9 /
+57.8 · Basic 61.0 / 53.0 / 38.8 / 34.9 / 62.8 / 58.1. The synthetic bench reads 73.7 / 75.6 / 69.1 for the first three.
+
+**How to read it.**
+- v2 beats v1 on real records too: majmin +15, sevenths +10, bass +9 on test. Segmentation is ~2 points lower.
+- The big gap to the synthetic bench is in the chord QUALITY (majmin −27, sevenths −36), not only the root (−13). Part of
+  that is the truth: a band chart writes Dm7 where the record plays Dm, and a held chord where the record moves.
+- Playback files made from the chart itself score best (Unchain My Heart 86 root / 86 majmin, Brandy 76 / 76).
+  Sunday Morning (~21 root) is probably a bad link that got past the gate, not a decoder failure; it stays in the mean.
+- The link and the decoder both read chroma, so songs with unreadable chroma are gated out: these numbers describe the
+  readable part of the collection.
+- Nothing was tuned on this set. Dev is free for that; test is now `test (seen)` for any later change.
