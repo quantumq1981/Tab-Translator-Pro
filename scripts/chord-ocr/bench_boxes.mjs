@@ -36,10 +36,11 @@ if (process.argv[1] && import.meta.url.endsWith(path.basename(process.argv[1])))
         let r; try { r = await E.readChordPage(imgs[k], run, { firstBar: 1 }); } catch { r = { layout: { tokens: [] }, reads: [] }; }
         const T = r.layout.tokens.map((x) => [x.x0, x.y0, x.x1, x.y1]), cs = byPage[mine[k]].filter((c) => c.label && sig(E.chordFromWritten(c.label))), skip = byPage[mine[k]].filter((c) => !cs.includes(c));
         t.reads += r.reads.filter((x, i) => x && !skip.some((c) => ov(T[i], c.box) > 0.3 * area(T[i]))).length;
+        const used = new Set();   // one box answers for ONE printed chord: two chords merged into a box = one missed
         for (const c of cs) {
-          t.n++; const i = T.map((b, j) => [ov(b, c.box), j]).sort((a, b) => b[0] - a[0])[0];
-          if (!i || i[0] < 0.3 * Math.min(area(c.box), area(T[i[1]]))) { t.bad[c.label + "→(no box)"] = (t.bad[c.label + "→(no box)"] || 0) + 1; continue; }
-          t.found++; const rd = r.reads[i[1]];
+          t.n++; const i = T.map((b, j) => [ov(b, c.box), j]).filter(([v, j]) => !used.has(j) && v >= 0.3 * Math.min(area(c.box), area(T[j])) && v > 0).sort((a, b) => b[0] - a[0])[0];
+          if (!i) { t.bad[c.label + "→(no box)"] = (t.bad[c.label + "→(no box)"] || 0) + 1; continue; }
+          used.add(i[1]); t.found++; const rd = r.reads[i[1]];
           if (rd && sig(rd) === sig(E.chordFromWritten(c.label))) t.right++; else { const b = c.label + "→" + (rd ? rd.raw || rd.name : "∅"); t.bad[b] = (t.bad[b] || 0) + 1; }
         }
       }

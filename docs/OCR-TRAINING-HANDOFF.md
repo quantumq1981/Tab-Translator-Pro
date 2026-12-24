@@ -264,12 +264,12 @@ them in the train blocks. The first run read only half of it, and the loss was t
 2. the flat foot of a big "D" or "G" was taken for a tuplet bracket. A bracket's line must now also be ≥ 0.7 × the
    box's height.
 
-Test blocks, read once (36 pages, 1,114 chords), before → after:
+Test blocks (36 pages, 1,114 chords; decided before the read, then re-scored with one box answering for one chord), before → after:
 
 | reader | box found | chord right | precision |
 |---|---|---|---|
-| printed | 73.2 → 95.2 | 53.7 → **82.4** | 77.5 → 89.1 |
-| hand-copied | 73.4 → 95.5 | 58.8 → **86.1** | 81.7 → 89.7 |
+| printed | 72.4 → 93.9 | 53.7 → **82.4** | 77.5 → 89.1 |
+| hand-copied | 72.7 → 94.3 | 58.8 → **85.9** | 81.7 → 89.5 |
 
 60 sample pages of 12 other books (no truth, before and after compared; the gains checked by eye): 1,101 → 1,112 chords read; the gains are
 mostly real chords, one is a boxed rehearsal "B" read as Gb (0.56, so it lands in To check). Raising the height limit

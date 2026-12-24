@@ -16293,6 +16293,8 @@ function _pdfJazzChordFont(vecPages) {
    hold a few words of text. → { root, quals: Set } or null. Only asked when no single font holds both, so files that
    read before are untouched. The root font must hold (almost) nothing but roots, and the qualities must sit right after
    one of its letters — a lyric or a fingering font passes neither. */
+// a PIECE of a quality drawn as several items ("m7(" · ♭ · "5" · ")"); only ever joined to a root it sits right after
+const _PDF_JAZZ_PIECE = /^(?:maj|ma|m|dim|sus|aug|add|alt|\d+|[()+,\/-])+$/i;
 const _PDF_JAZZ_ROOTS = /^\/?[a-g](?:\/[a-g])?(?:\s+\/?[a-g](?:\/[a-g])?)*$/;
 function _pdfJazzSplitFonts(vecPages) {
   const st = new Map();
@@ -16333,13 +16335,18 @@ function _pdfSplitRootItem(it) {
 function _pdfJazzChordWords(vec, words, f) {
   const cut = f && f.quals ? f : null, inRoot = (it) => it.f === (cut ? cut.root : f);
   const items = vec.items.map((it, i) => ({ ...it, i, s: it.s.trim() })).filter((it) => it.s).flatMap((it) => (cut && inRoot(it) ? _pdfSplitRootItem(it) : [it]));
-  const cf = items.filter((it) => inRoot(it) || (cut && cut.quals.has(it.f) && _PDF_JAZZ_QUAL.test(it.s))), acc = items.filter((it) => !cf.includes(it) && /^[#b]$/.test(it.s));
+  const cf = items.filter((it) => inRoot(it) || (cut && cut.quals.has(it.f) && _PDF_JAZZ_PIECE.test(it.s))), acc = items.filter((it) => !cf.includes(it) && /^[#b]$/.test(it.s));
   // a root item: one letter (the font writes most roots lowercase, a few in capitals) or a whole slash chord ("g/b")
   const isRoot = (it) => /^[a-gA-G](?:\/[a-gA-G])?$/.test(it.s);
   const roots = cf.filter(isRoot).map((it) => ({ parts: [it], x0: it.x, x1: it.x + it.w, y: it.y, size: it.h }));
-  for (const it of cf.filter((u) => !isRoot(u)).sort((p, q) => p.x - q.x)) {
-    const w = roots.filter((r) => Math.abs(r.y - it.y) < 0.5 * r.size && it.x >= r.x0 && it.x - r.x1 < 0.8 * r.size).sort((p, q) => q.x0 - p.x0)[0];
-    if (w) { w.parts.push(it); w.x1 = Math.max(w.x1, it.x + it.w); }
+  // the font cut in two can be cut further: "G7(#9)" = "7(" and ")" in one font, "9" in another. A digit or ")" of any font
+  // joins a quality whose parenthesis is still open; and a piece never sits below its root (a triplet's "3" does)
+  const isOpen = (r) => { const t = r.parts.map((p) => p.s).join(""); return t.lastIndexOf("(") > t.lastIndexOf(")"); };
+  const tails = cut ? items.filter((it) => !cf.includes(it) && /^(?:(?:5|9|11|13)\)?|\))$/.test(it.s)) : [], isTail = new Set(tails);
+  for (const it of [...cf.filter((u) => !isRoot(u)), ...tails].sort((p, q) => p.x - q.x)) {
+    const low = (r) => cut && !_PDF_JAZZ_QUAL.test(it.s) && !/^\/[a-g]/.test(it.s) && it.y > r.y + 0.15 * r.size;
+    const w = roots.filter((r) => Math.abs(r.y - it.y) < 0.5 * r.size && it.x >= r.x0 && it.x - r.x1 < 0.8 * r.size && !low(r)).sort((p, q) => q.x0 - p.x0)[0];
+    if (w && (!isTail.has(it) || isOpen(w))) { w.parts.push(it); w.x1 = Math.max(w.x1, it.x + it.w); }
   }
   const used = new Set(), out = [];
   for (const w of roots) {
