@@ -188,6 +188,23 @@ expect(LR.tokens.filter((t) => t.staff === 1).length === 1 && LR.tokens.find((t)
   expect(!L.tokens.some((t) => t.x0 >= 590 && t.y1 >= 234), "a tuplet bracket beside it is still not text");
 }
 {
+  // a book with BIG lettering over a small staff (Django Fakebook: letters up to 4.7 spaces tall): the letters keep their
+  // boxes — also a "D", whose flat foot runs to its box's edge — while on an ordinary page a mark that tall stays out
+  const BG = page(1000, 320), D = (x, y, w, h) => { rect(BG, x, y, x + 3, y + h); rect(BG, x + w - 4, y + 2, x + w - 1, y + h - 2); rect(BG, x, y, x + w - 3, y + 2); rect(BG, x, y + h - 2, x + w - 1, y + h); };
+  staff(BG, 250, 40, 960);
+  for (const x of [40, 270, 500, 730, 954]) rect(BG, x, 250, x + 5, 290);
+  D(60, 180, 30, 46); D(300, 180, 30, 46); D(530, 180, 30, 46); D(760, 180, 30, 46);
+  const LB = E.chordPageLayout(BG), got = LB.tokens.map((t) => t.bar).join(" ");
+  expect(got === "0 1 2 3", `letters 4.7 spaces tall over a small staff keep their boxes (bars ${got || "none"})`);
+  const SM = page(1000, 320);
+  staff(SM, 250, 40, 960);
+  for (const x of [40, 500, 954]) rect(SM, x, 250, x + 5, 290);
+  word(SM, 60, 215, [9, 8, 6]); word(SM, 300, 215, [9, 6]); word(SM, 560, 215, [9]);
+  rect(SM, 700, 180, 718, 226);                                                  // a tall block among ordinary letters
+  const LS = E.chordPageLayout(SM);
+  expect(LS.tokens.length === 3 && !LS.tokens.some((t) => t.x0 >= 690 && t.x0 <= 720), `ordinary lettering: a mark that tall is still not text (${LS.tokens.map((t) => t.x0).join(" ")})`);
+}
+{
   // fake recogniser: by the box's shape — a digit is narrow, a chord wide, two chords touching wider still
   const widths = [];
   const run = async (data, width) => { widths.push(width); const { a, T } = logits(width < 45 ? ["3", "_"] : width > 110 ? ["C", "m", "j"] : ["C", "_", "7"]); return { logits: a, frames: T, classes: K }; };

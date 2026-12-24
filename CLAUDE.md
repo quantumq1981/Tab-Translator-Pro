@@ -4865,3 +4865,23 @@ one chord of recall on the Kalam test pages. Numbers: docs/OCR-TRAINING-HANDOFF.
 prints (123 songs, none in batch 2; validation = song i%5==3, no test songs). The shipped hand reader already reads 99.5 % of
 the kept chord boxes as labelled, so a retrain on them can add only a little on this book. Not retrained yet.
 Numbers: docs/OCR-TRAINING-HANDOFF.md "Real Pop Book batches 3 and 4 labelled".
+
+## Real recordings bench, Django Fakebook, two Scan fixes (2026-12-24)
+
+From the owner's private Drive / Dropbox (band recordings, band charts, fake books). **Never commit the audio, PDFs, pages,
+crops, caches or links to them** — names and scores only.
+- **`tests/bench/realpairs.mjs` + `realpairs.json`:** the chord decoder on real records. Truth = the band chart's PDF chords
+  placed by the score link; 51 of 57 pairs pass a gate fixed in advance; split by song. Test (read once, Pro names):
+  root **60.7** · majmin **48.8** · sevenths **33.1** · pcs 31.5 · bass 61.3 · seg 60.7 (v1 57.2 / 33.9 / 22.6 / 19.8 / 52.6 /
+  62.5; chance 8.2 / 2.7 / 1.0; majority 8.9 / 5.1 / 5.1). Synthetic bench: 73.7 / 75.6 / 69.1 — quote both. Nothing
+  tuned; tune on its dev half next. Full table + limits: `docs/SYNHARMONICS-V2.md` §10.
+- **Scan layout (`_ocrChordRow`):** big lettering over a small staff is kept (letter height limit 5.2 spaces when the
+  staff's median letter is ≥ 2.8, else 4), and a big "D"/"G" foot is no longer a tuplet bracket (line ≥ 0.7 × box height).
+  Django Fakebook test pages (exact truth, read once): chord right printed 53.7 → **82.4 %**, hand 58.8 → **85.9 %**.
+  **Do not** raise the height limit on every page: it moved chords in ordinary scanned books. No reader was retrained.
+- **PDF text (`_pdfJazzSplitFonts`):** Finale charts whose jazz font was embedded as two fonts now read from their text;
+  7 of 87 band charts newly read, 80 unchanged. Qualities may arrive in pieces, even from a third font ("7(" · ♯ · "9" · ")"). A B / E root never takes a note's sharp; jazz chords skip
+  `_pdfRepairChordWords`.
+- `scripts/chord-ocr/inkpen_truth.py` + `bench_boxes.mjs`: exact labels from a born-digital fake book (7,992 chords).
+- Tests: `tests/pdf-text.mjs` (split font), `tests/chord-ocr.mjs` (big letters); each rule mutation-checked.
+- Open: rendered-corpus + Berklee / Real Pop re-run with the new layout, then a retrain (needs those page PDFs again).

@@ -14905,13 +14905,19 @@ function _ocrChordRow(ink, w, h, st, prev, edges, strict = ink) {
   const s = st.s, X0 = Math.max(0, st.x0 - 2 * s), X1 = Math.min(w - 1, st.x1 + 2 * s);
   const yTop = prev ? Math.min(prev.bottom(X0), prev.bottom(X1)) + 2.5 * s : 0;
   // search down into the staff so a stem stays joined to its notehead (and is then dropped below)
-  const cs = _ocrComponents(ink, w, h, X0, Math.max(0, yTop), X1, Math.max(st.bottom(X0), st.bottom(X1)) + s).filter((c) => {
+  const comps = _ocrComponents(ink, w, h, X0, Math.max(0, yTop), X1, Math.max(st.bottom(X0), st.bottom(X1)) + s);
+  // how tall a letter may be: 4 spaces, but 5.2 over a staff whose lettering is big (the Django Fakebook prints letters
+  // up to 4.7 spaces tall over a small staff; its "G"s were dropped). Judged by the median letter-shaped mark above the
+  // staff, so on an ordinary page a stem or a tall bracket still stays out.
+  const big = comps.filter((c) => { const ch = c.y1 - c.y0 + 1; return ch >= 1.2 * s && ch < 5.2 * s && c.x1 - c.x0 + 1 >= 0.35 * ch && c.y1 < st.top((c.x0 + c.x1) / 2) - 0.6 * s && c.y0 > st.top((c.x0 + c.x1) / 2) - 8 * s - (st.lead || 0); }).map((c) => c.y1 - c.y0 + 1).sort((a, b) => a - b);
+  const tall = big.length && big[big.length >> 1] >= 2.8 * s ? 5.2 : 4;
+  const cs = comps.filter((c) => {
     const cx = (c.x0 + c.x1) / 2, top = st.top(cx), pb = prev ? prev.bottom(cx) + 2.5 * s : 0;
     c.rel0 = top - c.y1; c.rel1 = top - c.y0;                    // height above this staff's top line at its x
     // the search stops 8 spaces above the staff: a title, composer or page header higher up is not a chord
     // (chords over high ledger-line notes sit lower than that), also when ruled lines under a title were
     // taken for a staff above this one
-    return c.rel0 > 0.6 * s && c.rel0 < 8 * s + (st.lead || 0) && c.y0 > pb && c.n >= 3 && c.y1 - c.y0 < 4 * s && c.x1 - c.x0 < 6 * s;
+    return c.rel0 > 0.6 * s && c.rel0 < 8 * s + (st.lead || 0) && c.y0 > pb && c.n >= 3 && c.y1 - c.y0 < tall * s && c.x1 - c.x0 < 6 * s;
   });
   if (!cs.length) return [];
   cs.sort((a, b) => a.x0 - b.x0);
@@ -14980,7 +14986,9 @@ function _ocrChordRow(ink, w, h, st, prev, edges, strict = ink) {
     // A bracket's or a line end's stroke runs out to the box's edge; a long stroke INSIDE a word is a letter's
     // (Hal Leonard's hand-copied MoiraChd writes "sus" with one cursive stroke: "Bsus4", "A7sus4" were dropped).
     let longRows = 0;
-    const lineLen = Math.max(2.2 * s, 0.35 * (t.x1 - t.x0 + 1)), edge = 0.5 * s;
+    // …and it is long for the box's HEIGHT: the flat foot of a big "D" or "G" reaches the box's edge too (every D and G chord of a
+    // book with letters 4 spaces tall was dropped as a bracket)
+    const lineLen = Math.max(2.2 * s, 0.35 * (t.x1 - t.x0 + 1), 0.7 * th), edge = 0.5 * s;
     for (let y = t.y0; y <= t.y1; y++) {
       let r = 0;
       for (let x = t.x0; x <= t.x1 + 1; x++) {
@@ -16063,7 +16071,7 @@ function pdfChordPages(vecPages, opts = {}) {
   // Finale parts in a jazz handwriting font write every chord in small capitals with a LOWERCASE root letter in the
   // text layer ("f" "7", "b" "m7/e") and draw its sharps / flats as separate music-font glyphs: those words are rebuilt
   // from the items before anything reads them as chords (a lowercase root would otherwise read as minor)
-  const jz = _pdfJazzChordFont(vecPages);
+  const jz = _pdfJazzChordFont(vecPages) || _pdfJazzSplitFonts(vecPages);
   if (jz) L.forEach((lay, pi) => { lay.words = _pdfJazzChordWords(vecPages[pi], lay.words, jz); });
   // ---- the document's chord size: the modal font size (in staff spaces) of words that read as chords above a staff
   const sizes = [];
@@ -16280,25 +16288,71 @@ function _pdfJazzChordFont(vecPages) {
   return best ? best[0] : null;
 }
 
-/* Rebuild a page's chord words for a jazz-font part (font f): each lone lowercase root letter takes the chord-font items
+/* The same Finale parts printed through another PDF driver (Bullzip, 2013-14) arrive with the chord font cut in two: the
+   root letters in one embedded font ("g", "a", "/b", "g/a a/b"), the qualities in another ("m7", "Maj7") that may also
+   hold a few words of text. → { root, quals: Set } or null. Only asked when no single font holds both, so files that
+   read before are untouched. The root font must hold (almost) nothing but roots, and the qualities must sit right after
+   one of its letters — a lyric or a fingering font passes neither. */
+// a PIECE of a quality drawn as several items ("m7(" · ♭ · "5" · ")"); only ever joined to a root it sits right after
+const _PDF_JAZZ_PIECE = /^(?:maj|ma|m|dim|sus|aug|add|alt|\d+|[()+,\/-])+$/i;
+const _PDF_JAZZ_ROOTS = /^\/?[a-g](?:\/[a-g])?(?:\s+\/?[a-g](?:\/[a-g])?)*$/;
+function _pdfJazzSplitFonts(vecPages) {
+  const st = new Map();
+  for (const v of vecPages) for (const it of v.items) {
+    const s = it.s.trim(); if (it.pua || !s) continue;
+    const q = st.get(it.f) || { n: 0, root: 0 };
+    q.n++; if (_PDF_JAZZ_ROOTS.test(s)) q.root++;
+    st.set(it.f, q);
+  }
+  const best = [...st].filter(([, q]) => q.root >= 6 && q.root >= 0.9 * q.n).sort((a, b) => b[1].root - a[1].root)[0];
+  if (!best) return null;
+  const root = best[0], hits = new Map(), other = new Set();   // other = fonts that hold anything besides qualities
+  for (const v of vecPages) {
+    const R = v.items.filter((it) => it.f === root);
+    for (const it of v.items) {
+      if (it.s.trim() && !_PDF_JAZZ_QUAL.test(it.s.trim())) other.add(it.f);
+      if (it.pua || it.f === root || !_PDF_JAZZ_QUAL.test(it.s.trim()) || /^\d+$/.test(it.s.trim()) && it.s.trim() !== "7") continue;
+      if (R.some((r) => Math.abs(r.y - it.y) < 0.5 * r.h && it.x - (r.x + r.w) > -0.3 * r.h && it.x - (r.x + r.w) < 0.8 * r.h)) hits.set(it.f, (hits.get(it.f) || 0) + 1);
+    }
+  }
+  const quals = new Set([...hits].filter(([f, n]) => n >= 2 || !other.has(f)).map(([f]) => f));   // a font of its own for one "+" counts
+  return quals.size ? { root, quals } : null;
+}
+/* One item of a root font can hold several chords ("g/a a/b": the reader joined them over the gap). Split at the spaces;
+   the letters are ~0.45 em wide, the first piece starts where the item starts and the last ends where it ends. */
+function _pdfSplitRootItem(it) {
+  const parts = it.s.trim().split(/\s+/); if (parts.length < 2) return [it];
+  const wid = (p) => Math.min(it.w / parts.length, p.length * 0.45 * it.h), w0 = wid(parts[0]), wn = wid(parts[parts.length - 1]);
+  const a = it.x, b = it.x + it.w - wn;
+  return parts.map((p, k) => ({ ...it, s: p, x: a + ((b - a) * k) / (parts.length - 1), w: k === 0 ? w0 : k === parts.length - 1 ? wn : wid(p) }));
+}
+
+/* Rebuild a page's chord words for a jazz-font part (font f, or { root, quals } when the font was cut in two): each lone lowercase root letter takes the chord-font items
    just right of it on its line (the quality is smaller and raised, so it is not in plain reading order), at most one
    accidental glyph right after the root and one after a slash bass (a key signature's sharps sit close by), and any
    accidental drawn INSIDE the quality ("7(" "#" "9)") at its place by x. Layout words holding any of those items are
    replaced by the rebuilt chords; every other word stays. */
 function _pdfJazzChordWords(vec, words, f) {
-  const items = vec.items.map((it, i) => ({ ...it, i, s: it.s.trim() })).filter((it) => it.s);
-  const cf = items.filter((it) => it.f === f), acc = items.filter((it) => it.f !== f && /^[#b]$/.test(it.s));
+  const cut = f && f.quals ? f : null, inRoot = (it) => it.f === (cut ? cut.root : f);
+  const items = vec.items.map((it, i) => ({ ...it, i, s: it.s.trim() })).filter((it) => it.s).flatMap((it) => (cut && inRoot(it) ? _pdfSplitRootItem(it) : [it]));
+  const cf = items.filter((it) => inRoot(it) || (cut && cut.quals.has(it.f) && _PDF_JAZZ_PIECE.test(it.s))), acc = items.filter((it) => !cf.includes(it) && /^[#b]$/.test(it.s));
   // a root item: one letter (the font writes most roots lowercase, a few in capitals) or a whole slash chord ("g/b")
   const isRoot = (it) => /^[a-gA-G](?:\/[a-gA-G])?$/.test(it.s);
   const roots = cf.filter(isRoot).map((it) => ({ parts: [it], x0: it.x, x1: it.x + it.w, y: it.y, size: it.h }));
-  for (const it of cf.filter((u) => !isRoot(u)).sort((p, q) => p.x - q.x)) {
-    const w = roots.filter((r) => Math.abs(r.y - it.y) < 0.5 * r.size && it.x >= r.x0 && it.x - r.x1 < 0.8 * r.size).sort((p, q) => q.x0 - p.x0)[0];
-    if (w) { w.parts.push(it); w.x1 = Math.max(w.x1, it.x + it.w); }
+  // the font cut in two can be cut further: "G7(#9)" = "7(" and ")" in one font, "9" in another. A digit or ")" of any font
+  // joins a quality whose parenthesis is still open; and a piece never sits below its root (a triplet's "3" does)
+  const isOpen = (r) => { const t = r.parts.map((p) => p.s).join(""); return t.lastIndexOf("(") > t.lastIndexOf(")"); };
+  const tails = cut ? items.filter((it) => !cf.includes(it) && /^(?:(?:5|9|11|13)\)?|\))$/.test(it.s)) : [], isTail = new Set(tails);
+  for (const it of [...cf.filter((u) => !isRoot(u)), ...tails].sort((p, q) => p.x - q.x)) {
+    const low = (r) => cut && !_PDF_JAZZ_QUAL.test(it.s) && !/^\/[a-g]/.test(it.s) && it.y > r.y + 0.15 * r.size;
+    const w = roots.filter((r) => Math.abs(r.y - it.y) < 0.5 * r.size && it.x >= r.x0 && it.x - r.x1 < 0.8 * r.size && !low(r)).sort((p, q) => q.x0 - p.x0)[0];
+    if (w && (!isTail.has(it) || isOpen(w))) { w.parts.push(it); w.x1 = Math.max(w.x1, it.x + it.w); }
   }
   const used = new Set(), out = [];
   for (const w of roots) {
     const mine = [];
-    const near = (x) => acc.filter((g) => !used.has(g.i) && Math.abs(g.y - w.y) < 0.9 * w.size && g.x > x - 0.15 * w.size && g.x < x + 0.45 * w.size).sort((p, q) => p.x - q.x)[0];
+    const sharpless = (x) => cut && w.parts.some((p) => /[be]$/i.test(p.s) && Math.abs(p.x + p.w - x) < 1e-6);   // no B♯ / E♯ chord: that sharp belongs to a note
+    const near = (x) => acc.filter((g) => !(g.s === "#" && sharpless(x)) && !used.has(g.i) && Math.abs(g.y - w.y) < 0.9 * w.size && g.x > x - 0.15 * w.size && g.x < x + 0.45 * w.size).sort((p, q) => p.x - q.x)[0];
     const take = (g) => { used.add(g.i); mine.push(g); return g.s === "b" ? "b" : "#"; };
     const root = w.parts[0], rs = root.s.match(/^([a-gA-G])(?:\/([a-gA-G]))?$/);
     // a slash chord in one item ("g/b"): no accidental can be told apart between root and bass, so none is joined
@@ -16354,7 +16408,7 @@ function _pdfRepairChordWords(words, blobs) {
   const out = words.slice().sort((a, b) => a.y - b.y || a.x - b.x), used = new Set();
   for (let i = 0; i < out.length; i++) {
     const a = out[i];
-    if (used.has(a) || !/^[A-G]/.test(a.s) || a.s.length > 14) continue;
+    if (used.has(a) || a.jazz || !/^[A-G]/.test(a.s) || a.s.length > 14) continue;
     const h = a.h, base = a.y;
     const sameLine = (y) => Math.abs(y - base) <= 0.55 * h || (y < base && y >= base - 0.65 * h);
     const ws = out.filter((w) => w !== a && !used.has(w) && sameLine(w.y) && w.x >= a.x1 - 0.1 * h && w.x - a.x1 <= 3 * h).map((w) => ({ w, x0: w.x, x1: w.x1 }));
@@ -16588,7 +16642,7 @@ export {
   sniffFile, classifyPdfText,
   readChord, SECTION_KINDS, sectionKind, waveformPeaks,
   chordOcrSplitRead,
-  PDF_TEXT, pdfPageVectors, pdfScoreLayout, pdfChordPages, _pdfBoxed, _pdfShapeGlyph, _pdfRepairChordWords, _pdfJazzChordFont, _pdfJazzChordWords, _PDF_JAZZ_QUAL, _pdfMeasureAt,
+  PDF_TEXT, pdfPageVectors, pdfScoreLayout, pdfChordPages, _pdfBoxed, _pdfShapeGlyph, _pdfRepairChordWords, _pdfJazzChordFont, _pdfJazzSplitFonts, _pdfJazzChordWords, _PDF_JAZZ_QUAL, _pdfMeasureAt,
   SCORE_LINK, unrollRepeatOrder, scorePartNotes, scoreLinkParts, scoreHarmonyGrid, linkBeatDTW, linkJumpDTW, linkFormBlocks, linkOrderFromPath, linkOrderOpts, linkScoreToAudio, _linkEvenHolds, linkSecToQ, linkQToSec,
   analyzeAudioWithScore, linkedChartScore, sheetChordsOnLink, _barChordSigs, snapSectionsToChanges, applySectionOverrides, SCORE_TAB, SCORE_TAB_FOLLOW, scoreTabNotes, scoreInformedTab, _crnnPeak, _scoreTabTuning, _validPins, _pinnedShape, STEM_COMPARE, scorePartRole, matchStemsToParts, compareStemsToScore, _partNotesSec, _GM_DRUM_CLASS, LYRIC_ASSIGN, _lyricChunks, _hyphenate, assignLyricText, _gpLyrics, _extendOverTies, _assignLyricLines, _gpifTrackTuning, _gpifLyrics, _beatLyricSyllables, _musicXmlLyrics, lyricPassOrder, scoreInPassOrder, _sheetScore, scoreLyricSyllables, lyricMapFromSyllables, scoreQToSec, linkedLyricMap, lyricMapToText, scoreLinkPriorGrid, _harmonyOfParts, _scorePriorBonus, _sameChordClass, _linkFeat, _linkBeatGrids,
   makeMask,

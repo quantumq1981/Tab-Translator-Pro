@@ -157,3 +157,14 @@ The builder joins the text font's root / quality / slash bass with the music fon
 against the hand-read Beginnings key (96 / 96 chords). Split (fixed before any result): dev = Beginnings, Shining
 Star, Sweet Thing, Soul Vaccination; test = September, Why Can't We Be Friends, Think (Soul With A Capital S left out:
 its D roots are not in the text layer).
+
+## A digital fake book as exact truth: the Django Fakebook (2026-12-24)
+
+Its chords are text in Sibelius' Inkpen2Chords font, so 239 pages give 7,992 exact names + boxes with no hand labelling.
+Pages, crops and `chords.json` stay out of the repo (the owner's private copy).
+```
+python3 inkpen_truth.py <book.pdf> <out dir> [first last]   # PyMuPDF: page PNGs + chords.json
+ORT_WEB=… PNGJS_FROM=… node bench_boxes.mjs <chords.json> <pages dir> <printed.onnx>,<hand.onnx> --split train|val|test
+```
+Split = blocks of 8 pages (every 5th block test, the next validation); pages on a block edge are left out of both, so no
+song sits on two sides. `ENGINE=<engine.tsx>` runs another engine as the "before" row.

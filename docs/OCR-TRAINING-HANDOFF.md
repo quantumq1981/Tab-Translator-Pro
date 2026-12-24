@@ -255,3 +255,26 @@ The gate's Berklee test pages are not in this container.
   (the hard boxes were left out, and the drafts came from this reader), but it means a retrain on these pages can only add
   a little on this book. Misreads found among the confident reads: F/A read F/Ab, B7b9(#9) read B7b9(b9), (G7) read G7).
 - **Not done:** a retrain with these labels.
+
+### Django Fakebook: exact truth, and a layout bug it exposed (2026-12-24)
+
+`inkpen_truth.py` + `bench_boxes.mjs` (README) read a born-digital fake book: 7,992 chords with exact boxes, ~5,500 of
+them in the train blocks. The first run read only half of it, and the loss was the LAYOUT, not the reader:
+1. a letter taller than 4 staff spaces was never kept (this book prints letters up to 4.7 spaces tall). The limit is now 5.2, but only over a staff whose median letter is ≥ 2.8 spaces;
+2. the flat foot of a big "D" or "G" was taken for a tuplet bracket. A bracket's line must now also be ≥ 0.7 × the
+   box's height.
+
+Test blocks (36 pages, 1,114 chords; decided before the read, then re-scored with one box answering for one chord), before → after:
+
+| reader | box found | chord right | precision |
+|---|---|---|---|
+| printed | 72.4 → 93.9 | 53.7 → **82.4** | 77.5 → 89.1 |
+| hand-copied | 72.7 → 94.3 | 58.8 → **85.9** | 81.7 → 89.5 |
+
+60 sample pages of 12 other books (no truth, before and after compared; the gains checked by eye): 1,101 → 1,112 chords read; the gains are
+mostly real chords, one is a boxed rehearsal "B" read as Gb (0.56, so it lands in To check). Raising the height limit
+for every page was tried first and moved chords in ordinary scanned books — hence the condition. The rendered corpus and
+the Berklee / Real Pop pages were NOT re-run (not in that container): run them before the next retrain.
+
+**Not retrained.** The gate needs the Berklee and Real Pop pages. What a retrain on the Django train blocks would aim at:
+hand-copied `D-7` read as `C-7`, printed `Bb7` → `B7` and `Ab7` → `A7`, the `o7` forms.

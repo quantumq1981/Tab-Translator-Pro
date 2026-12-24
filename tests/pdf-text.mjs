@@ -344,6 +344,27 @@ expect(rot.items.length === 0, "rotated text is skipped");
   expect(JSON.stringify(CJ) === JSON.stringify(want), `jazz font: chords rebuilt and barred (${JSON.stringify(CJ)})`);
   expect(!RJ.pages[0].layout.tokens.some((t) => /Funky|Jazz/.test(t.text)), "jazz font: other words in the chord font are not chords");
   expect(RJ.pages[0].reads.every(Boolean), "jazz font: nothing left unread");
+  // the same chart printed through a driver that cut the chord font in two: roots in one font (two chords joined in one
+  // item), qualities in another that also holds a word of text; a note's sharp sits right after "a/b"
+  {
+    const Q = page(), rt = (s, x, y, w = 1 * sp * [...s].length) => Q.text(s, x, y, 2 * sp, w, "fRoots"), ql = (s, x, y) => Q.text(s, x, y, 1.5 * sp, 0.7 * sp * [...s].length, "fQuals");
+    const edges = [50, 200, 350, 500, 650];
+    for (const top of [120, 260]) {
+      [0, 8, 16, 24, 32].forEach((dy) => Q.line(50, top + dy, 650, top + dy));
+      for (const x of edges) Q.line(x, top, x, top + 32);
+    }
+    const b1 = 120 - 1.5 * sp, b2 = 260 - 1.5 * sp, up = 0.35 * sp;
+    ql("Bright", 60, 60);
+    rt("c", 60, b1, 8); ql("Maj7", 68, b1 - up); rt("f", 210, b1, 8); Q.text("#", 219, b1 - up, 2.6 * sp, 4, "fMaestro"); ql("m7", 225, b1 - up);
+    rt("g/a a/b", 360, b1, 100); Q.text("#", 468, b1 - up, 1.9 * sp, 6, "fText"); Q.text("Play it straight", 60, 90, 1.9 * sp, 90, "fText"); rt("e", 510, b1, 8); ql("m7", 518, b1 - up);
+    rt("c", 540, b1, 8); Q.text("#", 549, b1 - up, 2.6 * sp, 4, "fMaestro"); ql("m7(", 555, b1 - up); Q.text("b", 573, b1 - up, 1.5 * sp, 2, "fMaestro2"); ql("5", 576, b1 - up); ql(")", 582, b1 - up);   // a quality in pieces
+    rt("a", 60, b2, 8); ql("m7", 68, b2 - up); rt("d", 210, b2, 8); ql("7", 218, b2 - up); rt("g", 360, b2, 8); ql("7(", 368, b2 - up); Q.text("#", 377, b2 - up, 1.5 * sp, 3, "fMaestro2"); Q.text("9", 381, b2 - up, 1.5 * sp, 4, "fNine"); ql(")", 385, b2 - up); ql("3", 226, b2 + 0.8 * sp); rt("b", 510, b2, 8); Q.text("#", 519, b2 - up, 2.6 * sp, 4, "fMaestro");
+    const W = Q.vec(), RS = E.pdfChordPages([W]), CS = RS.pages[0] ? chords(RS.pages[0]) : null;
+    const sf = E._pdfJazzSplitFonts([W]);
+    expect(E._pdfJazzChordFont([W]) === null && sf && sf.root === "fRoots" && sf.quals.has("fQuals"), "split jazz font: roots and qualities found in two fonts");
+    expect(JSON.stringify(CS) === JSON.stringify({ 1: ["Cmaj7"], 2: ["F#m7"], 3: ["G/A", "A/B"], 4: ["Em7", "C#m7b5"], 5: ["Am7"], 6: ["D7"], 7: ["G7#9"], 8: ["B"] }), `split jazz font: chords rebuilt, "A/B" and "B" take no note's sharp (${JSON.stringify(CS)})`);
+    expect(E._pdfJazzSplitFonts([V1]) === null && E._pdfJazzSplitFonts([V]) === null, "split jazz font: off for a UG page and for a page whose one font holds both");
+  }
   // a MuseScore / UG page (capital roots) never switches it on
   expect(E._pdfJazzChordFont([V1]) === null, "jazz font: off for a UG page");
 }
