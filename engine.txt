@@ -7894,7 +7894,8 @@ function _songChordPass(r, base, samples, sampleRate) {
     const m = /^([A-G][#b]?)(.*)$/.exec(e.symbol.replace(/\/[A-G][#b]?$/, "")); if (!m) continue;
     const n = NOTE_SHARP[names.indexOf(m[1])] + m[2]; share.set(n, (share.get(n) || 0) + e.durSec / T);
   }
-  const q = transcribeChordsV2(samples, sampleRate, { ...base, _songChords: share });
+  base._songChords = share;                                    // on base, so a later pass (_consistentPass) keeps it
+  const q = transcribeChordsV2(samples, sampleRate, base);
   return q.events.length ? { ...q, evidence: r.evidence, adapted: r.adapted } : r;
 }
 
