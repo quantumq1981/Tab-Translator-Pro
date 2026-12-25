@@ -43,6 +43,7 @@ const STORE_URL = new URL("./split-store.js" + BUILD_QS, import.meta.url).href;
 let _worker = null, _seq = 0;
 const _pending = new Map();
 let _job = null;                                   // the split this page is running (or an unsaved one nobody has collected yet)
+let _stoppedAt = 0;                                // when a split was last stopped here: its lock is let go a moment later
 let _storeMod = null;
 const store = () => _storeMod || (_storeMod = import(/* @vite-ignore */ STORE_URL).catch((e) => { _storeMod = null; throw e; }));
 const splitRoot = async () => navigator.storage.getDirectory();
@@ -89,7 +90,7 @@ export function cancelStems() {
   const w = _worker;
   if (!w || !_pending.size) return false;
   try { w.terminate(); } catch (_) { /* already gone */ }
-  _worker = null;
+  _worker = null; _stoppedAt = Date.now();
   const err = new Error("stem separation cancelled"); err.cancelled = true;
   _pending.forEach((p) => p.reject(err)); _pending.clear();
   return true;
@@ -177,7 +178,8 @@ async function scan({ isCurrent, onResult }) {
     const on = () => { if (document.visibilityState !== "hidden") { document.removeEventListener("visibilitychange", on); go(); } };
     document.addEventListener("visibilitychange", on);
   });
-  return S.settleScan({ scan: async () => (_pending.size ? { state: "mine" } : S.scanSplit({ root: splitRoot, locks: splitLocks() })), whenVisible, isCurrent, onResult });
+  return S.settleScan({ scan: async () => (_pending.size ? { state: "mine" } : S.scanSplit({ root: splitRoot, locks: splitLocks() })), whenVisible, isCurrent,
+    onResult: (r) => { if (r.state !== "running" || Date.now() - _stoppedAt > 4000) onResult(r); } });
 }
 
 try {

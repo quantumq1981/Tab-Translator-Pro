@@ -3511,9 +3511,9 @@ Plus stages in the chip (analysing the audio → loading the model → starting 
 **Device check remaining:** Find bar 1 on the iPhone; if it still dies, the crash-rail message names the stage.
 
 The split is now the peak: the compact SCNet working set (~650 MB) plus the page (decoded song, analysis copies,
-the growing 16-bit stems). Next levers if a phone still dies there: stream finished blocks to the page while
-splitting (the worker would no longer hold whole stems), and drop the page's own float copy of the decoded song
-during the split. **Device check remaining:** re-run Adelaide on the iPhone.
+the growing 16-bit stems — on the device, not in memory, since 2026-12-25: "Splits that survive", ~215 MB less for a
+4-minute song late in the split). Next lever if a phone still dies there: drop the page's own float copy of the decoded
+song during the split. **Device check remaining:** re-run Adelaide on the iPhone.
 
 ## Workbench — the TTP audit work orders WO-1 … WO-7 + quick wins (2026-11-03 → 04)
 

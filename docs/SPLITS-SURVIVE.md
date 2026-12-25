@@ -52,7 +52,8 @@ from the saved song instead of joining two versions in one track.
 - `tests/bench/splitsurvive-e2e.mjs`: the real app at 390 / 820 / 1366 px, with a tab that is really crashed. `--real 1` uses the real runtime and model.
 - `tests/bench/deployed-e2e.mjs`: a real 3 s split, saved, on the site as deployed.
 
-MEMROW
+**Memory** (largest browser process, 4-minute song, iPhone settings, three runs each from a clean start, WITHOUT the AI model's own ~650 MB, which is the same in both): in the last
+quarter of the split 806 → **590 MB**, peak 959 → **823 MB**. The worker no longer holds the song and the tracks; the page loads them after it has ended.
 
 ## Limits
 

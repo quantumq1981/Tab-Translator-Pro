@@ -86,6 +86,10 @@ const SR = 44100, n = SR * 2, L = Int16Array.from({ length: n }, (_, i) => 12000
 
   const p4 = W.TTP_STEM_MODEL(null, null, 0, { ...cb("h"), resume: true }); await tick(); const w4 = made.at(-1); expect(w4.sent[0].resume === true && !w4.sent[0].left, "resume needs no song");
   expect(W.TTP_STEM_CANCEL() === true && w4.dead, "stopping ends the worker"); const e4 = await throws(() => p4); expect(e4 && e4.cancelled === true && W.TTP_SPLIT.attach(cb("i")) === null, "…and says it was stopped");
+  { // the browser takes a moment to release the lock of a worker that was just ended: that is not "another tab"
+    locks.hold(S.SPLIT_LOCK); const got = []; const t = setTimeout(() => locks.free(S.SPLIT_LOCK), 300);
+    const end = await W.TTP_SPLIT.scan({ isCurrent: () => true, onResult: (r) => got.push(r.state) }); clearTimeout(t); expect(end.state === "complete" && got.join() === "complete", `right after Pause the panel never says another tab is splitting (${got})`);
+  }
   const p5 = W.TTP_STEM_MODEL(fl, fl, SR, cb("k")); await tick(); made.at(-1).onerror({ message: "boom" }); expect(/boom/.test((await throws(() => p5)).message) && W.TTP_SPLIT.attach(cb("l")) === null, "a crashed worker ends the job with its message");
   expect(/no audio/.test((await throws(() => W.TTP_STEM_MODEL(null, null, SR, {}))).message), "no song and nothing to resume is still refused");
   const o = await W.TTP_SPLIT.open(); expect(o.name === "Song.mp3" && o.stems.other[1][7] === R[7], "a saved split opens without its song"); await W.TTP_SPLIT.remove(); expect((await W.TTP_SPLIT.scan({ isCurrent: () => true, onResult: () => {} })).state === "none", "…and can be deleted");
