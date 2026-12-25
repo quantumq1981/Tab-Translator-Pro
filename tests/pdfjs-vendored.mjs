@@ -100,7 +100,7 @@ section("load-time rails (perf audit 2026-11-26)");
   expect(/<script defer src="\.\/vendor\/react-18\.3\.1\/react\.production\.min\.js"><\/script>/.test(html) && /<script defer src="\.\/vendor\/react-18\.3\.1\/react-dom\.production\.min\.js"><\/script>/.test(html), "React loads with defer (never blocks the parser / first paint)");
   expect(head.indexOf("#boot {") < head.indexOf("react.production.min.js"), "the splash CSS comes before every script");
   expect(!/<script(?![^>]*\b(?:defer|async|type="module"))[^>]*\bsrc=/.test(html), "no parser-blocking external script in index.html");
-  const glue = ["note-model.js", "guitar-model.js", "drum-model.js", "chord-ocr-model.js", "beat-model.js"];
+  const glue = ["note-model.js", "guitar-model.js", "drum-model.js", "chord-net.js", "chord-ocr-model.js", "beat-model.js"];
   expect(glue.every((f) => html.includes(`<script type="module" async src="./${f}"></script>`)), "click-time model glue is async (it never holds up the boot module)");
   // stem-model.js / tab-view.js install globals the UI reads DURING RENDER, so they must run before the app mounts
   expect(["stem-model.js", "tab-view.js"].every((f) => html.includes(`<script type="module" src="./${f}"></script>`)), "render-time glue (stem defaults, tab viewer) stays ordered before the boot module");

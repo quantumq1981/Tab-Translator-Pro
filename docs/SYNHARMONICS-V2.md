@@ -435,3 +435,53 @@ The dev recordings were split with the app's own low-memory SCNet (`tests/bench/
 The repair of the split charts holds (+11 root, +10 majmin, +7 sevenths). **The dev gain over the unsplit record does not**: ±1–2 points either
 way, and sevenths are lower, not higher. Splitting is for getting the parts, not for better chords; the Audio panel no longer says otherwise.
 (The bench passes the record as `mix`; the app sums the four stems.)
+
+## 13. A trained chord model as a second listener (2026-12-25)
+
+Tuning the hand-built decoder on real records had flattened out (§11, §12). A small published network, run on the device, moved every number.
+
+**The model.** Fold 0 of Jiang, Chen, Li & Xia, *Large-Vocabulary Chord Transcription via Chord Structure Decomposition* (ISMIR 2019; MIT, via the
+PyPI package lv-chordia 1.1.0): a CNN + BLSTM, 466 k parameters, **1.9 MB** as fp32 ONNX (`scripts/chord_net_export.py`, equal to PyTorch to 4e-5,
+byte-reproducible). Per ~23 ms frame it gives the probability of every triad, bass note, 7th, 9th, 11th and 13th. The checkpoint is a legacy pickle; the
+script reads it as data with its own restricted reader, never `torch.load`.
+
+**How it is used** (engine: `chordNetCqt` → `chordModelFromAudio` → `analyzeAudioChords({ chordModel })`): each beat's score for a chord = our own evidence
++ `CHORD_MODEL.weight` 0.03 × the model's mean log-probability of that chord's parts. The beats, HMM, repetition, vocabulary, key and review list stay ours, so
+every setting and export works as before. A full record then uses `changePenalty` 0.6 and `temperature` 0.15 (`FULL_RECORD.withModel`). Without `chordModel`
+the engine is byte-identical to before. Front end = librosa's `hybrid_cqt` in plain JS (mean difference < 0.01 % on two songs; < 1 s a song); the panel's 16 kHz buffer is enough.
+
+**Held-out songs** (`realpairs.mjs --split test --variants chart,net,split,splitNet`, 26 recordings, 25 songs, Pro names). Settings frozen on dev, this configuration read
+once. The split itself was read for §10–§12, so by the repo's rule the row is **test (seen)**; no choice was ever made on it.
+
+| test (seen) | root | majmin | sevenths | exact notes | bass | seg |
+|---|---|---|---|---|---|---|
+| chance | 8.2 | 2.7 | 1.0 | 0.6 | 8.4 | 20.5 |
+| majority (Dm7) | 8.9 | 5.1 | 5.1 | 4.9 | 10.1 | 11.9 |
+| the record, before | 66.6 | 56.8 | 37.4 | 35.2 | 67.4 | 67.8 |
+| **the record, with the model** | **71.5** | **67.7** | **50.3** | **44.3** | **73.8** | **72.6** |
+| Full band chart of a split, before | 67.6 | 58.2 | 35.7 | 34.3 | 66.9 | 66.9 |
+| **Full band chart, with the model** | **72.2** | **68.4** | **48.8** | **43.0** | **74.4** | **72.9** |
+
+majmin per song +10.6 ± 2.6: 21 songs better, 1 worse. Dev (tuned on), same rows: record 67.3 / 61.3 / 48.5 → 72.6 / 68.7 / 54.4; split 66.8 / 62.1 / 50.8 → 72.2 / 68.2 / 55.4.
+
+**Songs it may have learned from.** It was trained on 1,217 annotated songs. By title in the public Billboard index, plus the Beatles: 25 or 6 to 4, Birthday, Chain Of Fools, Come
+Together (dev); Brandy, Easy, Make Me Smile (test). Its list holds codes, not titles, so there may be more. Without those: test 67.0 / 56.2 / 35.5 → **72.2 / 68.1 / 49.8**, dev
+65.2 / 62.2 / 50.5 → 70.8 / 69.9 / 57.4. The gain does not come from them.
+
+**Isolated instruments** (rendered dev stems, `run.mjs --variants v2chart,v2net`, majmin): clean 81.6 → 83.9 · noise 80.7 → 82.8 · room 76.5 → 81.8 · +40 ¢ 83.1 → 85.0 · drum + bass bleed 73.0 → 71.5. Mean
+root +1.1, majmin +2.0, bass −1.4. So it is used for every chord reading in the Audio panel, not only full records.
+
+**Percentages.** Dev: 81 % shown where the root is right 75 % (gap 10 points, 14 before).
+
+**What the rest of the error is.** Our reading alone and the model alone name the same root 79 % of the time on dev, and there the chart agrees with them 82 % of the time. Wrong roots are mostly a 4th or 5th
+away, i.e. the neighbouring chord. A good part of what is left is therefore the band's chart or its placement (Sunday Morning, one Uptown Funk), not the reader: don't tune against it.
+
+**Measured on dev, not kept:** averaging all five folds (root ±0, majmin −0.4) · averaging three transposed readings (±0.2) · BTC (Park et al. 2019, MIT) instead (root −2.5, sevenths −16) or as well (−1) · any weight 0.02–0.1, 7th / bass /
+extension weights 0–1.5 (all within 1 point) · the model alone, without our own evidence (sevenths −3…−7) · 12 s windows (−0.7 majmin). 23 s windows with 2 s of context equal the whole song at once. Sevenths swing ±4 between equal settings because two songs
+flip between 7 and plain (Chain Of Fools, Moves Like Jagger): don't choose on that column. ChordMini's weights were left out: what they were trained on is not documented.
+
+**Cost.** Node, app runtime, one thread: ~12 s for a 4–5 min song, ~265 MB for the whole process. Headless Chromium: ~6 s for 110 s. **Not tried on a real iPhone.** The evidence is kept per recording, so changing the key, chord names or chord length
+doesn't listen again.
+
+**Not done:** a decode with a linked score still uses our evidence only (it could take the model's too); the score link itself still matches our own chroma.
+

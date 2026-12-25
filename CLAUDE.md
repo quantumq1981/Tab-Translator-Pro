@@ -4977,3 +4977,18 @@ Step 4 of the splitter plan (owner's go-ahead 2026-12-25). Read `docs/SPLITS-SUR
 - Anything that changes the stems' samples goes into `recipeFor` (stem-model-core.js); a saved split with another recipe starts over from the saved song.
 - Tests: `tests/split-{survive,resume,glue}.mjs` (kill after every write; `mock-opfs.mjs`), `bench/splitsurvive-e2e.mjs` (a really crashed tab; `--real 1`), a real split in `bench/deployed-e2e.mjs`.
   **Not tested on a real iPhone / iPad yet.**
+
+## A trained chord model reads along (2026-12-25)
+
+Read `docs/SYNHARMONICS-V2.md` §13 before touching chord reading from audio. Held-out real records: root 66.6 → **71.5**, majmin 56.8 → **67.7**, sevenths 37.4 → **50.3** (21 songs better, 1 worse; the
+same gain without the songs it may have trained on; Full band chart of a split 67.6 / 58.2 → 72.2 / 68.4).
+- **`models/chord-net/chord-net.onnx`** (Jiang et al. ISMIR 2019, MIT, 1.9 MB; `scripts/chord_net_export.py`) → `chord-net.js` → `chord-net-worker.js` → `chord-net-core.js` (the drum model's rails) →
+  `window.TTP_CHORD_MODEL(pcm, sr)` = `{ dt, dim, logp }` → `analyzeAudioChords({ chordModel })`. It is EVIDENCE added to ours per beat (`CHORD_MODEL.weight` 0.03), never a replacement: beats, HMM, vocabulary,
+  key, review list and exports stay the engine's. No `chordModel` → byte-identical to before.
+- Engine: `chordNetCqt` (= librosa `hybrid_cqt`, fixture `tests/fixtures/chord-net-cqt.json`), `chordNetWindows` (23 s + 2 s context), `chordNetTuning`, `chordModelLogp`, `_chordModelScore`. A new chord quality needs a row in `CHORD_MODEL.suffix` (the
+  test fails without it).
+- UI: 🎯 Chord model switch (`ttp:chordModel`, default on; Audio panel + stems). Kept per recording (`ref.current.chordModel.src === ds`, `heardBy`), so re-reads don't listen again. Skipped or failed → the built-in reading, and it says so.
+  In `chartsFromStems` only the Full band chart takes it. A linked-score decode doesn't use it yet.
+- Measured and not kept (§13): five-fold average, transposed averaging, BTC, other weights. Where our reading and the model agree, the band's chart agrees 82 % of the time: much of the rest is the chart or its placement. Don't tune on the sevenths column (two songs swing it ±4).
+- Legacy `.pt` / `.sdict` pickles: read them as data (the export script's `Reader`), never `torch.load(weights_only=False)`.
+- Tests: `tests/chord-net.mjs` (in `npm test`), `bench/chordmodel-e2e.mjs`, `bench/realpairs.mjs --variants chart,net,split,splitNet [--without "Song,…"]`, `bench/realsweep.mjs` sets with `"net":"<name>"`. **Not tested on a real iPhone.**

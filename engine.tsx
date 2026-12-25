@@ -7133,7 +7133,8 @@ function _trebleWeight(m) { return m <= 40 ? 0 : m >= 52 ? (m > 88 ? Math.max(0.
  * The gate = the share of the log-frequency spectrogram's energy below B2 (~120 Hz): bass guitar + kick. Dev records 0.40–0.95
  * (one thin master 0.10), rendered comping parts ≤ 0.24 (an organ), isolated vocals ≤ 0.001. Repetition needs a whole song, so
  * clips under `minSec` keep the ordinary settings, and so does a decode that already has a score as evidence. */
-const FULL_RECORD = { lowMidi: 47, lowShare: 0.3, minSec: 90, decode: { changePenalty: 0.5, repetition: true, threshold: 0.75, songPrior: 0.1, temperature: 0.1 } };
+const FULL_RECORD = { lowMidi: 47, lowShare: 0.3, minSec: 90, decode: { changePenalty: 0.5, repetition: true, threshold: 0.75, songPrior: 0.1, temperature: 0.1 } ,
+  withModel: { changePenalty: 0.6, temperature: 0.15 } };           // with the trained chord model's evidence added (opts.chordModel)
 function isFullRecord(fr) {
   const f = fr && fr.frames;
   return !!(f && f.length && fr.lowShare >= FULL_RECORD.lowShare && f[f.length - 1].t - f[0].t >= FULL_RECORD.minSec);
@@ -7289,6 +7290,143 @@ function chordStatesV2(opts = {}) {
     }
   }
   return states;
+}
+
+/* A TRAINED CHORD MODEL as evidence (opts.chordModel; without it nothing here runs). The model is a small network
+ * trained on annotated records (models/chord-net) that says, per ~23 ms frame, how likely every triad, bass note and
+ * extension is. `chordModel` = { dt, dim, logp } — log-probabilities per head, frame k centred at k·dt (chordModelLogp).
+ * Heads (chord-structure decomposition, Jiang et al. 2019): triad 73 = none, then maj min sus4 sus2 dim aug × 12 roots ·
+ * bass 13 = none, C…B · 7th 4 = none 7 ♭7 𝄫7 · 9th 4 = none 9 ♯9 ♭9 · 11th 3 = none 11 ♯11 · 13th 3 = none 13 ♭13. */
+const CHORD_MODEL = { heads: [73, 13, 4, 4, 3, 3], floor: -9, weight: 0.03, chroma: 1, bass: 1, seventh: 1, ext: 0.5,
+  /* a chord quality → [triad, 7th, 9th, 11th, 13th] class; a power chord has no triad class (−1: the mean of maj and min, so it wins only where the 3rd is undecided) */
+  suffix: { "": [0, 0, 0, 0, 0], m: [1, 0, 0, 0, 0], 7: [0, 2, 0, 0, 0], maj7: [0, 1, 0, 0, 0], m7: [1, 2, 0, 0, 0], "m7♭5": [4, 2, 0, 0, 0], dim: [4, 0, 0, 0, 0], dim7: [4, 3, 0, 0, 0],
+    sus4: [2, 0, 0, 0, 0], "7sus4": [2, 2, 0, 0, 0], sus2: [3, 0, 0, 0, 0], aug: [5, 0, 0, 0, 0], 6: [0, 0, 0, 0, 1], m6: [1, 0, 0, 0, 1], add9: [0, 0, 1, 0, 0], "m(maj7)": [1, 1, 0, 0, 0],
+    "6/9": [0, 0, 1, 0, 1], 9: [0, 2, 1, 0, 0], m9: [1, 2, 1, 0, 0], maj9: [0, 1, 1, 0, 0], "7♭9": [0, 2, 3, 0, 0], "7♯9": [0, 2, 2, 0, 0], m11: [1, 2, 0, 1, 0], 5: [-1, 0, 0, 0, 0] } };
+/* The network's raw outputs [frames × 100] → log-probabilities per head, floored (one sure-but-wrong frame must not veto a chord). */
+function chordModelLogp(logits, dt, opts = {}) {
+  const dim = CHORD_MODEL.heads.reduce((a, b) => a + b, 0), n = Math.floor(logits.length / dim), out = new Float32Array(n * dim), floor = opts.floor != null ? opts.floor : CHORD_MODEL.floor;
+  for (let i = 0; i < n; i++) {
+    let o = i * dim;
+    for (const h of CHORD_MODEL.heads) {
+      let mx = -Infinity; for (let k = 0; k < h; k++) if (logits[o + k] > mx) mx = logits[o + k];
+      let z = 0; for (let k = 0; k < h; k++) z += Math.exp(logits[o + k] - mx);
+      const lz = mx + Math.log(z);
+      for (let k = 0; k < h; k++) out[o + k] = Math.max(floor, logits[o + k] - lz);
+      o += h;
+    }
+  }
+  return { dt, dim, logp: out };
+}
+/* The model's score for every decoder state (+ no chord, last) over one segment: the mean log-probability of its parts. */
+function _chordModelScore(model, t0, t1, states, opts) {
+  const { dt, dim, logp } = model, n = logp.length / dim, S = states.length, out = new Float64Array(S + 1);
+  let a = Math.max(0, Math.ceil(t0 / dt)), b = Math.min(n, Math.ceil(t1 / dt));
+  if (b <= a) { a = Math.max(0, Math.min(n - 1, Math.round((t0 + t1) / 2 / dt))); b = a + 1; }
+  if (b > n || !(n > 0)) return null;
+  const m = new Float64Array(dim);
+  for (let i = a; i < b; i++) for (let k = 0, o = i * dim; k < dim; k++) m[k] += logp[o + k];
+  for (let k = 0; k < dim; k++) m[k] /= b - a;
+  const W = (k) => (opts["model" + k[0].toUpperCase() + k.slice(1)] != null ? opts["model" + k[0].toUpperCase() + k.slice(1)] : CHORD_MODEL[k]), wB = W("bass"), w7 = W("seventh"), wE = W("ext");
+  for (let s = 0; s < S; s++) {
+    const st = states[s], c = CHORD_MODEL.suffix[st.quality.suffix] || CHORD_MODEL.suffix[""], tri = (q) => m[1 + q * 12 + st.root];
+    out[s] = (c[0] < 0 ? (tri(0) + tri(1)) / 2 : tri(c[0])) + wB * m[74 + st.bassPc] + w7 * m[86 + c[1]] + wE * (m[90 + c[2]] + m[94 + c[3]] + m[97 + c[4]]);
+  }
+  out[S] = m[0] + wB * m[73] + w7 * m[86] + wE * (m[90] + m[94] + m[97]);
+  return out;
+}
+
+/* ---- the chord network's front end and runner (models/chord-net, scripts/chord_net_export.py) ----
+ * Input: constant-Q magnitudes, 36 bins an octave, one frame per 512 samples at 22.05 kHz — librosa's `hybrid_cqt`, which the
+ * network was trained on (checked against it: tests/fixtures/chord-net-cqt.json). Two parts, as there:
+ *  - bins whose filter is longer than 512 samples: |Σ y·conj(w)|·√L with an L1-normalised Hann wavelet w of length L = Q·sr/f,
+ *    computed octave by octave on a signal halved each time, so every octave needs only a 512-point FFT;
+ *  - the top bins: magnitude filters over a 1024-point Hann spectrogram ("pseudo" constant-Q).
+ * The grid is moved by the recording's own tuning (opts.tuningCents, nnlsChromagram's estimate). */
+const CHORD_NET = { sr: 22050, hop: 512, bins: 252, dim: 100, first: 18, total: 288, bpo: 36, fmin: 23.124651419477154, window: 1000, context: 100 };
+const _halfBand = (() => { let h = null; return () => {        // 47-tap Kaiser half-band: flat to 0.11 of the input rate, −90 dB from 0.39
+  if (h) return h;
+  const M = 23, b = 9, i0 = _besselI0(b); h = new Float64Array(2 * M + 1);
+  let sum = 0; for (let i = -M; i <= M; i++) { const x = i / 2, v = (i ? Math.sin(Math.PI * x) / (Math.PI * x) : 1) * 0.5 * _besselI0(b * Math.sqrt(1 - (i / (M + 1)) ** 2)) / i0; h[i + M] = v; sum += v; }
+  for (let i = 0; i < h.length; i++) h[i] /= sum;
+  return h;
+}; })();
+function _halve(x) {
+  const h = _halfBand(), M = (h.length - 1) / 2, n = Math.ceil(x.length / 2), y = new Float32Array(n), N = x.length;
+  for (let i = 0; i < n; i++) {
+    const c = 2 * i; let a = h[M] * x[c];
+    if (c >= M && c + M < N) for (let j = 1; j <= M; j += 2) a += h[M + j] * (x[c - j] + x[c + j]);   // the even taps of a half-band are 0
+    else for (let j = 1; j <= M; j += 2) a += h[M + j] * ((c >= j ? x[c - j] : 0) + (c + j < N ? x[c + j] : 0));
+    y[i] = a;
+  }
+  return y;
+}
+/* librosa's wavelet for one frequency, centred in n points → its spectrum over bins 0…n/2 (the smallest 1 % of it dropped, as there). */
+function _cqWavelet(f, sr, L, n) {
+  const re = new Float64Array(n), im = new Float64Array(n), a = Math.floor(-L / 2), len = Math.ceil(Math.floor(L / 2) - a), at = (n - len) >> 1;
+  let l1 = 0; for (let i = 0; i < len; i++) l1 += 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / len);
+  for (let i = 0; i < len; i++) { const w = (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / len)) / l1, ph = (2 * Math.PI * f * (a + i)) / sr; re[at + i] = w * Math.cos(ph); im[at + i] = w * Math.sin(ph); }
+  _fft(re, im);
+  const half = n / 2 + 1, mag = Array.from({ length: half }, (_, k) => Math.hypot(re[k], im[k])), sorted = mag.slice().sort((x, y) => x - y), tot = mag.reduce((x, y) => x + y, 0);
+  let acc = 0, thr = 0; for (const v of sorted) { acc += v; if (acc / tot >= 0.01) { thr = v; break; } }
+  let k0 = 0, k1 = half - 1; while (k0 < half && mag[k0] < thr) k0++; while (k1 > k0 && mag[k1] < thr) k1--;
+  const on = mag.map((v) => v >= thr);
+  return { k0, re: Float64Array.from({ length: k1 - k0 + 1 }, (_, i) => (on[k0 + i] ? re[k0 + i] : 0)), im: Float64Array.from({ length: k1 - k0 + 1 }, (_, i) => (on[k0 + i] ? im[k0 + i] : 0)), mag: Float64Array.from({ length: k1 - k0 + 1 }, (_, i) => (on[k0 + i] ? mag[k0 + i] : 0)) };
+}
+/* The spectra of frames k·hop (centred, zeros outside), two real frames per complex FFT: visit(frame, re, im, sign) sees frame's bin b as
+ * (re[b] ± …) — unpacked into the scratch arrays given to it. */
+function _eachSpectrum(x, n, hop, T, win, visit) {
+  const re = new Float64Array(n), im = new Float64Array(n), half = n / 2 + 1, ar = new Float64Array(half), ai = new Float64Array(half), br = new Float64Array(half), bi = new Float64Array(half), N = x.length;
+  for (let t = 0; t < T; t += 2) {
+    const s0 = t * hop - n / 2, s1 = s0 + hop, two = t + 1 < T;
+    for (let i = 0; i < n; i++) { const w = win ? win[i] : 1, p = s0 + i, q = s1 + i; re[i] = p >= 0 && p < N ? x[p] * w : 0; im[i] = two && q >= 0 && q < N ? x[q] * w : 0; }
+    _fft(re, im);
+    for (let k = 0; k < half; k++) { const j = (n - k) & (n - 1); ar[k] = (re[k] + re[j]) / 2; ai[k] = (im[k] - im[j]) / 2; br[k] = (im[k] + im[j]) / 2; bi[k] = (re[j] - re[k]) / 2; }
+    visit(t, ar, ai); if (two) visit(t + 1, br, bi);
+  }
+}
+/* PCM → { cqt: Float32Array [T × 252], frames }. */
+function chordNetCqt(samples, sampleRate, opts = {}) {
+  const C = CHORD_NET, y0 = sampleRate === C.sr ? samples : resampleTo(samples, sampleRate, C.sr), T = Math.floor(y0.length / C.hop) + 1, out = new Float32Array(T * C.bins);
+  const f0 = C.fmin * Math.pow(2, (opts.tuningCents || 0) / 1200), Q = 1 / Math.tanh(Math.LN2 / C.bpo), freq = (k) => f0 * Math.pow(2, k / C.bpo), last = C.first + C.bins;
+  let split = 0; while (split < C.total && (Q * C.sr) / freq(split) > C.hop) split++;                       // the first bin whose filter fits 512 samples
+  let x = y0;
+  for (let oct = 0, hi = split; hi > C.first; oct++, hi -= C.bpo) {
+    x = _halve(x);
+    const sr = C.sr / Math.pow(2, oct + 1), hop = C.hop / Math.pow(2, oct + 1), n = 512, F = [];
+    for (let k = Math.max(C.first, hi - C.bpo); k < Math.min(hi, last); k++) { const L = (Q * sr) / freq(k), w = _cqWavelet(freq(k), sr, L, n); F.push({ ...w, at: k - C.first, g: Math.sqrt((Q * C.sr) / freq(k)) / n }); }
+    if (F.length) _eachSpectrum(x, n, hop, T, null, (t, re, im) => {
+      for (const f of F) { let a = 0, b = 0; for (let i = 0, k = f.k0; i < f.re.length; i++, k++) { a += f.re[i] * re[k] - f.im[i] * im[k]; b += f.re[i] * im[k] + f.im[i] * re[k]; } out[t * C.bins + f.at] = f.g * Math.hypot(a, b); }
+    });
+  }
+  const n = 1024, win = Float64Array.from({ length: n }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / n)), F = [];
+  for (let k = Math.max(split, C.first); k < last; k++) { const L = (Q * C.sr) / freq(k), w = _cqWavelet(freq(k), C.sr, L, n); F.push({ ...w, at: k - C.first, g: L / n / Math.sqrt(n) }); }
+  const mag = new Float64Array(n / 2 + 1);
+  if (F.length) _eachSpectrum(y0, n, C.hop, T, win, (t, re, im) => {
+    for (let k = 0; k < mag.length; k++) mag[k] = Math.sqrt(re[k] * re[k] + im[k] * im[k]);
+    for (const f of F) { let a = 0; for (let i = 0, k = f.k0; i < f.mag.length; i++, k++) a += f.mag[i] * mag[k]; out[t * C.bins + f.at] = f.g * a; }
+  });
+  return { cqt: out, frames: T };
+}
+/* The network reads ~23 s at a time (its training length) with ~2 s of context on each side: → [{ from, to, a, b }], read from…to, keep a…b. */
+function chordNetWindows(T, W = CHORD_NET.window, ctx = CHORD_NET.context) {
+  const out = [];
+  for (let a = 0; a < T;) { const from = Math.max(0, Math.min(a - ctx, T - W)), to = Math.min(T, from + W), b = to === T ? T : to - ctx; out.push({ from, to, a, b }); a = b; }
+  return out;
+}
+/* The recording's tuning in cents from ~40 s of its middle, shrunk by how sure the estimate is (as nnlsChromagram does). */
+function chordNetTuning(samples, sampleRate) {
+  const n = Math.min(samples.length, Math.round(40 * sampleRate)), at = (samples.length - n) >> 1, lf = logFreqSpectrogram(samples.subarray(at, at + n), sampleRate, {});
+  return lf.spec.length && lf.tuning === lf.tuning ? lf.tuning * Math.max(0, Math.min(1, (lf.tuningR - 0.15) / 0.35)) : 0;
+}
+/* PCM + `run(cqt, frames) → Promise<Float32Array [frames × 100]>` → the evidence analyzeAudioChords takes as opts.chordModel. */
+async function chordModelFromAudio(samples, sampleRate, run, opts = {}) {
+  const { cqt, frames } = chordNetCqt(samples, sampleRate, { tuningCents: opts.tuningCents != null ? opts.tuningCents : chordNetTuning(samples, sampleRate) }), B = CHORD_NET.bins, D = CHORD_NET.dim, wins = chordNetWindows(frames), logits = new Float32Array(frames * D);
+  for (let i = 0; i < wins.length; i++) {
+    const w = wins[i], y = await run(cqt.subarray(w.from * B, w.to * B), w.to - w.from);
+    logits.set(y.subarray((w.a - w.from) * D, (w.b - w.from) * D), w.a * D);
+    if (opts.onProgress) { try { opts.onProgress(i + 1, wins.length); } catch (_) { /* a listener can't stop the job */ } }
+  }
+  return chordModelLogp(logits, CHORD_NET.hop / CHORD_NET.sr);
 }
 
 /* Emission score per (beat, state). Cosine of the treble chroma to the template, plus
@@ -7740,6 +7878,10 @@ function transcribeChordsV2(samples, sampleRate, opts = {}) {
   const songPen = opts.songPrior && opts._songChords ? states.map((st, k) => (keyPen ? keyPen[k] : 0) - (opts.songPrior / 6) * Math.log((opts._songChords.get(NOTE_SHARP[st.root] + (st.writeQ || st.quality).suffix) || 0) + 0.003)) : null;
   const priors = typeof opts.scorePrior === "function" ? segs.map((s) => _scorePriorBonus(opts.scorePrior(s.t0, s.t1), states, opts)) : null;
   let E = segs.map((s, i) => _emitV2(s, states, opts, keyFit, songPen || keyPen, priors && priors[i]));
+  if (opts.chordModel) {                                         // the trained model's evidence, added to our own (chordModel… above)
+    const wm = opts.modelWeight != null ? opts.modelWeight : CHORD_MODEL.weight, wc = opts.modelChroma != null ? opts.modelChroma : CHORD_MODEL.chroma;
+    E = E.map((e, i) => { const v = _chordModelScore(opts.chordModel, segs[i].t0, segs[i].t1, states, opts); return v ? e.map((x, k) => wc * x + wm * v[k]) : e; });
+  }
   if (typeof opts.tieKeyAt === "function") E = tieChordEvidence(E, segs, gated, opts.tieKeyAt, opts.tieWeight);
   const hm = hmmChordDecode(E, gated, opts);
   const post = hm.post;
@@ -7924,7 +8066,7 @@ function analyzeAudioChordsV2(samples, sampleRate, opts = {}) {
   const bt = opts.beats && opts.beats.length >= 3 ? { beats: opts.beats, bpm: opts.bpm || 0 } : detectBeats(samples, sampleRate, opts);
   const fr = opts._frames || nnlsChromagram(samples, sampleRate, opts);
   const fullRecord = opts.fullRecord != null ? !!opts.fullRecord : opts.changePenalty == null && opts.adaptive !== false && typeof opts.scorePrior !== "function" && isFullRecord(fr);
-  if (fullRecord) opts = { ...FULL_RECORD.decode, _repMemo: {}, ...opts };
+  if (fullRecord) opts = { ...FULL_RECORD.decode, ...(opts.chordModel ? FULL_RECORD.withModel : {}), _repMemo: {}, ...opts };
   const base = { ...opts, beats: bt.beats && bt.beats.length >= 3 ? bt.beats : null, bpm: bt.bpm, _frames: fr };
   /* The user's key: decode ONCE with it (the diatonic prior + the key lock); no guessing. */
   const userKey = _keyOf(opts.key);
@@ -8567,7 +8709,7 @@ function chartsFromStems(stems, sampleRate, opts = {}) {
   }
   if (opts.perStemChords !== false) for (const role of harmonic) {
     if (harmonic.length === 1 && !has("bass")) break;                      // identical to the band chart
-    const r = analyzeAudioChordsV2(S[role], sampleRate, shared);
+    const r = analyzeAudioChordsV2(S[role], sampleRate, { ...shared, chordModel: null });   // the model listened to the whole record, not to this stem
     charts.push({ role, name: STEM_ROLE_NAMES[role], kind: "chords", events: r.events });
   }
   const yinWin = (minF) => { let w = 512; while (w < (2.2 * sampleRate) / minF) w <<= 1; return w; };
@@ -16998,7 +17140,7 @@ export {
   foldToStereo,
   logFreqSpectrogram,
   nnlsChromagram,
-  chordStatesV2,
+  CHORD_MODEL, chordModelLogp, _chordModelScore, CHORD_NET, chordNetCqt, chordNetTuning, chordNetWindows, chordModelFromAudio, chordStatesV2,
   hmmChordDecode,
   repetitionSmooth, tieChordEvidence, linkTieKeyAt, sectionTieKeyAt,
   transcribeChordsV2,

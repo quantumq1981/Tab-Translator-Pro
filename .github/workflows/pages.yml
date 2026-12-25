@@ -107,6 +107,11 @@ jobs:
           cp drum-model.js drum-model-core.js drum-worker.js _site/
           mkdir -p _site/models/oaf-drums
           cp models/oaf-drums/oaf-drums.onnx models/oaf-drums/NOTICE _site/models/oaf-drums/
+          # Trained chord model (chords from a recording): glue + Jiang et al.'s chord-structure network (MIT), fp32 ONNX,
+          # SHA-256 pinned in chord-net-core.js; scripts/chord_net_export.py rebuilds it.
+          cp chord-net.js chord-net-core.js chord-net-worker.js _site/
+          mkdir -p _site/models/chord-net
+          cp models/chord-net/chord-net.onnx models/chord-net/NOTICE _site/models/chord-net/
           # Chord-symbol reader (Scan 📷): glue + our own small CTC recogniser (trained on synthetic chord
           # images, SHA-256 pinned in chord-ocr-core.js; scripts/chord-ocr/ rebuilds it).
           cp chord-ocr-model.js chord-ocr-core.js chord-ocr-worker.js _site/
@@ -140,6 +145,8 @@ jobs:
           grep -q "src=\"./clean-audio.js?v=${BUILD}\"" _site/index.html
           sed -i "s#src=\"./drum-model.js\"#src=\"./drum-model.js?v=${BUILD}\"#" _site/index.html
           grep -q "src=\"./drum-model.js?v=${BUILD}\"" _site/index.html
+          sed -i "s#src=\"./chord-net.js\"#src=\"./chord-net.js?v=${BUILD}\"#" _site/index.html
+          grep -q "src=\"./chord-net.js?v=${BUILD}\"" _site/index.html
           sed -i "s#src=\"./chord-ocr-model.js\"#src=\"./chord-ocr-model.js?v=${BUILD}\"#" _site/index.html
           grep -q "src=\"./chord-ocr-model.js?v=${BUILD}\"" _site/index.html
           sed -i "s#src=\"./beat-model.js\"#src=\"./beat-model.js?v=${BUILD}\"#" _site/index.html

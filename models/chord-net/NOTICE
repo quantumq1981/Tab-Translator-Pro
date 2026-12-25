@@ -1,0 +1,35 @@
+chord-net.onnx — chord evidence per ~23 ms frame (triad on each root, bass note, 7th, 9th, 11th, 13th), converted for in-browser
+inference. Input: [1, T, 252] constant-Q magnitudes, 36 bins an octave, hop 512 at 22.05 kHz (engine.tsx chordNetCqt, equal to
+librosa's hybrid_cqt). Output: [1, T, 100] logits.
+
+Model:          "Large-Vocabulary Chord Transcription via Chord Structure Decomposition", Junyan Jiang, Ke Chen, Wei Li, Gus Xia,
+                ISMIR 2019 — released checkpoint, fold 0 of 5.
+Source:         https://github.com/music-x-lab/ISMIR2019-Large-Vocabulary-Chord-Recognition, as packaged on PyPI: lv-chordia 1.1.0
+                (wheel SHA-256 292241f03e1029e6739ee7a2a91fbe348c25c97b8b3641db76cbef9f9dee0cb0,
+                checkpoint SHA-256 921b42d5d1cf9ce1c0c0e45a74d409b8066e0acec46058ef74e24ee0fb540761). MIT licence, below.
+Training data:  chord annotations of 1,217 songs (per the paper: Isophonics, Billboard, RWC Pop, MARL collections). No audio is included.
+Conversion:     scripts/chord_net_export.py — the inference network only, fp32, opset 17; equal to PyTorch to 4e-5. Unmodified weights.
+
+This file:      SHA-256 b99801996701391b8f030cc8583505f27731af8f0bd5784f9ecd345e18b47ff9
+
+MIT License
+
+Copyright (c) 2023 Music X Lab
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
