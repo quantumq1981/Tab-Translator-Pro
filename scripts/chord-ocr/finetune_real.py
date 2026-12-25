@@ -11,7 +11,7 @@ Usage: finetune_real.py <steps> <out.pt> <base.pt> <train index.json>[,more] <va
   env REAL (0.4: share of real crops in a batch), LR (2e-4), DISTILL (0.5), EXTRA (0.2), RB_SHARE (0.3),
       WEIGHTS ("1,..." sampling weight per train index), HOLD_N (600)
 Nothing here ships; the crops are copies of published pages and stay out of the repo."""
-import copy, json, math, os, random, sys, time
+import copy, json, math, os, random, re, sys, time
 import numpy as np, torch, torch.nn as nn
 from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -30,6 +30,21 @@ def load_index(paths):
             items.append((Image.open(os.path.join(d, it["crop"])).convert("L"), lab))
         sets.append(items)
     return sets
+
+def drop_numbers(real, reader):
+    """Take out the crops labelled "not a chord" that the starting reader reads as a bare number. On the synthetic images a
+    bar number is labelled with its digits (the app re-anchors bars on them): real crops that call a "7" nothing teach the
+    net to stop reading bar numbers (measured 2026-12-25: 92 % → 76 % of them after 500 steps)."""
+    out, n = [], 0
+    with torch.no_grad():
+        for s in real:
+            keep = []
+            for im, lab in s:
+                t = read_one(reader, synth.to_input(im)) if lab == "" else "A"
+                if re.fullmatch(r"[^A-G\d]?\d{1,3}\D?", t): n += 1
+                else: keep.append((im, lab))
+            out.append(keep)
+    return out, n
 
 def light(rng, im):
     """A real crop is already a real page: lighter augmentation than the synthetic images (no added staff line)."""
@@ -88,9 +103,11 @@ def bn_eval(net):
 if __name__ == "__main__":
     steps, out, base, tr, va = int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
     real = load_index(tr); w = [float(v) for v in os.environ.get("WEIGHTS", ",".join("1" * len(real))).split(",")]
+    start = Net(); start.load_state_dict(torch.load(base, map_location="cpu")); start.eval()
+    real, dropped = drop_numbers(real, start)
     vals = [[(synth.to_input(im), lab) for im, lab in s] for s in load_index(va)]
     held = fonts_set(int(os.environ.get("HOLD_N", "600")))
-    print("train real crops", [len(s) for s in real], "val", [len(v) for v in vals], "held-out fonts", len(held), flush=True)
+    print("train real crops", [len(s) for s in real], f"({dropped} bare numbers left out)", "val", [len(v) for v in vals], "held-out fonts", len(held), flush=True)
     def report(tag):
         rs = [score(net, v) for v in vals]; h, _ = score(net, held); bn_eval(net)
         print(f"{tag}  real val {' / '.join(f'{100*a:.1f}%' for a, _ in rs)}  held-out fonts {100*h:.1f}%  {' '.join(rs[0][1][:8])}", flush=True)

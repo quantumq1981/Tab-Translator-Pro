@@ -4908,6 +4908,14 @@ Berklee 87.6 → **90.9**, Django 85.9 → **91.3**, Pop Vol. II 96.4 → 96.9 %
 printed reader is unchanged. `pop_truth.py` now decodes 98.6 % of the Hal Leonard hand-copied chord fonts. Details, page offsets and
 traps: `docs/OCR-TRAINING-HANDOFF.md` (last section). Books stay out of the repo.
 
+### Printed chord reader retrained; chart PDFs keep a slash bass's accidental (2026-12-25)
+
+`chord-ocr.onnx` (SHA-256 `0b1c881f…523b`), Scan's default, trained on real boxes for the first time, printed books included. Test pages, chord right:
+printed books 94.2 → **97.3 %**, Real Pop Vol. II 74 → 96, Django 82 → 92, Berklee 53 → 89. Auto slips on Berklee only (90.9 → 89.0: it now trusts the
+printed reader there). **Gate for this reader:** `scripts/chord-ocr/bench_labels.mjs` on `truth/printed-books-crops.json` must not drop. Keep printed crops
+in any retrain, and lone numbers out (bar numbers are read by the same net). Details: `docs/OCR-TRAINING-HANDOFF.md` (last section).
+Also: a Finale slash chord printed as one item ("d/f" + ♯) read as `D/F`, now `D/F#`; the Scan grammar reads `Asus7`, `Bb+7(#9)`, `Cm(Maj7)`, `AMAJ7`.
+
 ## Splitter compared with Guitar-Piano-Audio-Stem-Extract (2026-12-25)
 
 Read `docs/STEM-SPLITTER-COMPARISON-2026-12-25.md` before touching the splitter; bench `tests/bench/stemcompare/`.

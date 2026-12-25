@@ -24,8 +24,8 @@ export const repo = path.resolve(here, "../..");
 export async function loadEngine(srcPath = path.join(repo, "engine.tsx")) {
   if (!globalThis.DOMParser) globalThis.DOMParser = (await import("@xmldom/xmldom")).DOMParser;
   const tmp = path.join(here, `.engine-${path.basename(srcPath, ".tsx")}.mjs`);
-  // written aside and renamed: benches run several processes at once, and one must never import another's half-written copy
-  fs.writeFileSync(`${tmp}.${process.pid}`, fs.readFileSync(srcPath, "utf8")); fs.renameSync(`${tmp}.${process.pid}`, tmp);
+  // written beside it, then renamed: suites and benches run side by side share this name, and one importing it half written got an empty module
+  const own = `${tmp}.${process.pid}`; fs.writeFileSync(own, fs.readFileSync(srcPath, "utf8")); fs.renameSync(own, tmp);
   return import(tmp + "?t=" + Date.now());
 }
 

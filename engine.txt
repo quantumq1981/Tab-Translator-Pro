@@ -15438,10 +15438,12 @@ function chordFromWritten(raw) {
   if (q.startsWith("m(maj7)") && q !== "m(maj7)") return null;
   q = q.replace(/^\(([#b]5)\)$/, (_, a) => (a === "#5" ? "aug" : "(b5)"));
   q = q.replace(/^(?:mi|min|-)(?=$|[\d(]|maj|Ma|MA|M|Δ|add|6)/, "m")
-    .replace(/^m\(ma7\)|^m\(Ma7\)|^mMaj7|^mMA7|^mM7|^mΔ7?|^m\(Δ7?\)/, "m(maj7)")
+    .replace(/^m\([Mm]aj?7\)|^mMaj7|^mMA7|^mM7|^mΔ7?|^m\(Δ7?\)/, "m(maj7)")
     .replace(/^(?:MA|Ma|ma|Maj|M)(?=\d)/, "maj").replace(/^Δ(?=\d)/, "maj").replace(/^Δ$/, "maj7").replace(/^Δ(?=\()/, "maj7")
     .replace(/^ø7?/, "m7b5").replace(/^(?:°|o)7/, "dim7").replace(/^(?:°|o)$/, "dim")
-    .replace(/^\+7$|^7\+$/, "7#5").replace(/^\+$/, "aug")
+    .replace(/^MA[Jj](?=$|[\d(])/, "maj")                                                                 // small-capital charts: "AMAJ7"
+    .replace(/^sus(7|9|13)$/, "$1sus4")                                                                    // printed books: "Asus7" = A7sus4
+    .replace(/^7\+$/, "7#5").replace(/^\+(7|9)(?=$|[(#b])/, "$1#5").replace(/^\+$/, "aug")                  // "G+7", "Bb+7(#9)"
     .replace(/^69$|^6\(9\)$/, "6/9").replace(/^\(add9\)$|^add2$/, "add9")
     .replace(/^alt$/, "7alt").replace(/sus$/, "sus4").replace(/sus\(4\)$/, "sus4").replace(/^7\(sus4\)$/, "7sus4");
   // parenthesised alterations fold into the name: 7(b9) → 7b9, 7(b9,b13) → 7b9b13, m7(b5) → m7b5
@@ -16467,8 +16469,8 @@ function _pdfJazzChordWords(vec, words, f) {
     const near = (x) => acc.filter((g) => !(g.s === "#" && sharpless(x)) && !used.has(g.i) && Math.abs(g.y - w.y) < 0.9 * w.size && g.x > x - 0.15 * w.size && g.x < x + 0.45 * w.size).sort((p, q) => p.x - q.x)[0];
     const take = (g) => { used.add(g.i); mine.push(g); return g.s === "b" ? "b" : "#"; };
     const root = w.parts[0], rs = root.s.match(/^([a-gA-G])(?:\/([a-gA-G]))?$/);
-    // a slash chord in one item ("g/b"): no accidental can be told apart between root and bass, so none is joined
-    let txt = rs[2] ? rs[1].toUpperCase() + "/" + rs[2].toUpperCase() : (() => { const a1 = near(root.x + root.w); return rs[1].toUpperCase() + (a1 ? take(a1) : ""); })();
+    // a slash chord in one item ("d/f"): the accidental printed right after it is the bass's (one on the root would have cut the item in two)
+    let txt = rs[2] ? (() => { const a2 = near(root.x + root.w); return rs[1].toUpperCase() + "/" + rs[2].toUpperCase() + (a2 ? take(a2) : ""); })() : (() => { const a1 = near(root.x + root.w); return rs[1].toUpperCase() + (a1 ? take(a1) : ""); })();
     for (const part of w.parts.slice(1)) {
       const m = part.s.match(/^(.*?)\/([a-g])(.*)$/);
       if (m) { const a2 = near(part.x + part.w); txt += m[1] + "/" + m[2].toUpperCase() + (a2 ? take(a2) : "") + m[3]; continue; }

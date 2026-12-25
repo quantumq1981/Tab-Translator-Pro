@@ -335,12 +335,13 @@ expect(rot.items.length === 0, "rotated text is skipped");
   stave(260, [50, 200, 350, 500, 650]);
   jz("5", 30, 260 + 32.2 + 2 * sp, 1.2 * sp);                                                                           // bar number under the staff
   jz("e", 60, 260 - 1.5 * sp); jz("m", 68, 260 - 1.5 * sp - 0.35 * sp, 1.5 * sp); jz("a", 210, 260 - 1.5 * sp); jz("d", 360, 260 - 1.5 * sp); jz("7", 368, 260 - 1.9 * sp, 1.5 * sp); jz("g", 510, 260 - 1.5 * sp);
+  jz("d/f", 420, 260 - 1.5 * sp); mus("#", 420 + 3 * sp + 1, 260 - 1.85 * sp);                                            // the sharp printed after "d/f" is the bass's
   const V = P.vec(), RJ = E.pdfChordPages([V]), CJ = chords(RJ.pages[0]), LJ = RJ.pages[0].layout;
   expect(E._pdfJazzChordFont([V]) === "fJazz", "jazz font: the chord font is found from its lowercase roots");
   expect(LJ.staves.length === 2, `jazz font: device-dot staff lines still make a staff (${LJ.staves.length} systems)`);
   expect(LJ.staves.every((s) => s.edges.length === 5), `jazz font: a final repeat's thin line is no bar (${LJ.staves.map((s) => s.edges.length - 1)})`);
   expect(RJ.numbering.agree === 1 && RJ.numbering.printed === 1, `jazz font: the bar number under the staff is read (${JSON.stringify(RJ.numbering)})`);
-  const want = { 1: ["Cmaj7"], 2: ["F#m7", "G/B"], 3: ["C#m7b5"], 4: ["Bb7"], 5: ["Em"], 6: ["A"], 7: ["D7"], 8: ["G"] };
+  const want = { 1: ["Cmaj7"], 2: ["F#m7", "G/B"], 3: ["C#m7b5"], 4: ["Bb7"], 5: ["Em"], 6: ["A"], 7: ["D7", "D/F#"], 8: ["G"] };
   expect(JSON.stringify(CJ) === JSON.stringify(want), `jazz font: chords rebuilt and barred (${JSON.stringify(CJ)})`);
   expect(!RJ.pages[0].layout.tokens.some((t) => /Funky|Jazz/.test(t.text)), "jazz font: other words in the chord font are not chords");
   expect(RJ.pages[0].reads.every(Boolean), "jazz font: nothing left unread");

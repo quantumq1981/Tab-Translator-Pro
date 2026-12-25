@@ -104,7 +104,8 @@ const W = [["CΔ7", "Cmaj7"], ["CMA7", "Cmaj7"], ["CM7", "Cmaj7"], ["CMaj7", "Cm
   ["D-", "Dm"], ["Bø7", "Bm7b5"], ["Bø", "Bm7b5"], ["Bmi7(b5)", "Bm7b5"], ["C°7", "Cdim7"], ["Co7", "Cdim7"], ["C°", "Cdim"], ["C+", "Caug"],
   ["C+7", "C7#5"], ["C7(b9)", "C7b9"], ["C7(b9,b13)", "C7b9b13"], ["Gsus", "Gsus4"], ["G7sus", "G7sus4"], ["G7sus4(b7)", "G7sus4"], ["C69", "C6/9"],
   ["C6(9)", "C6/9"], ["Cadd2", "Cadd9"], ["C(add9)", "Cadd9"], ["Calt", "C7alt"], ["C-Δ7", "Cm(maj7)"], ["C♯m7", "C#m7"], ["B♭7/A♭", "Bb7/Ab"],
-  ["F/F", "F"], ["Ebmaj7(#11)", "Ebmaj7#11"], ["A13b9", "A13b9"]];
+  ["F/F", "F"], ["Ebmaj7(#11)", "Ebmaj7#11"], ["A13b9", "A13b9"],
+  ["AMAJ7", "Amaj7"], ["EbMAJ7/G", "Ebmaj7/G"], ["Asus7", "A7sus4"], ["Bb+7(#9)", "Bb7#5#9"], ["C+9", "C9#5"], ["Cm(Maj7)/B", "Cm(maj7)/B"], ["Cm(Ma7)", "Cm(maj7)"]];
 const wrong = W.filter(([w, want]) => { const r = E.chordFromWritten(w); return !r || r.name !== want; });
 expect(!wrong.length, "written spellings normalise: " + wrong.map(([w, x]) => `${w}→${(E.chordFromWritten(w) || {}).name}≠${x}`).join(" "));
 const notChords = ["", "7", "15", "=165", "Melody", "Verse", "Hm7", "Cx", "C/"];
@@ -397,7 +398,7 @@ expect(LR.tokens.filter((t) => t.staff === 1).length === 1 && LR.tokens.find((t)
 
 // ---- the chord grammar rejects suffixes no chord name is built like (spec 5.3) ------------------------------
 {
-  const junk = ["G#969", "C77", "C99", "C79", "Cm711", "CMaj", "C7b"];
+  const junk = ["G#969", "C77", "C99", "C79", "Cm711", "CMaj", "C7b", "C+77", "C+7+"];
   expect(junk.every((t) => E.chordFromWritten(t) === null), "two chords run together or misreads are not chords: " + junk.filter((t) => E.chordFromWritten(t)).join(" "));
   const ok = [["C13#11", "C13#11"], ["C7#9b13", "C7#9b13"], ["Cm69", "Cm6/9"], ["D7sus47)", "D7sus4"], ["Cmadd9", "Cmadd9"], ["C7#9#5", "C7#9#5"]];
   const bad = ok.filter(([w, n]) => (E.chordFromWritten(w) || {}).name !== n);
