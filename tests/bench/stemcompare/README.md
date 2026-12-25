@@ -16,4 +16,7 @@ Python: numpy scipy soundfile soxr pyarrow pyyaml mido, fluidsynth + FluidR3_GM;
 | `spleeter5.py <mix dir> [source] [tag]` | Spleeter 5 stems; `ttp.other hyb` = the hybrid |
 | `sdr.py`, `best.py` | separation scores; TTP's group divided by the Extractor's estimate |
 | `score.mjs <mix dir> <0\|1>` | guitar note F1 and chord accuracy (even / odd clips) |
+| `source.mjs <mix dir> [threads]` | Guitar → Tab's track choice (`guitarTabSource`): note F1 of the guitar track, the whole group, TTP's "other", and what the rule picks |
 | `clean.mjs <from,to>` | damaged recordings before / after the Extractor's cleanup |
+
+A second, unseen set: `OUT=gsmix2 PICK=0,3,5,6,9,10,12,13,15,16 python make_gs.py` and `OUT=slmix2 SKIP=8 MAX=12 python make_slakh.py`.

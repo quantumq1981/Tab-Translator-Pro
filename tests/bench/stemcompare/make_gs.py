@@ -1,6 +1,6 @@
 # GuitarSet (real recorded guitar) inside a band: piano + bass + drums play the annotated chords on the annotated beats.
 import io,json,re,subprocess,numpy as np,soundfile as sf,soxr,mido,pyarrow.parquet as pq,os
-S=os.environ["STEMCMP"]; OUT=S+"/gsmix"; SR=44100
+S=os.environ["STEMCMP"]; OUT=S+"/"+os.environ.get("OUT","gsmix"); os.makedirs(OUT,exist_ok=True); SR=44100; PICK=[int(x) for x in os.environ.get("PICK","1,2,8,11,14,17,4,7").split(",")]
 NM={n:i for i,n in enumerate("C C# D D# E F F# G G# A A# B".split())}; NM.update(Db=1,Eb=3,Gb=6,Ab=8,Bb=10)
 def quality(l):
     m=re.match(r"([A-G][#b]?):?([^/]*)",l); r=NM[m[1]]; q=m[2]
@@ -18,13 +18,13 @@ def render(evs,prog,ch,n,name):
     for t0,t1,p,v in evs: ms+= [(int(t0*1000),1,p,v),(int(t1*1000),0,p,0)]
     ms.sort(key=lambda x:(x[0],x[1])); last=0
     for t,on,p,v in ms: tr.append(mido.Message("note_on" if on else "note_off",channel=ch,note=p,velocity=v,time=t-last)); last=t
-    p=f"{S}/gsmix/{name}.mid"; mf.save(p); subprocess.run(["fluidsynth","-ni","-q","-R","0","-C","0","-g","0.6","-r",str(SR),"-F",p+".wav","/usr/share/sounds/sf2/FluidR3_GM.sf2",p],check=True,capture_output=True)
+    p=f"{OUT}/{name}.mid"; mf.save(p); subprocess.run(["fluidsynth","-ni","-q","-R","0","-C","0","-g","0.6","-r",str(SR),"-F",p+".wav","/usr/share/sounds/sf2/FluidR3_GM.sf2",p],check=True,capture_output=True)
     y,_=sf.read(p+".wav",dtype="float32"); os.remove(p+".wav"); os.remove(p); y=y[:n].T; return np.pad(y,((0,0),(0,n-y.shape[1])))
 rms=lambda y:np.sqrt(np.mean(y**2))+1e-9
 f=pq.ParquetFile(S+"/gs/0000.parquet").read(columns=["track_id","tempo_bpm","audio_mono_mic","notes","chords","beats_s"]).to_pylist()
 rng=np.random.default_rng(3); ids=[]
 for i,r in enumerate(f):
-    if i%20 in(1,2,8,11,14,17,4,7): pass
+    if i%20 in PICK: pass
     else: continue
     y,sr=sf.read(io.BytesIO(r["audio_mono_mic"]["bytes"]),dtype="float32",always_2d=True); g=soxr.resample(y.mean(1),sr,SR).astype("float32"); g=g[:SR*26]; n=len(g); D=n/SR
     ch=[c for c in r["chords"] if c["onset_s"]<D]; b=r["beats_s"]; b=b.get("beats_s",b) if isinstance(b,dict) else b; spb=60/r["tempo_bpm"]

@@ -26,7 +26,7 @@ export async function startApp({ deps = arg("deps"), width = 820, height = 1180,
   const page = await ctx.newPage();
   const logs = [];
   page.on("console", (m) => { if (m.type() === "error") logs.push(`[error] ${m.text()}`); });
-  page.on("pageerror", (e) => logs.push(`[pageerror] ${e.message}`));
+  page.on("pageerror", (e) => logs.push(`[pageerror] ${e.message}${e.stack ? " @ " + e.stack.split("\n").slice(1, 5).map((l) => l.trim()).join(" < ") : ""}`));
   await page.goto(origin + "/"); await page.waitForTimeout(400);
   const steps = [];
   const ok = (name, cond, extra) => { steps.push({ name, ok: !!cond, ...(extra !== undefined ? { extra } : {}) }); console.log(cond ? "OK  " : "FAIL", name, extra !== undefined ? JSON.stringify(extra).slice(0, 300) : ""); };

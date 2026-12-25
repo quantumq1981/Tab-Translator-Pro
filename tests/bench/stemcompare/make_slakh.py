@@ -1,6 +1,6 @@
 # BabySlakh (official 20-song sampler, sampled pro instruments, 16 kHz mono) -> mix + role stems + guitar MIDI truth, busiest 30 s
 import tarfile,yaml,io,os,json,numpy as np,soundfile as sf,soxr,mido,collections,sys
-S=os.environ["STEMCMP"]; OUT=S+"/slmix"; os.makedirs(OUT,exist_ok=True); SR=44100; W=30
+S=os.environ["STEMCMP"]; OUT=S+"/"+os.environ.get("OUT","slmix"); SKIP=int(os.environ.get("SKIP","0")); os.makedirs(OUT,exist_ok=True); SR=44100; W=30
 F=collections.defaultdict(dict)
 for m in (tf:=tarfile.open(S+"/babyslakh.tgz")):
     p=m.name.split("/"); i=next((i for i,x in enumerate(p) if x.startswith("Track")),None)
@@ -14,7 +14,7 @@ def notes(b):
         if msg.type=="note_on" and msg.velocity: on.setdefault(msg.note,[]).append(t)
         elif msg.type in("note_off","note_on") and on.get(msg.note): out.append((on[msg.note].pop(0),t,msg.note))
     return out
-for t,f in sorted(F.items()):
+for t,f in sorted(F.items())[SKIP:]:
     d=yaml.safe_load(f["metadata.yaml"]); st={}; gn=[]
     for s,v in d["stems"].items():
         b=f.get(f"stems/{s}.wav")
@@ -32,5 +32,5 @@ for t,f in sorted(F.items()):
     a=best[1]; t0=a/sr; seg={k:soxr.resample(v[a:a+W*sr],sr,SR).astype("float32") for k,v in st.items()}; mix=sum(seg.values()); pk=max(1,np.abs(mix).max()/.95); ids.append(t)
     for k,v in {**seg,"mix":mix}.items(): (np.stack([v,v],1)/pk).astype("<f4").tofile(f"{OUT}/{t}.{k}.f32")
     json.dump({"notes":[{"onset":x-t0,"offset":y-t0,"midi":m} for x,y,m in sorted(gn) if t0<=x<t0+W-.1],"dur":W},open(f"{OUT}/{t}.json","w"))
-    if len(ids)>=8: break
+    if len(ids)>=int(os.environ.get("MAX","8")): break
 json.dump(ids,open(OUT+"/ids.json","w")); print(len(ids),ids)

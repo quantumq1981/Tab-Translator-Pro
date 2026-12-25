@@ -75,7 +75,7 @@ What it does for TTP — note F1 of the shipped Guitar → Tab model on each gui
   the perfect stem scores 0.) On 13 s of seven of the owner's records the guitar share looked plausible on most, but half of the
   solo-guitar passage in "Adelaide" went to "other".
 - **Rule for any guitar stem:** use it only when it holds most of the group's energy, else the whole group. With a 55 % cut-off that
-  gives 80.7 (band) and 36.5 (Slakh). The cut-off was read off these same clips, so confirm it on new ones.
+  gives 80.7 (band) and 36.5 (Slakh). The cut-off was read off these same clips; unseen clips are at the end of this page.
 - **Splitting does not help chords.** Band mix, root / majmin: whole mix 68.9 / 68.0, TTP stems 61.1 / 59.6, Extractor stems
   55.0 / 53.7, perfect stems 60.4 / 59.2. TTP's held-out real-record read (SYNHARMONICS-V2 §12) says the same.
 - **Spleeter** separates 8–10 times faster than either, but the hybrid gained nothing in tab notes. Not worth adding for tabs.
@@ -101,13 +101,15 @@ simulated; speeds are from a 4-core server, not a phone. Treat differences under
 
 Each step ships alone. Steps 1–4 use no Demucs weights in TTP.
 
-1. **Guitar → Tab (and Voices) on a stem.** A "🎸 Tab from this stem" action in the stems panel, with the energy rule above.
-   Also helps Moises imports today. *Small.*
-2. **Open the Extractor's stems in TTP.** Both apps are on `quantumq1981.github.io`, so they share browser storage: the Extractor's
-   finished WAVs (OPFS `device-run/`) can be read directly, with nothing uploaded or copied. Extractor: "Chart these stems in Tab
-   Translator". TTP: `?import=stems` + a versioned `ttp:stems:v1` note naming the files; roles come from the stem names. TTP reads,
-   never deletes; the drums and bass it uses come from whichever source is open. Contract goes in
-   `chord-sheet-maker/docs/HANDOFF-CONTRACT.md`. *Medium, both repos.*
+1. **Guitar → Tab on a stem.** ✅ Built 2026-12-25. Under the tracks in the stems panel: 🎸 Guitar → Tab from "Auto" (the energy rule
+   above, with the reason shown) or any track the player picks. Works on TTP's own split, imported stems and step 2's tracks; the tab
+   sits on the stems' shared beat grid and goes into ⬇ All parts. Voices (ML) on a stem is not built.
+2. **Open the Extractor's stems in TTP.** ✅ Built 2026-12-25, for the owner's own use. `app-stems.js` reads the Extractor's finished run
+   from the shared browser storage (`device-run/`: `run.json` + `<stem>.wav`), block by block, read-only. Opening TTP once at
+   `?import=stems` loads the tracks and turns on an "Open Stem Splitter tracks" button on that device; nothing else in either app
+   mentions it until decision 1 below is made. No envelope is needed: the files are the contract, pinned by `tests/app-stems.mjs` here
+   and `apps/web/test/tab-translator-contract.test.ts` there. On iOS an app on the Home Screen has its own storage, so both must be
+   opened in Safari.
 3. **Clean up before reading.** Bundle the Extractor's `enhance` engine (pure TypeScript, no dependencies, the owner's code) as a
    pinned vendor file. The Audio panel shows a finding ("Mains hum found · Clean up") and an A/B. Only the light plan; never automatic
    until checked on real recordings. Mastering stays in the Extractor, one link away. *Medium.*
@@ -123,6 +125,21 @@ esm.sh, until that is hosted here), and the practice mixer (TTP already has loop
 
 **Rejected:** swapping SCNet for HT-Demucs (licence, 130 MB, worse drums / bass / group); merging the repos (React 19 + Vite against a
 no-build page); mastering before analysis; Spleeter for tabs.
+
+## The track-choice rule on unseen clips (2026-12-25)
+
+`guitarTabSource` with the 55 % cut-off fixed beforehand, on 21 clips not used above (`source.mjs`; note F1 of the guitar model):
+
+| Unseen clips, mean F1 | TTP's own "other" | Extractor guitar track | its whole guitar / keys group | **what the rule picks** | perfect stem |
+|---|---|---|---|---|---|
+| Band mix (10) | 57.1 | 81.5 | 56.3 | **81.5** | 86.6 |
+| Slakh (11) | 38.6 | 30.2 | 35.8 | **34.1** | 76.3 |
+
+It picked the better track, or one within 3 points of it, on 18 of 21 clips. The three misses are all Slakh: Track 12 (the guitar track held
+68 % of the energy but was mostly the bass: correlation 0.68 with the true bass, 0.10 with the true guitar; 17.5 against 35.7), Track 15 (23 %, yet the thin guitar track read better: 41.5 against 17.3) and
+Track 18 (50 %: 35.8 against 27.5). The misses go both ways, so moving the cut-off would only trade them; the player's own pick is the
+fallback. On dense arrangements TTP's own split still reads a little better than the Extractor's tracks. The band clips are the same
+guitarist and the same backing recipe as the first eight, with other takes.
 
 ## Decisions for the owner
 

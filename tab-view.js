@@ -61,6 +61,25 @@ function settingsFor(at, opts) {
   };
 }
 
+/* One score at a time. alphaTab draws in a worker and, when a drawing is done, matches its bar positions to the score
+ * the page holds THEN: a new, shorter tab loaded meanwhile made it read bars that no longer exist ("undefined
+ * (reading 'voices')"), leaving the cursor and clicks dead. So a tab that arrives while one is being drawn waits, and
+ * only the newest waits. `done()` = that drawing is finished (or failed). The timer is a way out if it never reports. */
+export function createTexQueue(load, { giveUpMs = 15000, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+  let drawing = false, next = null, timer = null, closed = false;
+  const start = (t) => {
+    drawing = true; next = null;
+    timer = setTimer(() => done(), giveUpMs);
+    if (load(t) === false) done();                          // not a readable tab: nothing is being drawn
+  };
+  function done() {
+    if (!drawing) return;
+    clearTimer(timer); drawing = false;
+    if (next != null && !closed) start(next);
+  }
+  return { set(t) { if (closed) return; if (drawing) next = t; else start(t); }, done, close() { closed = true; next = null; clearTimer(timer); } };
+}
+
 async function mount(el, tex, opts = {}) {
   const onState = opts.onState || (() => {});
   const onPlayer = opts.onPlayer || (() => {});
@@ -76,7 +95,9 @@ async function mount(el, tex, opts = {}) {
   const api = new at.AlphaTabApi(el, settingsFor(at, opts));
   const player = { ready: false, playing: false, posSec: 0, endSec: 0 };
   const emit = (p) => { Object.assign(player, p); onPlayer({ ...player }); };
-  api.error.on((e) => onState({ phase: "error", message: (e && e.message) || String(e) }));
+  let queue = null;
+  api.error.on((e) => { onState({ phase: "error", message: (e && e.message) || String(e) }); if (queue) queue.done(); });
+  api.postRenderFinished.on(() => { if (queue) queue.done(); }); // the bar positions are in
   api.renderStarted.on(() => onState({ phase: "rendering" }));
   api.renderFinished.on(() => {
     let bars = 0;
@@ -87,10 +108,10 @@ async function mount(el, tex, opts = {}) {
   api.playerReady.on(() => emit({ ready: true, loading: 1 }));
   api.playerStateChanged.on((e) => emit({ playing: !!(e && e.state === 1) }));
   api.playerPositionChanged.on((e) => emit({ posSec: (e.currentTime || 0) / 1000, endSec: (e.endTime || 0) / 1000 }));
-  const load = (t) => { try { api.tex(String(t || "")); } catch (e) { onState({ phase: "error", message: (e && e.message) || String(e) }); } };
-  load(tex);
+  queue = createTexQueue((t) => { try { api.tex(String(t || "")); return true; } catch (e) { onState({ phase: "error", message: (e && e.message) || String(e) }); return false; } });
+  queue.set(tex);
   return {
-    setTex: load,
+    setTex: (t) => queue.set(t),
     setProfile(p) {
       api.settings.display.staveProfile = p === "tab" ? at.StaveProfile.Tab : at.StaveProfile.ScoreTab;
       api.updateSettings();
@@ -99,7 +120,7 @@ async function mount(el, tex, opts = {}) {
     playPause() { api.playPause(); },
     stop() { api.stop(); },
     setSpeed(x) { api.playbackSpeed = Math.max(0.25, Math.min(2, +x || 1)); },
-    destroy() { try { api.destroy(); } catch (_) { /* already gone */ } },
+    destroy() { queue.close(); try { api.destroy(); } catch (_) { /* already gone */ } },
   };
 }
 
