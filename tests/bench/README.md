@@ -382,3 +382,11 @@ node bench/realsweep.mjs --dir <private folder> --sets '{"base":{},"cp":{"change
 ```
 `--src mix | other | other+bass | other|bass | both | app` reads the record's separated stems instead (`stems/<i>-<role>.f32`, 16 kHz mono, made with
 `split-file.mjs`); `both` = mix and stems blended, `app` = the band chart `chartsFromStems` returns (docs §12).
+
+## Tab from a separated track, tracks from the Stem Splitter app (2026-12-25)
+
+```
+node bench/stemtab-e2e.mjs --good <six stem WAVs, strong guitar> --thin <six stem WAVs, weak guitar> [--width 390]
+node bench/appstems-e2e.mjs --good <six stem WAVs> [--extract <Guitar-Piano-Audio-Stem-Extract>] [--tab 1]
+node bench/appstems-real-e2e.mjs --site <folder with that app's build + model> --clip <~10 s mix.wav>   # both real apps, ~90 s
+```
