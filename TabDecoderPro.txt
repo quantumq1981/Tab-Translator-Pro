@@ -253,6 +253,7 @@ import {
   reopenAutoChords,
   removeChordEvents,
   mergeShortChords,
+  guitarTabSource,
   stemRoleFromName,
   STEM_ROLE_NAMES,
   chartsFromStems,
@@ -1050,6 +1051,20 @@ function TabDecoderProApp() {
       setDecodeReq((n) => n + 1);
     } catch (err) { console.warn("decode handoff skipped:", err); }
   }, []);
+  /* ---- Tracks from the Stem Splitter app (?import=stems) ----
+   * Opens the Audio panel and its stems panel on the split the family's Stem Splitter app left on this device
+   * (app-stems.js reads it from the shared browser storage; no envelope, nothing is copied through localStorage).
+   * It also remembers on THIS device that the two are used together, which is what shows the stems panel's
+   * "Open Stem Splitter tracks" button: until then nothing in the app mentions it. */
+  const [stemsAsk, setStemsAsk] = useState(0);
+  useEffect(() => {
+    try {
+      if (new URLSearchParams(window.location.search).get("import") !== "stems") return;
+      try { localStorage.setItem(APP_STEMS_KEY, "1"); } catch (_) { /* private mode: this visit still works */ }
+      if (window.history && history.replaceState) history.replaceState(null, "", window.location.pathname);
+      setStemsAsk((n) => n + 1); setMode("audio");
+    } catch (err) { console.warn("stems import skipped:", err); }
+  }, []);
   useEffect(() => {
     const d = decodeRef.current; if (!d) return;
     // a page to read (intent "scan", or a photo whatever the intent): Scan 📷 reads it — PDFs by their text layer,
@@ -1214,7 +1229,7 @@ function TabDecoderProApp() {
       // "Start fresh" whose Undo window the page didn't outlive: finish it now instead of restoring that session
       if (_lsGet(FRESH_PENDING_KEY)) { _lsSet(FRESH_PENDING_KEY, null); clearSession().catch(() => {}); sessionStore.clearRestoreMark(); return; }
       const p = new URLSearchParams(window.location.search);
-      if (p.get("import") === "decode" || p.get("import") === "handoff") return; // incoming import wins
+      if (["decode", "handoff", "stems"].includes(p.get("import"))) return; // incoming import wins
       const meta = readSessionMeta();
       if (!meta || (meta.kind !== "pdf" && meta.kind !== "xml" && meta.kind !== "alphatex")) { sessionStore.clearRestoreMark(); return; }
       const mark = sessionStore.restoreMark();
@@ -1535,7 +1550,7 @@ function TabDecoderProApp() {
         : dest === "chart" && !workChosen ? <ChartEmpty C={C} onOpen={() => go("open")} />
         : <>
         {dest === "listen" && <SubTabs C={C} label="Listen" items={LISTEN_TOOLS} value={mode} onPick={(m) => { if (m !== mode) { setMode(m); clearPick(); } }} />}
-        {mode === "library" ? <LibraryPanel C={C} onOpen={openProject} currentId={projectId} onDeleted={onProjectDeleted} /> : mode === "scan" ? <ScanPanel C={C} useSharp={useSharp} pdfReady={pdfReady} incoming={scanIncoming} onChart={setScanChart} onLinkRecording={() => { setScanLinkAsk((n) => n + 1); setMode("audio"); }} /> : mode === "tuner" ? <LiveTuner C={C} useSharp={useSharp} /> : mode === "live" ? <LiveChords C={C} useSharp={useSharp} /> : mode === "lyrics" ? <LyricsPanel C={C} useSharp={useSharp} incoming={lyricsIncoming} /> : mode === "audio" ? <AudioImport C={C} useSharp={useSharp} incoming={audioIncoming} scoreFile={scoreFile} linkAsk={linkAsk} scanChart={scanChart} scanLinkAsk={scanLinkAsk} onLoaded={(f, bytes, dur) => { if (!audioIncoming || audioIncoming.fresh || audioIncoming.name !== f.name) rememberProject({ kind: "audio", filename: f.name, bytes, duration: dur }); }} /> : (
+        {mode === "library" ? <LibraryPanel C={C} onOpen={openProject} currentId={projectId} onDeleted={onProjectDeleted} /> : mode === "scan" ? <ScanPanel C={C} useSharp={useSharp} pdfReady={pdfReady} incoming={scanIncoming} onChart={setScanChart} onLinkRecording={() => { setScanLinkAsk((n) => n + 1); setMode("audio"); }} /> : mode === "tuner" ? <LiveTuner C={C} useSharp={useSharp} /> : mode === "live" ? <LiveChords C={C} useSharp={useSharp} /> : mode === "lyrics" ? <LyricsPanel C={C} useSharp={useSharp} incoming={lyricsIncoming} /> : mode === "audio" ? <AudioImport C={C} useSharp={useSharp} incoming={audioIncoming} scoreFile={scoreFile} linkAsk={linkAsk} scanChart={scanChart} scanLinkAsk={scanLinkAsk} stemsAsk={stemsAsk} onLoaded={(f, bytes, dur) => { if (!audioIncoming || audioIncoming.fresh || audioIncoming.name !== f.name) rememberProject({ kind: "audio", filename: f.name, bytes, duration: dur }); }} /> : (
         <div className={"tdp-cols" + (mode === "manual" ? " manual" : " solo")} style={{ position: "relative" }}>
           <section className="panel-rise" style={{ animationDelay: ".05s", background: C.panel, border: `1px solid ${C.border}`, borderRadius: 12, padding: 16 }}>
             {mode === "manual" ? (
@@ -5861,7 +5876,138 @@ function ScoreLinkPanel({ C, file, res, busy, follow, onFollow, onPick, openName
   );
 }
 
-function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, scanLinkAsk, onLoaded }) {
+const NO_OVERRIDES = {};
+/* The tab chart of a guitar transcription — shared by the Audio panel (🎸 on the loaded file) and the stems panel
+ * (🎸 on a separated track). `gtrNotes` are the guitar model's notes on `getAudio()`'s clock, `bg` the beat grid they
+ * are barred on; tuning, capo, techniques and the tab's own chord edits live here. Renders nothing without notes; `hidden` keeps its
+ * settings while another chart is shown. `onScore` hands the finished { score, overrides } up (⬇ All parts). */
+function GuitarTabPanel({ C, useSharp, gtrNotes, gtrOnset, bg, bpb, sections, name, from, linkedNow, linkParts, linkFollow, setLinkFollow, onSeek, fmt, onStart, getAudio, getBuffer, onScore, hidden = false }) {
+  const [gtrTuning, setGtrTuning] = useState("standard"); // the guitar's tuning for Guitar → Tab (GUITAR_TUNINGS id)
+  const [gtrCapo, setGtrCapo] = useState(0);          // capo fret: frets are written relative to it (sounding = tuning + capo + fret)
+  const [gtrLinkPart, setGtrLinkPart] = useState("auto"); // which score part(s) give the tab its fingering: "auto" = every guitar part
+  // the tab's own chord edits (its "bar.beat" keys aren't the chord chart's), dropped with the notes they were made on
+  const [ovrFor, setOvrFor] = useState({ notes: null, map: {} });
+  const gtrOvr = ovrFor.notes === gtrNotes ? ovrFor.map : NO_OVERRIDES;
+  const setGtrOvr = (f) => setOvrFor((o) => { const cur = o.notes === gtrNotes ? o.map : NO_OVERRIDES; return { notes: gtrNotes, map: typeof f === "function" ? f(cur) : f }; });
+  /* WO-7: playing techniques read from the audio around each transcribed note (bend, vibrato,
+   * slide, hammer-on / pull-off, palm mute, ghost — single-line notes only; off-thread, pure). */
+  const [gtrTechOn, setGtrTechOn] = useState(() => { try { return localStorage.getItem("ttp:gtrTech") !== "0"; } catch (_) { return true; } });
+  const [gtrTechNotes, setGtrTechNotes] = useState(null);
+  useEffect(() => {
+    setGtrTechNotes(null);
+    const au = gtrTechOn && gtrNotes && gtrNotes.length && getAudio ? getAudio() : null;
+    if (!au) return;
+    let live = true;
+    (async () => {
+      const args = [au.samples, au.sr, gtrNotes];
+      let out; try { out = await _offThread("detectGuitarTechniques", args, () => detectGuitarTechniques(...args)); } catch (_) { out = null; }
+      if (live && out) setGtrTechNotes(out);
+    })();
+    return () => { live = false; };
+  }, [gtrNotes, gtrTechOn]); // eslint-disable-line
+  const gtrLine = gtrTechOn && gtrTechNotes ? gtrTechNotes : gtrNotes;
+  const gtrTechCount = useMemo(() => { const c = {}; for (const n of gtrTechNotes || []) for (const t of n.tech || []) c[t] = (c[t] || 0) + 1; return c; }, [gtrTechNotes]);
+  const gtrPoly = useMemo(() => (gtrLine && gtrLine.length ? polyNotesToScore(gtrLine, noteGridOpts(bg, gtrLine, useSharp)) : null), [gtrLine, bg.grid, useSharp]);
+  /* Tuning suggestion from the pitches alone — only when standard can't reach some of them (notes
+   * below its low E): on the GP corpus that rule flagged 0 of 192 standard-tuned parts and named the
+   * right tuning for 12 of 18 others (tests/bench/tuning.mjs). The rest never go below E2, so the
+   * picker is the way. Suggested, never applied. */
+  const gtrDetect = useMemo(() => {
+    if (!gtrNotes || !gtrNotes.length) return null;
+    try { return detectTuningAndCapo(polyNotesToScore(gtrNotes, { bpm: 120 }), { maxEvents: 400 }); } catch (_) { return null; }
+  }, [gtrNotes]);
+  const gtrSuggest = gtrDetect && gtrDetect.tuning;
+  const [gtrUndo, setGtrUndo] = useState(null);                 // { tuning, capo } before an Apply
+  /* 📎 Guitar → Tab WITH the linked score (engine.scoreInformedTab): the score's strings and frets for
+   * every note the two agree on, missed score notes looked for again in the model's onsets, extra
+   * notes kept as heard (Recording / Balanced) or dropped (Score), on the SCORE's bars. GuitarSet:
+   * see docs/SCORE-AUDIO-LINK.md. */
+  const gtrLinkParts = useMemo(() => {
+    const ps = linkParts || [];
+    const gtr = ps.map((p, i) => ({ ...p, i })).filter((p) => scorePartRole(p) === "guitar" && scorePartRole(p) !== "drums");
+    return gtr;
+  }, [linkParts]);
+  const gtrLinked = useMemo(() => {
+    if (!linkedNow || !gtrLine || !gtrLine.length || !gtrLinkParts.length) return null;
+    const pick = gtrLinkPart === "auto" ? gtrLinkParts : gtrLinkParts.filter((p) => String(p.i) === gtrLinkPart);
+    if (!pick.length) return null;
+    try {
+      const lc = linkedChartScore(linkedNow, [], { useSharp });
+      const ts = (lc && lc.timeSig) || [4, 4];
+      const r = scoreInformedTab(gtrLine, linkedNow, pick, { follow: linkFollow, out: gtrOnset ? { onset: gtrOnset } : null, useSharp, timeline: lc && lc.timeline, beatsPerBar: ts[0], beatType: ts[1] });
+      if (r.score && lc) r.score = { ...r.score, bars: r.score.bars.map((b, i) => (lc.bars[i] && lc.bars[i].section ? { ...b, section: lc.bars[i].section } : b)) };
+      return { ...r, partNames: pick.map((p) => p.name || "Guitar") };
+    } catch (_) { return null; }
+  }, [linkedNow, gtrLine, gtrLinkParts, gtrLinkPart, linkFollow, gtrOnset, useSharp]);
+  const gtrScore = useMemo(() => {
+    if (gtrLinked && gtrLinked.score) return gtrLinked.score;
+    if (!gtrPoly) return null;
+    // Finger on the chosen tuning (+ capo): on the GP corpus, fingering a non-standard part in its real
+    // tuning puts 62.6 % of notes on the written string vs 43.8 % in standard (tests/bench/tuning.mjs).
+    const t = guitarTuning(gtrTuning);
+    const fingered = fingerScore(gtrPoly, { tuning: t.midi, capo: gtrCapo });
+    const base = { ...fingered, tuningMidi: t.midi, tuning: t.name, soundingCapo: gtrCapo, capo: gtrCapo };
+    return sections && sections.length ? applySectionsToScore(base, sections, { beatsPerBar: bpb }) : base;
+  }, [gtrPoly, gtrTuning, gtrCapo, sections, gtrLinked]);
+  useEffect(() => { if (onScore) onScore(gtrScore ? { score: gtrScore, overrides: gtrOvr } : null); }, [gtrScore, gtrOvr]); // eslint-disable-line
+  if (!gtrScore || hidden) return null;
+  return (
+    <div style={{ marginBottom: 14 }}>
+      {gtrLinked ? (
+        <ScoreTabPanel C={C} r={gtrLinked} parts={gtrLinkParts} part={gtrLinkPart} onPart={setGtrLinkPart} follow={linkFollow} onFollow={setLinkFollow} onSeek={onSeek} fmt={fmt} useSharp={useSharp} />
+      ) : (
+      <div style={{ fontSize: TYPE.xs, color: C.dim, marginBottom: 6, lineHeight: 1.6 }}>
+        🎸 <b style={{ color: C.text }}>{gtrNotes.length} notes</b> from the guitar model{from ? <> · read from <b style={{ color: C.text }}>{from}</b></> : null} · strings <b>inferred</b> (fingerScore — playable, not necessarily the player's) · bars come from <b>Tempo &amp; bars</b> above · <b>AlphaTex (tab)</b> exports every note with its string.
+        {linkedNow && !gtrLinkParts.length && <> · the linked score has no guitar part to take strings from.</>}
+      </div>
+      )}
+      {!gtrLinked && <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 6, fontSize: TYPE.xs, color: C.dim }}>
+        <select value={gtrTuning} onChange={(e) => setGtrTuning(e.target.value)} title="the guitar's tuning — the tab is fingered and labelled on it"
+          style={{ ...chip(C), padding: "3px 9px", borderColor: gtrTuning !== "standard" ? C.amber : C.border, color: gtrTuning !== "standard" ? C.amber : C.dim, background: C.raised, cursor: "pointer" }}>
+          {GUITAR_TUNINGS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+        </select>
+        <span>Capo</span>
+        <button onClick={() => setGtrCapo((c) => Math.max(0, c - 1))} disabled={!gtrCapo} style={{ ...chip(C), padding: "2px 9px" }} aria-label="capo down">−</button>
+        <span style={{ minWidth: 18, textAlign: "center", color: gtrCapo ? C.amber : C.dim }}>{gtrCapo || "—"}</span>
+        <button onClick={() => setGtrCapo((c) => Math.min(12, c + 1))} disabled={gtrCapo >= 12} style={{ ...chip(C), padding: "2px 9px" }} aria-label="capo up">+</button>
+        {gtrCapo > 0 && <span>frets relative to the capo</span>}
+      </div>}
+      {!gtrLinked && gtrSuggest && gtrSuggest.id !== gtrTuning && (
+        <div style={{ fontSize: TYPE.xs, color: C.amber, border: `1px dashed ${C.amber}`, borderRadius: 6, padding: "5px 8px", marginBottom: 6, lineHeight: 1.5 }}>
+          Detected: <b>{gtrSuggest.label}</b> ({Math.round((gtrSuggest.confidence || 0.6) * 100)}%) — {gtrSuggest.standard.unplayable} note{gtrSuggest.standard.unplayable === 1 ? "" : "s"} sit below standard tuning's low E.{" "}
+          <button aria-label={`Use ${gtrSuggest.label}`} onClick={() => { setGtrUndo({ tuning: gtrTuning, capo: gtrCapo }); setGtrTuning(gtrSuggest.id); }} style={{ ...chip(C), padding: "2px 9px", borderColor: C.amber, color: C.amber }}>Apply</button>
+          <span style={{ color: C.dim }}> (a full mix's bass can do this too — keep standard if the guitar is in standard)</span>
+        </div>
+      )}
+      {!gtrLinked && gtrDetect && gtrDetect.capo && gtrDetect.capo.capo !== gtrCapo && (
+        <div style={{ fontSize: TYPE.xs, color: C.amber, border: `1px dashed ${C.amber}`, borderRadius: 6, padding: "5px 8px", marginBottom: 6, lineHeight: 1.5 }}>
+          Sounds like <b>capo {gtrDetect.capo.capo}</b> ({Math.round(gtrDetect.capo.confidence * 100)}%) — {Math.round(gtrDetect.capo.openShare * 100)}% of the notes fall on its open strings (vs {Math.round(gtrDetect.capo.openShare0 * 100)}% without).{" "}
+          <button aria-label={`Use capo ${gtrDetect.capo.capo}`} onClick={() => { setGtrUndo({ tuning: gtrTuning, capo: gtrCapo }); setGtrCapo(gtrDetect.capo.capo); }} style={{ ...chip(C), padding: "2px 9px", borderColor: C.amber, color: C.amber }}>Apply</button>
+        </div>
+      )}
+      {gtrUndo && (gtrUndo.tuning !== gtrTuning || gtrUndo.capo !== gtrCapo) && (
+        <div style={{ fontSize: TYPE.xs, color: C.dim, marginBottom: 6 }}>Applied — <button onClick={() => { setGtrTuning(gtrUndo.tuning); setGtrCapo(gtrUndo.capo); setGtrUndo(null); }} style={{ ...chip(C), padding: "2px 9px" }}>Undo</button></div>
+      )}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginBottom: 6, fontSize: TYPE.xs, color: C.dim }}>
+        <button onClick={() => { const v = !gtrTechOn; setGtrTechOn(v); try { localStorage.setItem("ttp:gtrTech", v ? "1" : "0"); } catch (_) {} }}
+          title="read bends, vibrato, slides, hammer-ons / pull-offs, palm mutes and ghost notes from the recording (single-line notes)"
+          style={{ ...chip(C), padding: "2px 9px", borderColor: gtrTechOn ? C.green : C.border, color: gtrTechOn ? C.green : C.dim }}>{gtrTechOn ? "techniques ✓" : "techniques"}</button>
+        {gtrTechOn && !gtrTechNotes && <span>reading techniques…</span>}
+        {gtrTechOn && gtrTechNotes && (Object.keys(gtrTechCount).length
+          ? Object.entries(gtrTechCount).map(([t, n]) => <span key={t} style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 999, padding: "1px 8px" }}>{n} {t === "palmMute" ? "palm mute" : t === "hammer" ? "hammer/pull" : t}{n === 1 ? "" : "s"}</span>)
+          : <span>no techniques heard</span>)}
+      </div>
+      <div style={{ marginBottom: 6 }}><CheckByEar C={C} score={gtrScore} getBuffer={getBuffer} onStart={onStart} /></div>
+      <ChartPanel score={gtrScore} overrides={gtrOvr} setOverrides={setGtrOvr} autoSimplify={false} title={(name || "Guitar") + " · tab"}
+        meta={gtrLinked ? `${gtrScore.bars.length} bars (the score's) · ${gtrLinked.notes.length} notes · fingering from the score · ${gtrScore.tuning || "Standard"}${gtrLinked.capo ? ` · capo ${gtrLinked.capo}` : ""}`
+          : `${gtrScore.bars.length} bars · ${gtrNotes.length} notes · from the guitar ML model · ${guitarTuning(gtrTuning).name}${gtrCapo ? ` · capo ${gtrCapo}` : ""}`}
+        C={C} useSharp={useSharp} selKey="" onPick={() => {}} defaultView="tab"
+        getAudio={getAudio} getBuffer={getBuffer} />
+    </div>
+  );
+}
+
+function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, scanLinkAsk, stemsAsk, onLoaded }) {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -5878,14 +6024,10 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
   const [ab, setAb] = useState(null);                // { mix, iso } harmonic-clarity A/B, or "busy"
   const [mlNotes, setMlNotes] = useState(null);      // raw ML notes, kept so voice-count/voice-index can re-derive without re-inference
   const [gtrNotes, setGtrNotes] = useState(null);    // guitar CRNN notes (🎸 Guitar → Tab), re-scored on ♩=/meter changes without re-inference
-  const [gtrProg, setGtrProg] = useState(null);
+  const [gtrProg, setGtrProg] = useState(null);      // { done, total } windows while the guitar model runs
   const [mlProg, setMlProg] = useState(null);                   // Voices (ML): fraction done, null when idle
-  const [gtrTuning, setGtrTuning] = useState("standard"); // the guitar's tuning for Guitar → Tab (GUITAR_TUNINGS id)
-  const [gtrCapo, setGtrCapo] = useState(0);          // capo fret: frets are written relative to it (sounding = tuning + capo + fret)
   const [stemVocals, setStemVocals] = useState(null);  // the stems panel's vocal line (recording seconds) — refines linked lyrics
   const [gtrOnset, setGtrOnset] = useState(null);    // the guitar model's onset matrix — a linked score looks again in it for missed notes
-  const [gtrLinkPart, setGtrLinkPart] = useState("auto"); // which score part(s) give the tab its fingering: "auto" = every guitar part
-  const [gtrOvr, setGtrOvr] = useState({});         // the tab's own chord edits (its "bar.beat" keys aren't the chord chart's)      // { done, total } windows while the guitar model runs
   const [voiceCount, setVoiceCount] = useState(3);   // SATB split target (1 = no split, 2 = duet, 3 = SAT, 4 = SATB)
   const [voiceIdx, setVoiceIdx] = useState(0);       // which voice slot is displayed (0 = highest / soprano)
   const [sens, setSens] = useState("balanced");      // ML note-detection sensitivity (see SENS): quiet backing vocals need a lower threshold
@@ -6228,71 +6370,11 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
       const pcm = s.sr === 16000 ? s.cur : await resampleOffThread(s.cur, s.sr, 16000);
       _releaseEngineWorker();
       const { notes, onset } = await model(pcm, { keepOnset: true, onProgress: (done, total) => setGtrProg({ done, total }), onStall: setJobStall });
-      setGtrNotes(notes || []); setGtrOnset(onset || null); setGtrOvr({});
+      setGtrNotes(notes || []); setGtrOnset(onset || null);
       if (!notes || !notes.length) setErr("The guitar model found no notes in this audio.");
     } catch (e) { setErr(isCancelled(e) ? "Cancelled." : "Guitar transcription failed: " + (e && e.message ? e.message : "unknown")); }
     setGtrProg(null); setJobStall(0); setBusy(false);
   };
-  /* WO-7: playing techniques read from the audio around each transcribed note (bend, vibrato,
-   * slide, hammer-on / pull-off, palm mute, ghost — single-line notes only; off-thread, pure). */
-  const [gtrTechOn, setGtrTechOn] = useState(() => { try { return localStorage.getItem("ttp:gtrTech") !== "0"; } catch (_) { return true; } });
-  const [gtrTechNotes, setGtrTechNotes] = useState(null);
-  useEffect(() => {
-    setGtrTechNotes(null);
-    if (!gtrTechOn || !gtrNotes || !gtrNotes.length || !ref.current.mono) return;
-    let live = true;
-    (async () => {
-      const args = [ref.current.mono, ref.current.sr, gtrNotes];
-      let out; try { out = await _offThread("detectGuitarTechniques", args, () => detectGuitarTechniques(...args)); } catch (_) { out = null; }
-      if (live && out) setGtrTechNotes(out);
-    })();
-    return () => { live = false; };
-  }, [gtrNotes, gtrTechOn]); // eslint-disable-line
-  const gtrLine = gtrTechOn && gtrTechNotes ? gtrTechNotes : gtrNotes;
-  const gtrTechCount = useMemo(() => { const c = {}; for (const n of gtrTechNotes || []) for (const t of n.tech || []) c[t] = (c[t] || 0) + 1; return c; }, [gtrTechNotes]);
-  const gtrPoly = useMemo(() => (gtrLine && gtrLine.length ? polyNotesToScore(gtrLine, noteGridOpts(bg, gtrLine, useSharp)) : null), [gtrLine, bg.grid, useSharp]);
-  /* Tuning suggestion from the pitches alone — only when standard can't reach some of them (notes
-   * below its low E): on the GP corpus that rule flagged 0 of 192 standard-tuned parts and named the
-   * right tuning for 12 of 18 others (tests/bench/tuning.mjs). The rest never go below E2, so the
-   * picker is the way. Suggested, never applied. */
-  const gtrDetect = useMemo(() => {
-    if (!gtrNotes || !gtrNotes.length) return null;
-    try { return detectTuningAndCapo(polyNotesToScore(gtrNotes, { bpm: 120 }), { maxEvents: 400 }); } catch (_) { return null; }
-  }, [gtrNotes]);
-  const gtrSuggest = gtrDetect && gtrDetect.tuning;
-  const [gtrUndo, setGtrUndo] = useState(null);                 // { tuning, capo } before an Apply
-  /* 📎 Guitar → Tab WITH the linked score (engine.scoreInformedTab): the score's strings and frets for
-   * every note the two agree on, missed score notes looked for again in the model's onsets, extra
-   * notes kept as heard (Recording / Balanced) or dropped (Score), on the SCORE's bars. GuitarSet:
-   * see docs/SCORE-AUDIO-LINK.md. */
-  const linkedNow = linkRes && linkRes.link && linkRes.link.ok && !linkRes.failed ? linkRes.link : null;
-  const gtrLinkParts = useMemo(() => {
-    const ps = linkFile && linkFile.parts ? linkFile.parts : [];
-    const gtr = ps.map((p, i) => ({ ...p, i })).filter((p) => scorePartRole(p) === "guitar" && scorePartRole(p) !== "drums");
-    return gtr;
-  }, [linkFile]);
-  const gtrLinked = useMemo(() => {
-    if (!linkedNow || !gtrLine || !gtrLine.length || !gtrLinkParts.length) return null;
-    const pick = gtrLinkPart === "auto" ? gtrLinkParts : gtrLinkParts.filter((p) => String(p.i) === gtrLinkPart);
-    if (!pick.length) return null;
-    try {
-      const lc = linkedChartScore(linkedNow, [], { useSharp });
-      const ts = (lc && lc.timeSig) || [4, 4];
-      const r = scoreInformedTab(gtrLine, linkedNow, pick, { follow: linkFollow, out: gtrOnset ? { onset: gtrOnset } : null, useSharp, timeline: lc && lc.timeline, beatsPerBar: ts[0], beatType: ts[1] });
-      if (r.score && lc) r.score = { ...r.score, bars: r.score.bars.map((b, i) => (lc.bars[i] && lc.bars[i].section ? { ...b, section: lc.bars[i].section } : b)) };
-      return { ...r, partNames: pick.map((p) => p.name || "Guitar") };
-    } catch (_) { return null; }
-  }, [linkedNow, gtrLine, gtrLinkParts, gtrLinkPart, linkFollow, gtrOnset, useSharp]);
-  const gtrScore = useMemo(() => {
-    if (gtrLinked && gtrLinked.score) return gtrLinked.score;
-    if (!gtrPoly) return null;
-    // Finger on the chosen tuning (+ capo): on the GP corpus, fingering a non-standard part in its real
-    // tuning puts 62.6 % of notes on the written string vs 43.8 % in standard (tests/bench/tuning.mjs).
-    const t = guitarTuning(gtrTuning);
-    const fingered = fingerScore(gtrPoly, { tuning: t.midi, capo: gtrCapo });
-    const base = { ...fingered, tuningMidi: t.midi, tuning: t.name, soundingCapo: gtrCapo, capo: gtrCapo };
-    return sections.length ? applySectionsToScore(base, sections, { beatsPerBar: bpb }) : base;
-  }, [gtrPoly, gtrTuning, gtrCapo, sections, gtrLinked]);
   /* Voice split — SATB heuristic (engine.tsx splitVoices) runs on the RAW ML notes,
    * so switching the voice count or the displayed voice is cheap: no re-inference,
    * no re-download. voiceCount === 1 shows the full polyphonic score (no split).
@@ -6517,7 +6599,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
         {hasFile && kind === "chords" && <button onClick={voices} disabled={busy} title="per-VOICE note transcription (the actual sung notes, not just a chord) via a pluggable ML model — for dense vocal harmony"
           style={{ ...chip(C), padding: "5px 10px", borderColor: mlScore ? C.green : C.border, color: mlScore ? C.green : C.dim }}>🎼 Voices (ML)</button>}
         {hasFile && kind !== "drums" && <button onClick={guitarTab} disabled={busy} title="guitar (or any plucked-string) stem → every note + the string it's on, as an editable tab chart (ML note model ≈ 25 MB, downloaded once; runs on this device)"
-          style={{ ...chip(C), padding: "5px 10px", borderColor: gtrScore ? C.green : C.border, color: gtrScore ? C.green : C.dim }}>🎸 Guitar → Tab (ML)</button>}
+          style={{ ...chip(C), padding: "5px 10px", borderColor: gtrNotes && gtrNotes.length ? C.green : C.border, color: gtrNotes && gtrNotes.length ? C.green : C.dim }}>🎸 Guitar → Tab (ML)</button>}
         {ref.current.stereo && kind !== "drums" && <button onClick={runAB} disabled={busy || ab === "busy"} title="does isolating the center actually clean up THIS file's harmony? compares chroma clarity of the mix vs. the isolated center"
           style={{ ...chip(C), padding: "5px 10px", borderColor: C.border, color: C.dim }}>{ab === "busy" ? "measuring…" : "⚖ A/B clarity"}</button>}
         {name && <span style={{ fontSize: TYPE.xs, color: C.dim, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 180 }}>{name}{dur ? ` · ${fmt(dur)}` : ""}</span>}
@@ -6706,64 +6788,14 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
       )}
 
       {/* GUITAR → TAB: CRNN notes, fingered; AlphaTex export carries the strings */}
-      {gtrScore && (
-        <div style={{ marginBottom: 14 }}>
-          {gtrLinked ? (
-            <ScoreTabPanel C={C} r={gtrLinked} parts={gtrLinkParts} part={gtrLinkPart} onPart={setGtrLinkPart} follow={linkFollow} onFollow={setLinkFollow} onSeek={(t) => play(Math.max(0, t - 0.5))} fmt={fmt} useSharp={useSharp} />
-          ) : (
-          <div style={{ fontSize: TYPE.xs, color: C.dim, marginBottom: 6, lineHeight: 1.6 }}>
-            🎸 <b style={{ color: C.text }}>{gtrNotes.length} notes</b> from the guitar model · strings <b>inferred</b> (fingerScore — playable, not necessarily the player's) · bars come from <b>Tempo &amp; bars</b> above · <b>AlphaTex (tab)</b> exports every note with its string.
-            {linkedNow && !gtrLinkParts.length && <> · the linked score has no guitar part to take strings from.</>}
-          </div>
-          )}
-          {!gtrLinked && <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 6, fontSize: TYPE.xs, color: C.dim }}>
-            <select value={gtrTuning} onChange={(e) => setGtrTuning(e.target.value)} title="the guitar's tuning — the tab is fingered and labelled on it"
-              style={{ ...chip(C), padding: "3px 9px", borderColor: gtrTuning !== "standard" ? C.amber : C.border, color: gtrTuning !== "standard" ? C.amber : C.dim, background: C.raised, cursor: "pointer" }}>
-              {GUITAR_TUNINGS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-            </select>
-            <span>Capo</span>
-            <button onClick={() => setGtrCapo((c) => Math.max(0, c - 1))} disabled={!gtrCapo} style={{ ...chip(C), padding: "2px 9px" }} aria-label="capo down">−</button>
-            <span style={{ minWidth: 18, textAlign: "center", color: gtrCapo ? C.amber : C.dim }}>{gtrCapo || "—"}</span>
-            <button onClick={() => setGtrCapo((c) => Math.min(12, c + 1))} disabled={gtrCapo >= 12} style={{ ...chip(C), padding: "2px 9px" }} aria-label="capo up">+</button>
-            {gtrCapo > 0 && <span>frets relative to the capo</span>}
-          </div>}
-          {!gtrLinked && gtrSuggest && gtrSuggest.id !== gtrTuning && (
-            <div style={{ fontSize: TYPE.xs, color: C.amber, border: `1px dashed ${C.amber}`, borderRadius: 6, padding: "5px 8px", marginBottom: 6, lineHeight: 1.5 }}>
-              Detected: <b>{gtrSuggest.label}</b> ({Math.round((gtrSuggest.confidence || 0.6) * 100)}%) — {gtrSuggest.standard.unplayable} note{gtrSuggest.standard.unplayable === 1 ? "" : "s"} sit below standard tuning's low E.{" "}
-              <button aria-label={`Use ${gtrSuggest.label}`} onClick={() => { setGtrUndo({ tuning: gtrTuning, capo: gtrCapo }); setGtrTuning(gtrSuggest.id); }} style={{ ...chip(C), padding: "2px 9px", borderColor: C.amber, color: C.amber }}>Apply</button>
-              <span style={{ color: C.dim }}> (a full mix's bass can do this too — keep standard if the guitar is in standard)</span>
-            </div>
-          )}
-          {!gtrLinked && gtrDetect && gtrDetect.capo && gtrDetect.capo.capo !== gtrCapo && (
-            <div style={{ fontSize: TYPE.xs, color: C.amber, border: `1px dashed ${C.amber}`, borderRadius: 6, padding: "5px 8px", marginBottom: 6, lineHeight: 1.5 }}>
-              Sounds like <b>capo {gtrDetect.capo.capo}</b> ({Math.round(gtrDetect.capo.confidence * 100)}%) — {Math.round(gtrDetect.capo.openShare * 100)}% of the notes fall on its open strings (vs {Math.round(gtrDetect.capo.openShare0 * 100)}% without).{" "}
-              <button aria-label={`Use capo ${gtrDetect.capo.capo}`} onClick={() => { setGtrUndo({ tuning: gtrTuning, capo: gtrCapo }); setGtrCapo(gtrDetect.capo.capo); }} style={{ ...chip(C), padding: "2px 9px", borderColor: C.amber, color: C.amber }}>Apply</button>
-            </div>
-          )}
-          {gtrUndo && (gtrUndo.tuning !== gtrTuning || gtrUndo.capo !== gtrCapo) && (
-            <div style={{ fontSize: TYPE.xs, color: C.dim, marginBottom: 6 }}>Applied — <button onClick={() => { setGtrTuning(gtrUndo.tuning); setGtrCapo(gtrUndo.capo); setGtrUndo(null); }} style={{ ...chip(C), padding: "2px 9px" }}>Undo</button></div>
-          )}
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginBottom: 6, fontSize: TYPE.xs, color: C.dim }}>
-            <button onClick={() => { const v = !gtrTechOn; setGtrTechOn(v); try { localStorage.setItem("ttp:gtrTech", v ? "1" : "0"); } catch (_) {} }}
-              title="read bends, vibrato, slides, hammer-ons / pull-offs, palm mutes and ghost notes from the recording (single-line notes)"
-              style={{ ...chip(C), padding: "2px 9px", borderColor: gtrTechOn ? C.green : C.border, color: gtrTechOn ? C.green : C.dim }}>{gtrTechOn ? "techniques ✓" : "techniques"}</button>
-            {gtrTechOn && !gtrTechNotes && <span>reading techniques…</span>}
-            {gtrTechOn && gtrTechNotes && (Object.keys(gtrTechCount).length
-              ? Object.entries(gtrTechCount).map(([t, n]) => <span key={t} style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 999, padding: "1px 8px" }}>{n} {t === "palmMute" ? "palm mute" : t === "hammer" ? "hammer/pull" : t}{n === 1 ? "" : "s"}</span>)
-              : <span>no techniques heard</span>)}
-          </div>
-          <div style={{ marginBottom: 6 }}><CheckByEar C={C} score={gtrScore} getBuffer={() => ref.current.audioBuf} onStart={stopPlay} /></div>
-          <ChartPanel score={gtrScore} overrides={gtrOvr} setOverrides={setGtrOvr} autoSimplify={false} title={(name || "Guitar") + " · tab"}
-            meta={gtrLinked ? `${gtrScore.bars.length} bars (the score's) · ${gtrLinked.notes.length} notes · fingering from the score · ${gtrScore.tuning || "Standard"}${gtrLinked.capo ? ` · capo ${gtrLinked.capo}` : ""}`
-              : `${gtrScore.bars.length} bars · ${gtrNotes.length} notes · from the guitar ML model · ${guitarTuning(gtrTuning).name}${gtrCapo ? ` · capo ${gtrCapo}` : ""}`}
-            C={C} useSharp={useSharp} selKey="" onPick={() => {}} defaultView="tab"
-            getAudio={() => (ref.current.mono ? { samples: ref.current.mono, sr: ref.current.sr } : null)} getBuffer={() => ref.current.audioBuf || null} />
-        </div>
-      )}
+      <GuitarTabPanel C={C} useSharp={useSharp} gtrNotes={gtrNotes} gtrOnset={gtrOnset} bg={bg} bpb={bpb} sections={sections} name={name}
+        linkedNow={linked} linkParts={linkFile ? linkFile.parts : null} linkFollow={linkFollow} setLinkFollow={setLinkFollow}
+        onSeek={(t) => play(Math.max(0, t - 0.5))} fmt={fmt} onStart={stopPlay}
+        getAudio={() => (ref.current.mono ? { samples: ref.current.mono, sr: ref.current.sr } : null)} getBuffer={() => ref.current.audioBuf || null} />
 
       {/* STEMS → split a full mix (or import stems) → a chart per instrument */}
       <StemsPanel C={C} useSharp={useSharp} vocab={vocab} setVocab={setVocab} sixNine={sixNine} setSixNine={setSixNine} reading={chordReadingOpts(songKey, keyUse, changes)} getSource={() => ref.current.audioBuf || null} sourceName={name} fmt={fmt} loading={busy}
-        link={linked} linkParts={linkFile ? linkFile.parts : null} linkName={linkFile ? linkFile.name : ""} onVocals={setStemVocals} />
+        link={linked} linkParts={linkFile ? linkFile.parts : null} linkName={linkFile ? linkFile.name : ""} onVocals={setStemVocals} linkFollow={linkFollow} setLinkFollow={setLinkFollow} onSeek={(t) => play(Math.max(0, t - 0.5))} stemsAsk={stemsAsk} />
 
       {/* SONG STRUCTURE → detected + editable, applied to the chart below */}
       {!!raw.length && !!ref.current.cur && (
@@ -6968,7 +7000,11 @@ function StemsVsScore({ C, rows, name }) {
   );
 }
 
-function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading, getSource, sourceName, fmt, loading, link, linkParts, linkName, onVocals }) {
+/* The Stem Splitter app (Guitar-Piano-Audio-Stem-Extract) and TTP share one origin, so its finished tracks can be
+ * opened from this device's storage (app-stems.js). Per device and off until ?import=stems is opened once there. */
+const APP_STEMS_KEY = "ttp:appStems";
+let _stemsAskSeen = 0;                                    // the Audio panel remounts on every mode switch: open an arrival once
+function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading, getSource, sourceName, fmt, loading, link: recLink, linkParts, linkName, onVocals, linkFollow, setLinkFollow, onSeek, stemsAsk }) {
   const [tracks, setTracks] = useState(null);           // { sampleRate, list:[{ role, name, L, R }] } at FULL rate
   const [busy, setBusy] = useState(""), [prog, setProg] = useState(null), [err, setErr] = useState("");
   const [res, setRes] = useState(null);                 // chartsFromStems result
@@ -7024,6 +7060,17 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
   const [playing, setPlaying] = useState(false), [pos, setPos] = useState(0);
   const [, setTick] = useState(0);
   const mix = useRef({});
+  // 🎸 Guitar → Tab from a separated track. `gtab` = the last transcription { notes, onset, pcm (16 kHz mono),
+  // label, tracks, sampleRate }; it belongs to the tracks it was read from and goes when new ones arrive.
+  const [tabFrom, setTabFrom] = useState("auto");        // "auto" (engine.guitarTabSource) or a track's index
+  const [gtab, setGtab] = useState(null);
+  const [gtabProg, setGtabProg] = useState(null), [gtabStall, setGtabStall] = useState(0);
+  const gtabScore = useRef(null);                        // { score, overrides } from the tab panel, for ⬇ All parts
+  // a score linked to the loaded recording says nothing about another song's tracks
+  const otherSong = !!(tracks && tracks.songName && tracks.songName !== sourceName);
+  const link = otherSong ? null : recLink;
+  const takeSeq = useRef(0);                             // new tracks supersede a tab still being written from the old ones
+  const takeTracks = (t) => { takeSeq.current++; setTracks(t); setTabFrom("auto"); setGtab(null); gtabScore.current = null; };
   // one SCNet chunk is over a minute on WASM: re-render each second so the countdown moves between progress events
   useEffect(() => { if (!prog) return undefined; const id = setInterval(() => setTick((x) => x + 1), 1000); return () => clearInterval(id); }, [!!prog]);
   const ROLES = ["vocals", "drums", "bass", "guitar", "piano", "other"];
@@ -7040,6 +7087,7 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
   useEffect(() => { const m = mix.current; (m.gains || []).forEach(([role, g]) => { g.gain.value = audible(role) ? 1 : 0; }); }, [mute, solo]);
 
   const analyse = async (t) => {
+    let charted = null;                                   // the charts, or null when charting failed
     setBusy("Charting every instrument…"); setErr(""); setRes(null); setProg(null);   // the separator's countdown no longer applies
     try {
       const sr = t.sampleRate, factor = Math.max(1, Math.floor(sr / 16000)), asr = sr / factor;
@@ -7053,11 +7101,11 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
         byRole[role] = await resampleOffThread(mono, sr, asr, { transfer: role !== "drums" });
       }
       const r = await chartsFromStemsOffThread(byRole, asr, { useSharp, vocabulary: vocab, sixNine, ...(readRefS.current || {}), kit: fullKit ? "full" : undefined, fullRate: drumsFull ? { drums: drumsFull, sampleRate: sr } : undefined }, { transfer: true });
-      setRes(r); setOvr({});
+      charted = r; setRes(r); setOvr({});
       // a NEW split/import starts from the detected grid; re-charting the same stems (a chord-
       // vocabulary change) keeps the user's Tempo & bars corrections
       if (gridFor.current !== t) { gridFor.current = t; bg.reset(); }
-      setTab((cur) => (r.charts.some((c) => c.role === cur) ? cur : r.charts.length ? r.charts[0].role : "band"));
+      setTab((cur) => (cur === "gtab" || r.charts.some((c) => c.role === cur) ? cur : r.charts.length ? r.charts[0].role : "band"));
       setDrumNote("");
       const model = typeof window !== "undefined" ? window.TTP_DRUM_MODEL : null;
       if (drumML && typeof model === "function" && r.charts.some((c) => c.kind === "drums") && t.list.some((x) => x.role === "drums")) {
@@ -7072,6 +7120,7 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
       }
     } catch (e) { setErr("Charting the stems failed: " + ((e && e.message) || e)); }
     setBusy(""); setProg(null);
+    return charted;
   };
   // a new chord vocabulary re-charts the stems already split (seconds), never re-runs the separator
   // …and so does a new song key / key use / chord-change length (the panel's "chord reading")
@@ -7127,7 +7176,7 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
       try { localStorage.removeItem("ttp:stems:inflight"); } catch (_) {}
       const list = ["vocals", "drums", "bass", "other"].filter((k) => out.stems[k]).map((k) => ({ role: k, name: STEM_ROLE_NAMES[k], L: out.stems[k][0], R: out.stems[k][1] }));
       const t = { sampleRate: out.sampleRate || src.sampleRate, list, device: out.device, compact: !!out.compact, fast, offsetSec: a / sr0 };
-      setStage(""); setTracks(t); await analyse(t);
+      setStage(""); takeTracks(t); await analyse(t);
     } catch (e) {
       const wasHidden = splitRef.current.hidden;
       releaseAwake(); setStage("");
@@ -7170,10 +7219,78 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
         if (buf.sampleRate !== sr) { L = await resampleOffThread(L, buf.sampleRate, sr); R = R === buf.getChannelData(0) ? L : await resampleOffThread(R, buf.sampleRate, sr); }
         list.push({ role: stemRoleFromName(f.name) || "other", name: f.name, L, R });
       }
-      setTracks({ sampleRate: sr, list, imported: true });
+      takeTracks({ sampleRate: sr, list, imported: true });
       setBusy("");
     } catch (_) { setErr("Couldn't decode one of those files as audio."); setBusy(""); }
     if (e.target) e.target.value = "";
+  };
+
+  /* The finished split the Stem Splitter app left on this device. A phone keeps one 16-bit buffer per track. */
+  const [appStems] = useState(() => { try { return localStorage.getItem(APP_STEMS_KEY) === "1"; } catch (_) { return false; } });
+  const openAppStems = async () => {
+    const api = typeof window !== "undefined" ? window.TTP_APP_STEMS : null;
+    if (!api) { setErr("The reader for the Stem Splitter app's tracks hasn't loaded yet. Try again in a moment."); return; }
+    stop(); setErr(""); setRecovered(""); setBusy("Opening the Stem Splitter app's tracks…");
+    const seq = takeSeq.current;
+    try {
+      const t = await api.load({ mono: !!window.TTP_STEM_COMPACT_DEFAULT, onProgress: (d, n) => setBusy(`Opening the Stem Splitter app's tracks… ${Math.round((100 * d) / n)}%`) });
+      if (seq === takeSeq.current) {                      // else: stems were imported while these were being read
+        setRes(null);
+        takeTracks({ sampleRate: t.sampleRate, imported: true, songName: t.name || "Stem Splitter tracks", list: t.list.map((x) => { const role = STEM_ROLE_NAMES[x.role] ? x.role : stemRoleFromName(x.role) || "other"; return { ...x, role, name: x.role === "other" ? "Other" : STEM_ROLE_NAMES[x.role] || x.role.charAt(0).toUpperCase() + x.role.slice(1).replace(/_/g, " ") }; }) });
+      }
+    } catch (e) { setErr((e && e.message) || "Couldn't open the Stem Splitter app's tracks."); }
+    setBusy("");
+  };
+  // arrived with ?import=stems: open them once (the reader is an async module, so wait for it)
+  useEffect(() => {
+    if (!stemsAsk || _stemsAskSeen === stemsAsk) return undefined;
+    let tries = 0, id = 0;
+    const go = () => { if (window.TTP_APP_STEMS || ++tries > 40) { _stemsAskSeen = stemsAsk; const el = document.getElementById("ttp-stems"); if (el) el.scrollIntoView({ block: "start" }); openAppStems(); } else id = setTimeout(go, 250); };
+    go();
+    return () => clearTimeout(id);
+  }, [stemsAsk]); // eslint-disable-line
+  /* 🎸 Guitar → Tab on a separated track — the guitar note model of the Audio panel, fed the track(s) that hold the
+   * guitar (engine.guitarTabSource, or the player's own pick) and barred on the stems' shared beat grid. */
+  const tabTracks = useMemo(() => (tracks ? tracks.list.map((tr, i) => ({ ...tr, i })).filter((tr) => tr.role !== "drums") : []), [tracks]);
+  const tabAuto = useMemo(() => (tracks ? guitarTabSource(tracks.list) : null), [tracks]);
+  const sixStem = tabTracks.some((tr) => tr.role === "guitar");
+  const tabRoleName = (role) => (role === "other" ? (sixStem ? "Other" : "Guitar / keys") : STEM_ROLE_NAMES[role] || role);
+  const tabPick = (() => {
+    if (tabFrom !== "auto") { const tr = tabTracks.find((x) => String(x.i) === tabFrom); return tr ? { label: tr.name || tabRoleName(tr.role), tracks: [tr] } : null; }
+    return tabAuto ? { label: tabAuto.roles.map(tabRoleName).join(" + "), tracks: tabTracks.filter((tr) => tabAuto.roles.includes(tr.role)) } : null;
+  })();
+  const tabWhy = !tabTracks.length ? "" : tabFrom !== "auto" ? "" : !tabAuto
+    ? "None of these tracks is a guitar or guitar / keys track. Pick the one to read."
+    : tabAuto.reason === "guitar" ? (tabAuto.share < 0.995 ? `The guitar track holds ${Math.round(100 * tabAuto.share)} % of the guitar and keys sound, so the tab reads it alone.` : "")
+    : tabAuto.reason === "thin-guitar" ? `The guitar track holds only ${Math.round(100 * tabAuto.share)} % of the guitar and keys sound. Splitters sometimes file a guitar under keys or other, so the tab reads them together.`
+    : "This split has no separate guitar track, so the tab reads guitar and keys together and keys notes can show up in it.";
+  const writeTab = async () => {
+    if (!tracks || busy) return;
+    if (!tabPick) { setErr("Pick the track to write the tab from."); return; }
+    const model = typeof window !== "undefined" ? window.TTP_GUITAR_MODEL : null;
+    if (typeof model !== "function") { setErr("Guitar → Tab needs the guitar note model (guitar-model.js) — not loaded on this build."); return; }
+    stop(); setErr("");
+    if (!res && !(await analyse(tracks))) return;         // the tab's bars come from the stems' shared beat grid
+    const pick = tabPick, sr = tracks.sampleRate, seq = takeSeq.current;
+    holdAwake(); setBusy(`🎸 Writing the tab from ${pick.label}…`); setGtabProg({ done: 0, total: 0 }); setGtabStall(0);
+    try {
+      const pcm = await resampleOffThread(stemMono(pick.tracks), sr, 16000, { transfer: true });
+      _releaseEngineWorker();                             // its heap isn't held while the guitar model runs
+      const { notes, onset } = await model(pcm, { keepOnset: true, onProgress: (done, total) => setGtabProg({ done, total }), onStall: setGtabStall });
+      if (seq !== takeSeq.current) { /* other tracks were opened meanwhile: this tab isn't theirs */ }
+      else if (notes && notes.length) { setGtab({ notes, onset: onset || null, pcm, label: pick.label, tracks: pick.tracks, sampleRate: sr }); setTab("gtab"); }
+      else setErr(`The guitar model found no notes in ${pick.label}. Try another track.`);
+    } catch (e) { setErr(isCancelled(e) ? "Cancelled." : "Guitar transcription failed: " + ((e && e.message) || e)); }
+    releaseAwake(); setBusy(""); setGtabProg(null); setGtabStall(0);
+  };
+  // the tab's source as one mono AudioBuffer (Check by ear, practice loop) — built on first use
+  const gtabBuffer = () => {
+    if (!gtab) return null;
+    if (!gtab.buffer) {
+      try { const m = stemMono(gtab.tracks); const b = new AudioBuffer({ length: m.length, numberOfChannels: 1, sampleRate: gtab.sampleRate }); b.copyToChannel(m, 0); gtab.buffer = b; }
+      catch (_) { return null; }
+    }
+    return gtab.buffer;
   };
 
   const play = () => {
@@ -7202,10 +7319,11 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
       setTimeout(() => URL.revokeObjectURL(url), 4000);
     } catch (_) { setErr("Download failed."); }
   };
-  const base = (sourceName || "song").replace(/\.[^.]+$/, "").replace(/[^\w.-]+/g, "_") || "song";
+  const base = ((tracks && tracks.songName) || sourceName || "song").replace(/\.[^.]+$/, "").replace(/[^\w.-]+/g, "_") || "song";
   const toggleSet = (set, setter, role) => setter((x) => { const n = new Set(x); n.has(role) ? n.delete(role) : n.add(role); return n; });
 
-  const chart = res && (res.charts.find((c) => c.role === tab) || res.charts[0]);
+  const showTab = tab === "gtab" && !!gtab;
+  const chart = res && !showTab && (res.charts.find((c) => c.role === tab) || res.charts[0]);
   /* 📎 each stem against its score part(s) (engine.compareStemsToScore): the stems' chart times are
    * from the split's start, the link's from the recording's — shifted by the section offset. */
   const vsScore = useMemo(() => {
@@ -7220,7 +7338,7 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
   // the vocal stem's notes, on the recording's clock, to the parent (they refine a linked score's lyrics)
   useEffect(() => {
     if (!onVocals) return;
-    const v = res && res.charts.find((c) => c.role === "vocals");
+    const v = res && !otherSong && res.charts.find((c) => c.role === "vocals");
     const off = (tracks && tracks.offsetSec) || 0;
     onVocals(v && v.notes && v.notes.length ? v.notes.map((n) => ({ midi: n.midi, startSec: n.startSec + off, durSec: n.durSec })) : null);
   }, [res, tracks]); // eslint-disable-line
@@ -7267,7 +7385,10 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
     } catch (e) { setErr("Sending the parts failed: " + ((e && e.message) || e)); }
   };
   const saveAllParts = () => {
-    const parts = stemParts();
+    const parts = stemParts(), gt = gtabScore.current;
+    // the guitar tab rides along when it is on the same bars (a tab on a linked score's bars is not)
+    if (gt && gt.score.source === "ml+score") showToast({ text: "The guitar tab follows the linked score's bars, so it isn't in the zip. Share it from the tab itself." });
+    else if (gt) parts.push({ name: "Guitar tab", role: "guitar", score: gt.score, overrides: gt.overrides, tuning: gt.score.tuningMidi, program: 25 });
     if (!parts.length) { setErr("No chart to save yet."); return; }
     try { saveBytes(partsZip(parts, { title: base, tempo: bpm, key: stemKey, useSharp }), `${base}_parts.zip`, "application/zip"); }
     catch (e) { setErr("Saving the parts failed: " + ((e && e.message) || e)); }
@@ -7282,12 +7403,13 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
         <label style={{ ...chip(C), padding: "5px 12px", cursor: "pointer" }}>📂 Import stems
           <input type="file" multiple onChange={importStems} style={{ display: "none" }} />
         </label>
+        {(appStems || !!stemsAsk) && <button onClick={openAppStems} disabled={!!busy} title="the last finished split in the Stem Splitter app on this device, read straight from this browser's storage (nothing is uploaded, and the app's own files are left as they are)" style={{ ...chip(C), padding: "5px 12px", color: C.cyan }}>Open Stem Splitter tracks</button>}
         <button onClick={() => setCompact(!compact)} disabled={!!busy} title="A smaller version of the same separator that fits a phone's memory — about 2 dB less separation per stem" style={{ ...chip(C), padding: "5px 12px", color: compact ? C.green || C.cyan : C.dim, borderColor: compact ? C.green || C.cyan : C.border }}>📱 Low-memory {compact ? "on" : "off"}</button>
         <button onClick={() => setFast(!fast)} disabled={!!busy} title="Overlap the model's windows 25 % instead of 50 %: about a third less time for slightly less separation (~0.5–0.9 dB). On by default on older iPhones/iPads." style={{ ...chip(C), padding: "5px 12px", color: fast ? C.green || C.cyan : C.dim, borderColor: fast ? C.green || C.cyan : C.border }}>⚡ Faster {fast ? "on" : "off"}</button>
         {busy && <span style={{ fontSize: TYPE.xs, color: C.cyan }}>{busy}{stage && !(prog && prog.done) ? ` · ${STEM_STAGE_TEXT[stage] || stage}` : ""}{prog && prog.total ? ` ${Math.round((100 * prog.done) / prog.total)}%` : ""}{prog && prog.total ? (() => { const eta = progressEta(prog, Date.now()); return eta == null ? " · estimating time left…" : eta < 60 ? " · under a minute left" : ` · ~${Math.round(eta / 60)} min left`; })() : ""}</span>}
         {busy && stage && <button onClick={cancelSplit} style={{ ...chip(C), padding: "3px 10px", color: C.red || C.amber }}>✕ Cancel</button>}
       </div>
-      <HowItWorks C={C} folded>Vocals · drums · bass · other (guitar/keys), split on your device. Moises and similar apps can export guitar and piano separately — import those stems instead. Every chart shares one beat grid, so bars line up across instruments.</HowItWorks>
+      <HowItWorks C={C} folded>Vocals · drums · bass · other (guitar/keys), split on your device. Moises and similar apps can export guitar and piano separately — import those stems instead. Every chart shares one beat grid, so bars line up across instruments. <b>🎸 Guitar → Tab</b> under the tracks writes the tab from the guitar track instead of the full mix.</HowItWorks>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginBottom: 8, fontSize: TYPE.xs, color: C.dim }}>
         <span>Split:</span>
         {[0, 30, 60, 90].map((sec) => (
@@ -7307,6 +7429,7 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
 
       {tracks && (
         <div style={{ display: "grid", gap: 6, marginBottom: 10 }}>
+          {tracks.songName && <div style={{ fontSize: TYPE.sm, color: C.text, overflowWrap: "anywhere" }}>{tracks.songName} <span style={{ color: C.dim }}>· from the Stem Splitter app</span></div>}
           {tracks.list.map((tr, i) => (
             <div key={i} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, fontSize: 12 }}>
               <span style={{ minWidth: 120, color: C.cyan }}>{tr.name}</span>
@@ -7326,12 +7449,29 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
             {tracks.imported && <button onClick={() => analyse(tracks)} disabled={!!busy} style={{ ...chip(C), padding: "4px 12px", color: C.green }}>♫ Chart these stems</button>}
             {tracks.device && <span style={{ color: C.dim }}>separated on {tracks.device === "webgpu" ? "GPU" : "CPU"}{tracks.compact ? " · low-memory model" : ""}{tracks.fast ? " · faster" : ""}{tracks.offsetSec ? ` · section from ${fmt(tracks.offsetSec)}` : ""}</span>}
           </div>
+          {!!tabTracks.length && (
+            <div data-stem-tab="" style={{ display: "grid", gap: 4, borderTop: `1px solid ${C.border}`, paddingTop: 8, fontSize: TYPE.xs, color: C.dim }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                <button onClick={writeTab} disabled={!!busy || !tabPick} title="every note + the string it's on, as an editable tab chart, read from one separated track (ML note model ≈ 25 MB, downloaded once; runs on this device)"
+                  style={{ ...chip(C), padding: "4px 12px", color: C.green, borderColor: gtab ? C.green : C.border }}>🎸 Guitar → Tab (ML)</button>
+                <label style={{ display: "flex", alignItems: "center", gap: 6 }}>from
+                  <select value={tabFrom} onChange={(ev) => setTabFrom(ev.target.value)} disabled={!!busy} aria-label="Track to write the tab from" style={{ ...chip(C), padding: "3px 8px", background: C.raised, maxWidth: 260 }}>
+                    <option value="auto">{tabAuto ? `Auto: ${tabAuto.roles.map(tabRoleName).join(" + ")}` : "Pick a track"}</option>
+                    {tabTracks.map((tr) => <option key={tr.i} value={String(tr.i)}>{tr.name || tabRoleName(tr.role)}</option>)}
+                  </select>
+                </label>
+                {busy && gtabProg && <span style={{ color: C.cyan }}>{gtabProg.total ? `${gtabProg.done}/${gtabProg.total} × 10 s` : "loading the model"}<JobCancel C={C} model={window.TTP_GUITAR_MODEL} stall={gtabStall} label="the guitar model" /></span>}
+              </div>
+              {tabWhy && <div style={{ color: tabAuto && tabAuto.reason === "guitar" ? C.dim : C.amber, lineHeight: 1.5 }}>{tabWhy}</div>}
+            </div>
+          )}
         </div>
       )}
 
       {res && (
         <>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginBottom: 8 }}>
+            {gtab && <button onClick={() => setTab("gtab")} style={{ ...chip(C), padding: "4px 10px", borderColor: showTab ? C.cyan : C.border, color: showTab ? C.cyan : C.dim }}>Guitar tab</button>}
             {res.charts.map((c) => (
               <button key={c.role} onClick={() => setTab(c.role)} title={partsFor(c.role) ? `score part: ${partsFor(c.role)}` : undefined} style={{ ...chip(C), padding: "4px 10px", borderColor: tab === c.role ? C.cyan : C.border, color: tab === c.role ? C.cyan : C.dim }}>{c.name}{partsFor(c.role) ? <span style={{ color: C.dim }}> · {partsFor(c.role).length > 22 ? partsFor(c.role).slice(0, 20) + "…" : partsFor(c.role)}</span> : null}</button>
             ))}
@@ -7361,6 +7501,13 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
           )}
         </>
       )}
+      {/* outside the charts block: re-charting (chord names, song key) must not drop the tab's tuning and edits */}
+      {gtab && (
+        <GuitarTabPanel C={C} useSharp={useSharp} hidden={!showTab} gtrNotes={gtab.notes} gtrOnset={gtab.onset} bg={bg} bpb={bpb} name={base} from={gtab.label}
+          linkedNow={link && !(tracks && tracks.offsetSec) ? link : null} linkParts={linkParts} linkFollow={linkFollow} setLinkFollow={setLinkFollow} onSeek={onSeek} fmt={fmt} onStart={stop}
+          getAudio={() => ({ samples: gtab.pcm, sr: 16000 })} getBuffer={gtabBuffer} onScore={(v) => { gtabScore.current = v; }} />
+      )}
+      {showTab && link && tracks && !!tracks.offsetSec && <div style={{ fontSize: TYPE.xs, color: C.dim, marginBottom: 8 }}>This is a split of one section. Split the whole song to take the strings from the linked score.</div>}
     </div>
   );
 }

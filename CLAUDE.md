@@ -4915,3 +4915,35 @@ printed books 94.2 → **97.3 %**, Real Pop Vol. II 74 → 96, Django 82 → 92,
 printed reader there). **Gate for this reader:** `scripts/chord-ocr/bench_labels.mjs` on `truth/printed-books-crops.json` must not drop. Keep printed crops
 in any retrain, and lone numbers out (bar numbers are read by the same net). Details: `docs/OCR-TRAINING-HANDOFF.md` (last section).
 Also: a Finale slash chord printed as one item ("d/f" + ♯) read as `D/F`, now `D/F#`; the Scan grammar reads `Asus7`, `Bb+7(#9)`, `Cm(Maj7)`, `AMAJ7`.
+
+## Splitter compared with Guitar-Piano-Audio-Stem-Extract (2026-12-25)
+
+Read `docs/STEM-SPLITTER-COMPARISON-2026-12-25.md` before touching the splitter; bench `tests/bench/stemcompare/`.
+- **Keep SCNet.** It beats htdemucs_6s on drums, bass and the guitar + keys group. The other app's edge is separate guitar / piano stems,
+  disk-saved resumable runs and the cleanup engine. **htdemucs weights stay out of TTP**: their author says they are not MIT, "only for
+  scientific purposes" (demucs#327); the "MIT" label in the other repo's registry is wrong.
+- **Guitar → Tab note F1** on a band mix: TTP "other" 57.6 → htdemucs guitar 80.7 (perfect stem 86.9); on dense Slakh songs it is
+  WORSE (36.1 → 24.7: clean electric guitars land in "other" / "piano"). Use a guitar stem only when it holds most of the group's energy.
+- Splitting does not improve chords (again). Light cleanup before reading: hum 56.8 → 66.8 majmin, other damage +1–2; mastering adds nothing.
+- Spleeter 5 stems (piano, licence looks clean): 8–10× faster, no gain in tab notes. Don't re-derive.
+- Same origin = shared OPFS: the other app's stems (`device-run/*.wav`) can be opened here without a copy. Plan steps 1–5 in the doc.
+
+## Guitar → Tab from a separated track + the Stem Splitter app's tracks (2026-12-25)
+
+Steps 1 and 2 of that plan (owner's go-ahead 2026-12-25). Steps 3 (light cleanup before reading) and 4 (splits that survive) are next, not built.
+- **`GuitarTabPanel`** (TabDecoderPro.tsx) = the ONE tab chart: tuning, capo, techniques, linked score, Check by ear. Used by the Audio panel
+  (loaded file) and `StemsPanel` (a track). It renders outside the stems' charts block so a re-chart can't drop its edits; `hidden` keeps its state.
+- **Which track:** `guitarTabSource(stems)` (engine, pure): the guitar track alone when it holds ≥ 55 % of guitar + piano + other energy, else that
+  whole group; no guitar track → "other". The player can pick any track. Cut-off fixed before 21 unseen clips (`bench/stemcompare/source.mjs`), note F1: band mix
+  TTP "other" 57.1 → rule 81.5 (perfect 86.6); dense Slakh 38.6 → 34.1 (guitar track alone 30.2). 18 of 21 picks right or within 3 points; the misses go both
+  ways, so **don't move the cut-off**.
+- **`app-stems.js`** reads the other app's finished split from OPFS `device-run/` (read-only; a phone gets one 16-bit buffer per track).
+  `?import=stems` opens it and sets `ttp:appStems`, which shows the "Open Stem Splitter tracks" button on THAT device only. **Keep it unadvertised**
+  until the owner settles the htdemucs licence label / hosting (they said they will change the licence there themselves).
+  "Can't read right now" is `busy`, never "nothing stored". iOS: a Home Screen app has its own storage — both in Safari. Not device-tested yet.
+- Another song's tracks (`tracks.songName` ≠ the loaded file) never use the linked score or refine its lyrics (`otherSong`).
+- Tests: `tests/stem-tab.mjs`, `tests/app-stems.mjs` (in `npm test`; with the other repo beside this one its own encoder writes the test file).
+  Browser: `bench/stemtab-e2e.mjs`, `bench/appstems-e2e.mjs`, and `bench/appstems-real-e2e.mjs` (both real apps on one origin, a real split → tab).
+  `bench/deployed-e2e.mjs` repaired (its menu clicks predated the four places).
+- **`tab-view.js` draws one score at a time** (`createTexQueue`): alphaTab matches a finished drawing's bar positions to the score held THEN, so a shorter tab
+  loaded mid-drawing threw "undefined (reading 'voices')". A new tab waits for `postRenderFinished`; only the newest waits.

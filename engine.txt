@@ -7975,6 +7975,39 @@ function stemRoleFromName(name) {
 }
 const STEM_ROLE_NAMES = { band: "Full band", guitar: "Guitar", piano: "Keys", other: "Guitar / keys (other)", bass: "Bass", vocals: "Vocals", drums: "Drums" };
 
+/* Guitar → Tab from separated tracks — WHICH track(s) the tab should be read from.
+ * A six-stem split (Moises, the Guitar-Piano app) gives the guitar its own track, and a tab read from it is far
+ * better … when the separator recognised the guitar. When it didn't (clean / jazz electric guitars get filed under
+ * keys or "other") that track is nearly empty and the tab collapses. So: the guitar track alone when it holds at
+ * least `minShare` of the guitar + keys + other energy, else the whole group; a split with no guitar track reads
+ * "other" (where a four-stem separator puts guitars). Measured by tests/bench/stemcompare/source.mjs.
+ * stems = [{ role, L, R? }] (Float32 or Int16). → { roles, share, reason } or null when no track can hold a guitar.
+ *   reason: "guitar" · "thin-guitar" (fell back to the group) · "group" (no guitar track). share is null for "group". */
+const GUITAR_TAB_SOURCE = { minShare: 0.55, group: ["guitar", "piano", "other"] };
+function stemEnergy(tr) {
+  const one = (ch) => {
+    if (!ch) return 0;
+    const g = ch instanceof Int16Array ? 1 / 32768 : 1, step = Math.max(1, Math.floor(ch.length / 500000)); // a whole song: every ~20th sample is plenty
+    let e = 0;
+    for (let i = 0; i < ch.length; i += step) { const v = ch[i] * g; if (v === v) e += v * v; }
+    return e * step;
+  };
+  if (!tr) return 0;
+  const l = one(tr.L);
+  return tr.R && tr.R !== tr.L ? (l + one(tr.R)) / 2 : l;
+}
+function guitarTabSource(stems, opts = {}) {
+  const minShare = opts.minShare != null ? opts.minShare : GUITAR_TAB_SOURCE.minShare;
+  const energy = {};
+  for (const tr of stems || []) if (tr && GUITAR_TAB_SOURCE.group.includes(tr.role)) energy[tr.role] = (energy[tr.role] || 0) + stemEnergy(tr);
+  const roles = GUITAR_TAB_SOURCE.group.filter((r) => r in energy);
+  const total = roles.reduce((sum, r) => sum + energy[r], 0);
+  if (!(total > 0)) return null;
+  if (!("guitar" in energy)) return energy.other > 0 ? { roles: ["other"], share: null, reason: "group" } : null;
+  const share = energy.guitar / total;
+  return share >= minShare ? { roles: ["guitar"], share, reason: "guitar" } : { roles, share, reason: "thin-guitar" };
+}
+
 /* Drum hits — semi-adaptive NMF drum transcription (after Dittmar & Gärtner 2014;
  * Wu et al. 2018's ADT review). A band-energy detector fails on real kits for a physical
  * reason: a snare's noise reaches below 150 Hz, a kick's beater click above 1 kHz, a hat's
@@ -16957,7 +16990,7 @@ export {
   keyLockPenalties,
   removeChordEvents,
   mergeShortChords,
-  stemRoleFromName,
+  GUITAR_TAB_SOURCE, stemEnergy, guitarTabSource, stemRoleFromName,
   STEM_ROLE_NAMES,
   transcribeDrums,
   drumPattern,

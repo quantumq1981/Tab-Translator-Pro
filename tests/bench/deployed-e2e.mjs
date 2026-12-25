@@ -54,8 +54,10 @@ ok("the app starts with every third-party host blocked", await page.getByRole("t
 ok("prebuilt path: build/app.js + build/engine.js served, Babel never requested", served.has("/build/app.js") && served.has("/build/engine.js") && !blocked.some((u) => /babel/.test(u)), [...served].filter((s) => s.startsWith("/build")));
 ok("React comes from vendor/react-18.3.1", served.has("/vendor/react-18.3.1/react.production.min.js") && served.has("/vendor/react-18.3.1/react-dom.production.min.js"));
 
+ok("the Stem Splitter track reader ships and publishes itself", served.has("/app-stems.js") && await page.evaluate(() => !!(window.TTP_APP_STEMS && window.TTP_APP_STEMS.load)));
+
 // Path A: a tab PDF through the vendored PDF.js
-await page.getByRole("button", { name: /PDF/ }).first().click();
+await page.getByRole("tab", { name: "PDF Chart", exact: true }).click();
 await page.locator('input[type="file"]').first().setInputFiles(path.join(L.repo, "Blue Sky - The Allman Brothers Band.pdf"));
 await page.getByText(/165 bars/).first().waitFor({ timeout: 60000 }).catch(() => {});
 ok("Path A reads Blue Sky (165 bars) with the vendored PDF.js 4.10.38", /165 bars/.test(await page.locator("body").innerText()) && served.has("/vendor/pdfjs-4.10.38/pdf.min.mjs") && served.has("/vendor/pdfjs-4.10.38/pdf.worker.min.mjs"));
@@ -75,6 +77,7 @@ const render = await page.evaluate(async () => {
 ok("a PDF page renders to a canvas (Scan) with PDF.js 4", render.dark > 1000, render);
 
 // Guitar Pro (worker parse: build/engine.js imported by the engine worker)
+await page.locator('.tdp-nav button[data-dest="open"]').click();
 await page.getByRole("tab", { name: "MusicXML / GP" }).click();
 await page.locator('input[type="file"]').first().setInputFiles(path.join(L.repo, "Steely Dan - Peg.gp4"));
 await page.getByText(/bars ·/).first().waitFor({ timeout: 60000 }).catch(() => {});

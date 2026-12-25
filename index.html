@@ -100,6 +100,11 @@
   -->
   <script type="module" async src="./beat-model.js"></script>
   <!--
+    Tracks the family's Stem Splitter app left on this device (same origin, shared file storage): read
+    only when the stems panel asks for them. See app-stems.js.
+  -->
+  <script type="module" async src="./app-stems.js"></script>
+  <!--
     Tab viewer (ChartPanel's "Tab" view + opening a saved .alphatex): alphaTab 1.8.4 (MPL-2.0),
     vendored same-origin in vendor/alphatab-1.8.4/ so its render worker and audio worklet load.
     Nothing is fetched until a tab is first shown. See tab-view.js.
