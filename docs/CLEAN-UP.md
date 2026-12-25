@@ -32,7 +32,7 @@ SHA-256 in its NOTICE). To take a newer engine: `node scripts/vendor_enhance.mjs
 |---|---|---|---|---|
 | none | 68.0 → 68.0 | 86.9 → 86.9 | 70.5 → 70.5 | 86.4 → 86.4 |
 | hum, 6 dB under | 55.5 → 62.0 | 81.4 → 85.7 | **45.6 → 62.0** | 86.0 → 86.9 |
-| hum, 12 dB under | 63.1 → 66.9 | 83.8 → 86.1 | **57.4 → 68.9** | 86.3 → 86.8 |
+| hum, 12 dB under | 63.1 → 66.9 | 83.8 → 86.1 | **57.4 → 68.8** | 86.3 → 86.8 |
 | room noise (low), 6 dB under | 64.8 → 71.3 | 36.0 → 65.2 | 62.3 → 63.7 | **75.2 → 81.8** |
 | room noise, 12 dB under | 70.6 → 67.4 | 73.2 → 77.2 | 65.8 → 68.4 | 83.6 → 85.6 |
 | hiss, 10 dB under | 68.9 → 68.9 | 83.4 → 83.5 | – | – |
@@ -40,12 +40,19 @@ SHA-256 in its NOTICE). To take a newer engine: `node scripts/vendor_enhance.mjs
 
 Differences under about 3 points are scatter. The ten new clips are all solos (single notes), which noise hurts less than the strummed ones among the first eight.
 
+A third set (ten takes by one player of the backing-style and solo pieces, scored once on 2026-12-25 after the engine's last change) says the same with one exception:
+loud hum 68.0 → 74.4 chords and 82.8 → 84.9 tab, loud room noise 73.8 → 73.7 and 42.3 → 66.4, **moderate hum 76.4 → 75.7 chords (no gain)** and 83.5 → 85.5 tab.
+
 **What it reports on clean recordings** (`detect.mjs`): tuned on 48, then read once on 81 others (60 solo-guitar takes by three other players, 21 band mixes and
 Slakh songs): **0 of 81 offered**. Same 81 with damage mixed in: hum at −6 and −12 dB offered on 81/81, at −20 dB on 0 (it costs nothing there); room noise at −6 dB on
-80/81, −12 dB on 78/81, −20 dB on 0. Three rendered mixes report a faint "hum" 29–35 dB down (sequenced samples repeat exactly, which makes real lines); it is not offered.
+80/81, −12 dB on 78/81, −20 dB on 1. One rendered mix reports a faint "hum" 29 dB down (sequenced samples repeat exactly, which makes real lines); it is not offered.
 
 ## Found on the way: do not re-derive
 
+- **A recording may only be swapped while nothing reads it** (`reading` in `AudioImport` disables Clean up and Use the original), and **a slow reader belongs to the
+  recording it was started on** (`whileLoaded()`; `song` in `useBeatGrid`): without them the old song's tab, voices or bar lines landed on the next one.
+- **Surround recordings are folded to stereo once, at decode** (`foldToStereo` in the engine, called by `decodeAudioBytes`): everything here takes the first pair, so a
+  guitar in the centre speaker used to be silent to every reader, and the cleaned copy lost it for playback too (Codex, PR #219).
 - **The engine's old hum detector called 74 of 80 clean acoustic-guitar takes "50 Hz hum"**: the guitar's body rings near 100 and 200 Hz. Rebuilt in the Stem Splitter
   app (its `docs/ARCHITECTURE.md` §2.6), so both apps gain.
 - **Test signals must not be perfectly periodic.** A pattern repeating every 1.6 s is a comb of exact lines, 50 and 60 Hz among them.

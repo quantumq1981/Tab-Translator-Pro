@@ -4951,6 +4951,8 @@ Step 3 of the splitter plan (owner's go-ahead 2026-12-25). Tables, method, limit
   below 400 Hz (a held organ chord or pad is steady too, but peaky). Don't drop either; don't raise the noise estimate back to P20 (it eats music).
 - **The cleaned AudioBuffer replaces `ref.current.audioBuf`** through `installBuffer`, so every reader and player uses it; the original waits in `ref.current.before`
   (dropped on a phone when a split starts, decoded again from `ref.current.file`). A finished cleanup calls `rereadRef`: with chord edits on the chart it asks first.
+- **Decoded audio is always one or two channels** (`foldToStereo` inside `decodeAudioBytes`, the only decoder). **A slow reader must check `whileLoaded()`** before it writes a
+  result, and nothing may swap the recording while `reading` is true (Codex, PR #219).
 - Test signals must not be perfectly periodic (a repeating pattern is a comb of exact lines, 50 / 60 Hz among them).
 - Memory: a 4-minute song peaks at 723 MB while cleaning, under its own first reading (775; dev page, headless Chromium). No real phone and no real hummy home recording tested yet.
 - Tests: `tests/clean-audio.mjs` (in `npm test`), `bench/cleanup-e2e.mjs`, `bench/cleanup/`. `loadEngine` in the benches now writes its copy atomically (parallel runs read half files).

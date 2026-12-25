@@ -242,6 +242,7 @@ import {
   transcribeChords,
   analyzeAudioChords,
   resampleTo,
+  foldToStereo,
   audioEventsToScore,
   commitChordChoices,
   correctionsFromCommit,
@@ -2551,7 +2552,9 @@ function writeProHandoff(env) {
 }
 /* Decode audio bytes (one file, or several on one context) and ALWAYS close the AudioContext — iOS caps
  * how many can be open, so a context leaked by a failed decode made every later decode fail until the
- * page was reloaded (audit 2026-11-18 m4). Returns AudioBuffers; they stay usable after the close. */
+ * page was reloaded (audit 2026-11-18 m4). Returns AudioBuffers; they stay usable after the close.
+ * Always one or two channels: every reader, player and split here takes the first pair, and in a surround recording the
+ * voice or the guitar may be in the centre alone (Codex, PR #219). */
 async function decodeAudioBytes(list) {
   const AC = typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext);
   if (!AC) throw new Error("Web Audio isn't available in this browser.");
@@ -2559,7 +2562,13 @@ async function decodeAudioBytes(list) {
   try {
     for (const ab of abs) out.push(await new Promise((res, rej) => { const p = ctx.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); }));
   } finally { try { const c = ctx.close(); if (c && c.catch) c.catch(() => {}); } catch (_) { /* already closed */ } }
-  return one ? out[0] : out;
+  const pair = out.map((b) => {
+    if (b.numberOfChannels <= 2) return b;
+    const to = new AudioBuffer({ length: b.length, numberOfChannels: 2, sampleRate: b.sampleRate });
+    foldToStereo(Array.from({ length: b.numberOfChannels }, (_, c) => b.getChannelData(c))).forEach((x, c) => to.copyToChannel(x, c));
+    return to;
+  });
+  return one ? pair[0] : pair;
 }
 /* Hand a file to the share sheet (iOS / Android / desktop Safari), else download it. */
 async function shareOrDownload(data, filename, mime) {
@@ -5562,7 +5571,8 @@ function useBeatGrid(tracked, firstSound) {
   const tolerance = learned && useLearned ? 0.025 : 0.05;
   const grid = useMemo(() => audioBeatTimeline(src && src.beats, timing, { downbeats: src && src.downbeats, beatsPerBar: bpb, firstSound, tolerance })
     || audioBeatTimeline(null, { ...timing, bpm: timing.bpm || 120 }, { beatsPerBar: bpb, firstSound }), [src, timing, bpb, firstSound, tolerance]);
-  const reset = () => { setTiming(NO_TIMING); setLearned(null); setUseLearned(true); setErr(""); };
+  const song = useRef(0);                              // counts recordings: a tracker still running on the last one is ignored
+  const reset = () => { song.current++; setProg(null); setStall(0); setTiming(NO_TIMING); setLearned(null); setUseLearned(true); setErr(""); };
   const setMeter = (n) => { setBpb(n); setTiming((t) => ({ ...t, beatsPerBar: n })); };
   const bumpTempo = (d) => setTiming((t) => ({ ...t, bpm: Math.max(40, Math.min(240, Math.round(grid.bpm) + d)), tempoMap: false }));
   /* The learned tracker on the ORIGINAL-rate mono audio (beat_this wants 22.05 kHz, and its mels run to
@@ -5571,6 +5581,7 @@ function useBeatGrid(tracked, firstSound) {
     const model = typeof window !== "undefined" ? window.TTP_BEAT_MODEL : null;
     if (typeof model !== "function") { setErr("The beat model (beat-model.js) isn't loaded on this build."); return; }
     if (!mono || !mono.length) { setErr("Load audio first."); return; }
+    const mine = song.current, live = () => mine === song.current;
     setErr(""); setProg({ done: 0, total: 0, stage: "start" }); setStall(0);
     _releaseEngineWorker();
     const mark = { t: Date.now(), sec: mono.length / sampleRate, stage: "start", done: 0, total: 0 };
@@ -5580,15 +5591,16 @@ function useBeatGrid(tracked, firstSound) {
       // mono is made for this call (monoOf / stemMono), so it is handed over, not copied
       const r = await model(mono, sampleRate, {
         transfer: true,
-        onStage: (stage) => { save({ stage }); setProg((p) => ({ ...(p || { done: 0, total: 0 }), stage })); },
-        onProgress: (done, total) => { save({ done, total }); setProg((p) => ({ ...(p || {}), done, total })); },
-        onStall: setStall,
+        onStage: (stage) => { save({ stage }); if (live()) setProg((p) => ({ ...(p || { done: 0, total: 0 }), stage })); },
+        onProgress: (done, total) => { save({ done, total }); if (live()) setProg((p) => ({ ...(p || {}), done, total })); },
+        onStall: (sec) => { if (live()) setStall(sec); },
       });
-      if (!r || !r.beats || r.beats.length < 8) setErr("The beat model found too few beats in this audio.");
+      if (!live()) { /* another recording is open now */ }
+      else if (!r || !r.beats || r.beats.length < 8) setErr("The beat model found too few beats in this audio.");
       else { setLearned(r); setUseLearned(true); setTiming((t) => ({ ...t, firstDownbeat: null, beatScale: 1, beatsPerBar: null })); }
-    } catch (e) { setErr(isCancelled(e) ? "" : "Beat tracking failed: " + ((e && e.message) || e)); }
+    } catch (e) { if (live()) setErr(isCancelled(e) ? "" : "Beat tracking failed: " + ((e && e.message) || e)); }
     try { localStorage.removeItem(BEAT_INFLIGHT); } catch (_) { /* private mode */ }
-    setProg(null); setStall(0);
+    if (live()) { setProg(null); setStall(0); }
   };
   return { grid, bpm: grid.bpm, meter: grid.beatsPerBar, timing, setTiming, bpb, setMeter, bumpTempo, learned, useLearned, setUseLearned, prog, stall, err, findBars, reset };
 }
@@ -6008,16 +6020,18 @@ function GuitarTabPanel({ C, useSharp, gtrNotes, gtrOnset, bg, bpb, sections, na
 }
 
 /* Clean up (clean-audio.js → clean-core.js): what was found, the progress, and — once done — compare / undo / save.
- * Presentational; AudioImport owns the state machine: null · offer · work · clean (nothing to fix) · done. */
-function CleanUpCard({ C, state, stall, playing, heard, canCompare, onClean, onCancel, onDismiss, onHear, onUndo, onSave }) {
+ * Presentational; AudioImport owns the state machine: null · offer · work · clean (nothing to fix) · done. `busy` = something
+ * is reading the recording (chords, tab, voices …): it can't be swapped under a reader, whose result would land on the other version. */
+function CleanUpCard({ C, state, stall, busy, playing, heard, canCompare, onClean, onCancel, onDismiss, onHear, onUndo, onSave }) {
   if (!state) return null;
   const btn = (on, colour) => ({ ...chip(C), padding: "5px 12px", ...(on ? { borderColor: colour || C.amber, color: colour || C.amber } : { borderColor: C.border, color: C.text }) });
+  const wait = busy ? { opacity: 0.5, cursor: "default" } : null;
   const list = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
   const box = (colour, children) => <div data-clean-up={state.at} role={state.at === "work" ? undefined : "status" /* not every percent aloud */} style={{ fontSize: 12, color: C.dim, marginBottom: 12, padding: "8px 12px", background: C.raised, border: `1px solid ${colour}`, borderRadius: 8, lineHeight: 1.6 }}>{children}</div>;
   const row = { display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 };
   if (state.at === "offer") return box(C.amber, <>
     <span><b style={{ color: C.text }}>This recording has {list(state.faults.map((f) => f.text))}.</b> That makes chords and notes harder to read. Cleaning up fixes it and reads the recording again; you can compare and undo.</span>
-    <div style={row}><button onClick={onClean} style={btn(true)}>Clean up</button><button onClick={onDismiss} style={btn(false)}>Not now</button></div>
+    <div style={row}><button onClick={onClean} disabled={busy} style={{ ...btn(true), ...wait }}>Clean up</button><button onClick={onDismiss} style={btn(false)}>Not now</button></div>
   </>);
   if (state.at === "work") return box(C.amber, <>
     <span style={{ color: C.amber }}>Cleaning up… {Math.round(100 * (state.p || 0))} %</span>{stall ? <span> · quiet for {stall} s, it may be stuck</span> : null}
@@ -6031,7 +6045,7 @@ function CleanUpCard({ C, state, stall, playing, heard, canCompare, onClean, onC
     <span><b style={{ color: C.green }}>Cleaned up</b> — {list(state.done)}. {state.unread ? "The chart still shows the reading from before." : "Everything here now reads the cleaned recording."}{state.later ? " The tab and voices below were read before; run them again to use it." : ""}</span>
     <div style={row}>
       {canCompare && [["clean", "Cleaned"], ["orig", "Original"]].map(([k, lbl]) => { const on = playing && heard === k; return <button key={k} aria-pressed={on} onClick={() => onHear(k)} style={btn(on, C.green)}>{on ? "■" : "▶"} {lbl}</button>; })}
-      <button onClick={onUndo} style={btn(false)}>Use the original</button>
+      <button onClick={onUndo} disabled={busy} style={{ ...btn(false), ...wait }}>Use the original</button>
       <button onClick={onSave} style={btn(false)}>⬇ Cleaned WAV</button>
     </div>
   </>);
@@ -6206,7 +6220,10 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
   };
 
   const loadSeq = useRef(0); // m7: each new file/capture supersedes any decode still in flight
-  const resetFor = (label) => { ++loadSeq.current; cancelCleanUp(); setCleanUp(null); setHasBefore(false); setHeard("clean"); setErr(""); setName(label); setLinkRes(null); setSongKey(""); readRef.current = { ...readRef.current, songKey: "" }; setBusy(true); setRaw([]); setTracked(null); bg.reset(); setOverrides({}); setAb(null); setMlNotes(null); setGtrNotes(null); setDrumRes(null); setDrumLike(null); setVoiceIdx(0); setSections([]); ref.current.mlRaw = null; stopPlay(); };
+  /* A slow reader (Voices, Guitar → Tab) belongs to the recording it was started on: live() turns false once another one is
+   * opened, live.do(f) is f until then. Without it the old song's tab landed on the new one. */
+  const whileLoaded = () => { const seq = loadSeq.current, live = () => seq === loadSeq.current; live.do = (f) => (...a) => { if (live()) f(...a); }; return live; };
+  const resetFor = (label) => { ++loadSeq.current; cancelCleanUp(); setCleanUp(null); setHasBefore(false); setHeard("clean"); setErr(""); setName(label); setLinkRes(null); setSongKey(""); readRef.current = { ...readRef.current, songKey: "" }; setBusy(true); setRaw([]); setTracked(null); bg.reset(); setOverrides({}); setAb(null); setMlNotes(null); setGtrNotes(null); setGtrProg(null); setMlProg(null); setJobStall(0); setDrumRes(null); setDrumLike(null); setVoiceIdx(0); setSections([]); ref.current.mlRaw = null; stopPlay(); };
   const onFile = async (e) => {
     const f = e.target.files && e.target.files[0]; if (!f) return;
     resetFor(f.name);
@@ -6281,7 +6298,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
   const runCleanUp = async () => {
     const s = ref.current, a = cleanApi(); if (!s.audioBuf) return;
     if (!a) { setErr("Clean up isn't loaded yet — try again in a moment."); return; }
-    const seq = loadSeq.current, buf = s.audioBuf, chs = Math.min(2, buf.numberOfChannels);
+    const seq = loadSeq.current, buf = s.audioBuf, chs = buf.numberOfChannels;
     setErr(""); setCleanStall(0); setBusy(true); setCleanUp({ at: "work", p: 0 });
     let read = null;
     try {
@@ -6463,12 +6480,14 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
     const s = ref.current; if (!s.cur) { setErr("Upload audio first."); return; }
     const model = typeof window !== "undefined" ? window.TTP_NOTE_MODEL : null;
     if (typeof model !== "function") { setErr("Per-voice note transcription needs an ML note model (basic-pitch) — not configured on this build. See docs/ML-NOTES.md."); return; }
+    const live = whileLoaded();
     setBusy(true); setErr(""); setMlNotes(null); setVoiceIdx(0); setMlProg(0); setJobStall(0);
     try {
       // Run the model ONCE and cache its raw onset/frame matrices, so changing
       // sensitivity (a post-model threshold) re-derives notes without re-inference.
       _releaseEngineWorker();                                  // the model runs in its own worker (CPU on iPhone/iPad)
-      const out = await model(s.cur, s.sr, { onProgress: (p) => setMlProg(p), onStall: setJobStall });
+      const out = await model(s.cur, s.sr, { onProgress: live.do(setMlProg), onStall: live.do(setJobStall) });
+      if (!live()) return;
       if (!out || !out.frames || !out.onsets) throw new Error("model produced no output");
       s.mlRaw = out;
       const notes = applySens(sens);
@@ -6476,7 +6495,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
       // together for a meaningful share of the sung time) — the user can override.
       if (notes && notes.length) { const sug = suggestVoiceCount(notes); setVoiceCount(Math.max(1, Math.min(4, sug.count))); setLeadVoice(0); }
     }
-    catch (e) { setErr(isCancelled(e) ? "Cancelled." : "Note transcription failed: " + (e && e.message ? e.message : "unknown")); }
+    catch (e) { if (!live()) return; setErr(isCancelled(e) ? "Cancelled." : "Note transcription failed: " + (e && e.message ? e.message : "unknown")); }
     setMlProg(null); setJobStall(0); setBusy(false);
   };
   /* 🎸 Guitar → Tab: the guitar note CRNN (guitar-model.js → worker → engine.transcribeGuitar,
@@ -6486,16 +6505,18 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
     const s = ref.current; if (!s.cur) { setErr("Upload audio first."); return; }
     const model = typeof window !== "undefined" ? window.TTP_GUITAR_MODEL : null;
     if (typeof model !== "function") { setErr("Guitar → Tab needs the guitar note model (guitar-model.js) — not loaded on this build."); return; }
+    const live = whileLoaded();
     setBusy(true); setErr(""); setGtrNotes(null); setGtrOnset(null); setGtrProg({ done: 0, total: 0 }); setJobStall(0);
     try {
       // resample in the engine worker (a whole song used to be resampled on the page), THEN end that
       // worker so its heap isn't held while the guitar model runs
       const pcm = s.sr === 16000 ? s.cur : await resampleOffThread(s.cur, s.sr, 16000);
       _releaseEngineWorker();
-      const { notes, onset } = await model(pcm, { keepOnset: true, onProgress: (done, total) => setGtrProg({ done, total }), onStall: setJobStall });
+      const { notes, onset } = await model(pcm, { keepOnset: true, onProgress: live.do((done, total) => setGtrProg({ done, total })), onStall: live.do(setJobStall) });
+      if (!live()) return;
       setGtrNotes(notes || []); setGtrOnset(onset || null);
       if (!notes || !notes.length) setErr("The guitar model found no notes in this audio.");
-    } catch (e) { setErr(isCancelled(e) ? "Cancelled." : "Guitar transcription failed: " + (e && e.message ? e.message : "unknown")); }
+    } catch (e) { if (!live()) return; setErr(isCancelled(e) ? "Cancelled." : "Guitar transcription failed: " + (e && e.message ? e.message : "unknown")); }
     setGtrProg(null); setJobStall(0); setBusy(false);
   };
   /* Voice split — SATB heuristic (engine.tsx splitVoices) runs on the RAW ML notes,
@@ -6689,6 +6710,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
   const noteEvents = kind === "notes" ? raw.map((e) => ({ label: e.note, midi: e.midi, startSec: e.startSec, durSec: e.durSec })) : [];
   const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
   const activeIdx = noteEvents.findIndex((e) => pos >= e.startSec && pos < e.startSec + e.durSec);
+  const reading = busy || ab === "busy" || secBusy || !!bg.prog;   // anything that is reading the loaded recording right now
   const hasFile = !!name;   // UX review #8: reading settings appear once there is a recording to read
 
   return (
@@ -6730,7 +6752,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
           style={{ ...chip(C), padding: "5px 10px", borderColor: gtrNotes && gtrNotes.length ? C.green : C.border, color: gtrNotes && gtrNotes.length ? C.green : C.dim }}>🎸 Guitar → Tab (ML)</button>}
         {ref.current.stereo && kind !== "drums" && <button onClick={runAB} disabled={busy || ab === "busy"} title="does isolating the center actually clean up THIS file's harmony? compares chroma clarity of the mix vs. the isolated center"
           style={{ ...chip(C), padding: "5px 10px", borderColor: C.border, color: C.dim }}>{ab === "busy" ? "measuring…" : "⚖ A/B clarity"}</button>}
-        {hasFile && !(cleanUp && cleanUp.at !== "offer") && <button onClick={runCleanUp} disabled={busy} title="remove mains hum, strong steady noise, clipped peaks and channel faults, then read the recording again — tone and level stay as they are, and you can compare and undo"
+        {hasFile && !(cleanUp && cleanUp.at !== "offer") && <button onClick={runCleanUp} disabled={reading} title="remove mains hum, strong steady noise, clipped peaks and channel faults, then read the recording again — tone and level stay as they are, and you can compare and undo"
           style={{ ...chip(C), padding: "5px 10px", borderColor: C.border, color: C.dim }}>Clean up</button>}
         {name && <span style={{ fontSize: TYPE.xs, color: C.dim, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 180 }}>{name}{dur ? ` · ${fmt(dur)}` : ""}</span>}
       </div>
@@ -6743,7 +6765,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
       {busy && !(cleanUp && cleanUp.at === "work") && <div style={{ fontSize: 13, color: C.amber, marginBottom: 12 }}>{kind === "drums" ? `⏳ Reading the drums…${drumProg && drumProg.total ? ` ${Math.round((100 * drumProg.done) / drumProg.total)}%` : ""}` : gtrProg ? `⏳ Transcribing guitar… ${gtrProg.total ? `${gtrProg.done}/${gtrProg.total} × 10 s` : "loading the model"}` : mlProg != null ? `⏳ Reading the notes… ${mlProg > 0 ? `${Math.round(100 * mlProg)}%` : "loading the model"}` : "⏳ Analyzing… (FFT over the whole stem)"}{kind === "drums" && drumML ? <JobCancel C={C} model={window.TTP_DRUM_MODEL} stall={jobStall} label="the drum model" /> : gtrProg ? <JobCancel C={C} model={window.TTP_GUITAR_MODEL} stall={jobStall} label="the guitar model" /> : mlProg != null ? <JobCancel C={C} model={window.TTP_NOTE_MODEL} stall={jobStall} label="the note model" /> : null}</div>}
       {err && <div style={{ fontSize: 12, color: C.red, marginBottom: 12 }}>{err}</div>}
 
-      <CleanUpCard C={C} state={cleanUp} stall={cleanStall} playing={playing} heard={heard} canCompare={hasBefore}
+      <CleanUpCard C={C} state={cleanUp} stall={cleanStall} busy={reading} playing={playing} heard={heard} canCompare={hasBefore}
         onClean={runCleanUp} onCancel={cancelCleanUp} onDismiss={() => setCleanUp(null)} onHear={hearVersion} onUndo={undoCleanUp} onSave={saveCleaned} />
 
       {/* 🥁 the recording sounds like drums: offer the drum reader (the chord decoder names drums' pitch as chords) */}

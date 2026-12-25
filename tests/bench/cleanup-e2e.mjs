@@ -57,6 +57,26 @@ ok("progress is shown while it works", true, (await card.innerText()).replace(/\
 ok("Cancel stops it, without an error", (await card.count()) === 0 && !/Cleaning up failed/.test(await page.locator("body").innerText()));
 await chip.click(); await page.locator('[data-clean-up="work"]').waitFor(); await upload.setInputFiles(F.clean); await read(); await page.waitForTimeout(5000);
 ok("another recording opened half-way: the old cleanup never lands on it", (await card.count()) === 0 && /clean take\.wav · 0:24/.test(await page.locator("body").innerText()));
+
+// a surround recording with the guitar in the centre speaker only: it is read, and cleaning up doesn't lose it (Codex, PR #219)
+const wide = hum(clean), z = new Float32Array(wide.length), six = path.join(dir, "surround take.wav"); fs.writeFileSync(six, eng.encodeWav16([z, z, wide, z, z, z], SR));
+await upload.setInputFiles(six); await read(); await page.locator('[data-clean-up="offer"]').waitFor({ timeout: 120000 }); ok("5.1 with the guitar in the centre: read, and its hum is heard", true, (await card.innerText()).replace(/\s+/g, " ").slice(0, 70));
+await card.getByRole("button", { name: "Clean up", exact: true }).click(); await page.locator('[data-clean-up="done"]').waitFor({ timeout: 120000 }); await read();
+{ const [d] = await Promise.all([page.waitForEvent("download"), card.getByRole("button", { name: "⬇ Cleaned WAV" }).click()]), q = fs.readFileSync(await d.path()), v = new Int16Array(q.buffer.slice(q.byteOffset + 44, q.byteOffset + q.length)), left = Float32Array.from({ length: v.length / 2 }, (_, i) => v[2 * i] / 32768);
+  ok("…and the cleaned recording still has the guitar", q.readUInt16LE(22) === 2 && Math.abs(line(left, 130.8) - (line(wide, 130.8) - 3)) < 1.5 && line(left, 60) < line(wide, 60) - 20, [line(left, 130.8), line(wide, 130.8)].map((x) => +x.toFixed(1))); }
+
+// a slow reader keeps the recording it was started on: no swap under it, and its result never lands on another recording
+await page.evaluate(() => { const held = (out) => { const f = () => new Promise((r) => { window.__let = () => r(out); }); f.cancel = () => false; return f; }, N = 88, T = 200, mat = () => Array.from({ length: T }, (_, t) => Float32Array.from({ length: N }, (_, k) => (k === 40 && t > 20 && t < 90 ? 0.9 : 0)));
+  window.TTP_GUITAR_MODEL = held({ notes: [{ midi: 60, startSec: 1, durSec: 1, amplitude: 0.8 }, { midi: 64, startSec: 2, durSec: 1, amplitude: 0.8 }], onset: null }); window.TTP_NOTE_MODEL = held({ onsets: mat(), frames: mat(), frameRate: 86.13, minMidi: 21 });
+  window.TTP_BEAT_MODEL = held({ beats: Array.from({ length: 20 }, (_, i) => i * 0.37), downbeats: [0, 1.48, 2.96] }); });
+const undo = card.getByRole("button", { name: "Use the original" }), text = () => page.locator("body").innerText(), READERS = [["Guitar → Tab", /Guitar → Tab \(ML\)/], ["Voices", /Voices \(ML\)/], ["Find bar 1", /Find bar 1/]];
+for (const [what, btn] of READERS) {
+  await upload.setInputFiles(F.hum); await read(); await page.locator('[data-clean-up="offer"]').waitFor({ timeout: 120000 }); await card.getByRole("button", { name: "Clean up", exact: true }).click(); await page.locator('[data-clean-up="done"]').waitFor({ timeout: 120000 }); await read(); await page.waitForTimeout(500);
+  const idle = await undo.isEnabled(); await page.evaluate(() => { window.__let = null; }); await page.getByRole("button", { name: btn }).first().click(); await page.waitForFunction(() => !!window.__let, null, { timeout: 30000 });
+  ok(`${what} running: the recording can't be swapped under it`, idle && await undo.isDisabled());
+  await upload.setInputFiles(F.clean); await read(); await page.waitForTimeout(800); const before = await text(); await page.evaluate(() => window.__let()); await page.waitForTimeout(1500);
+  const after = await text(); ok(`${what}: another recording opened meanwhile doesn't get its result`, before === after, before === after ? undefined : after.split("\n").filter((l) => !before.includes(l)).slice(0, 4));
+}
 ok("no sideways scroll", await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)); ok("buttons are tall enough to tap", W >= 1024 || tall.every((h) => h >= 44), tall);
 ok("no console errors, nothing fetched from outside", !app.errors().length && !app.blocked.length, [...app.errors(), ...app.blocked].slice(0, 4));
 await app.close(); fs.rmSync(dir, { recursive: true, force: true }); for (const l of app.errors()) console.log("  " + l);

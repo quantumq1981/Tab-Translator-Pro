@@ -6841,6 +6841,21 @@ function _besselI0(x) {
   for (let k = 1; k < 40; k++) { t *= (x / (2 * k)) * (x / (2 * k)); s += t; if (t < 1e-14 * s) break; }
   return s;
 }
+/* Three or more channels → [left, right], the usual fold-down: a centre goes to both sides at −3 dB, surrounds to their
+ * own side at −3 dB, the LFE is left out. Orders are the WAV / browser ones: L R C · L R Ls Rs · L R C Ls Rs ·
+ * L R C LFE Ls Rs · L R C LFE Cs Ls Rs · L R C LFE Lb Rb Ls Rs. One or two channels come back as they are. */
+function foldToStereo(channels) {
+  const n = channels ? channels.length : 0; if (n < 3) return channels || [];
+  const h = Math.SQRT1_2, C = [h, h], Ls = [h, 0], Rs = [0, h], none = [0, 0];
+  const mid = n === 4 ? [] : n >= 6 ? [C, none] : [C], sides = n - 2 - mid.length;
+  const gains = [[1, 0], [0, 1], ...mid, ...(sides % 2 ? [C] : [])];
+  while (gains.length < n) gains.push(Ls, Rs);
+  return [0, 1].map((side) => {
+    const y = new Float32Array(channels[0].length);
+    channels.forEach((x, c) => { const g = gains[c][side]; if (g) for (let i = 0; i < y.length; i++) y[i] += g * x[i]; });
+    return y;
+  });
+}
 function resampleTo(samples, srIn, srOut, opts = {}) {
   if (!samples || !samples.length || !(srIn > 0) || !(srOut > 0)) return new Float32Array(0);
   if (Math.abs(srIn - srOut) < 1e-9) return Float32Array.from(samples);
@@ -16977,6 +16992,7 @@ export {
   transcribeChordsBeatSync,
   analyzeAudioChords,
   resampleTo,
+  foldToStereo,
   logFreqSpectrogram,
   nnlsChromagram,
   chordStatesV2,

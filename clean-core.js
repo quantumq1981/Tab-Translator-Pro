@@ -17,7 +17,7 @@
  *
  * Runs in clean-worker.js; tested headlessly in tests/clean-audio.mjs.
  * ========================================================================== */
-import { FFT, analyzeRecording, applyCascade, denoiseChannel, humNotches, planTreatment, renderEnhancement } from "./vendor/stemsplit-enhance-633858fd/index.js";
+import { FFT, analyzeRecording, applyCascade, denoiseChannel, humNotches, planTreatment, renderEnhancement } from "./vendor/stemsplit-enhance-a27f15d3/index.js";
 
 export const CLEAN = {
   offerHumDb: -15,       // hum at or above this against the loud passages (p95 frame level) is offered

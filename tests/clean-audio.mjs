@@ -107,6 +107,15 @@ const room = (x, db, sr = SR) => { const r = rng(77), a = Math.exp(-2 * Math.PI 
   delete globalThis.Worker; delete globalThis.self;
 }
 
+/* ---------- surround recordings: one fold-down, at decode (Codex, PR #219) ---------- */
+{
+  const E = await (await import("./bench/lib.mjs")).loadEngine(), lit = (n, k) => E.foldToStereo(Array.from({ length: n }, (_, c) => Float32Array.of(c === k ? 1 : 0))).map((x) => +x[0].toFixed(3)).join(" ");
+  const h = 0.707, want = { 3: ["1 0", "0 1", `${h} ${h}`], 4: ["1 0", "0 1", `${h} 0`, `0 ${h}`], 5: ["1 0", "0 1", `${h} ${h}`, `${h} 0`, `0 ${h}`], 6: ["1 0", "0 1", `${h} ${h}`, "0 0", `${h} 0`, `0 ${h}`],
+    7: ["1 0", "0 1", `${h} ${h}`, "0 0", `${h} ${h}`, `${h} 0`, `0 ${h}`], 8: ["1 0", "0 1", `${h} ${h}`, "0 0", `${h} 0`, `0 ${h}`, `${h} 0`, `0 ${h}`] };
+  for (const [n, rows] of Object.entries(want)) { const got = rows.map((_, k) => lit(+n, k)); ok(got.join("|") === rows.join("|"), `${n} channels fold to left and right`, got); }
+  const two = [Float32Array.of(1), Float32Array.of(2)]; ok(E.foldToStereo(two) === two && E.foldToStereo([two[0]]).length === 1, "stereo and mono come back untouched"); ok(E.foldToStereo(null).length === 0, "nothing in, nothing out");
+}
+
 /* ---------- the page ---------- */
 {
   const ui = read("TabDecoderPro.tsx"), html = read("index.html"), pages = read(".github/workflows/pages.yml");
@@ -119,6 +128,7 @@ const room = (x, db, sr = SR) => { const r = rng(77), a = Math.exp(-2 * Math.PI 
   ok(/const resetFor = \(label\) => \{ \+\+loadSeq\.current; cancelCleanUp\(\); setCleanUp\(null\)/.test(panel), "opening another recording cancels a cleanup and clears its card");
   ok((panel.match(/if \(seq !== loadSeq\.current\) return;/g) || []).length >= 4, "a cleanup or undo that finishes late never lands on another recording");
   ok(/holdRead\(label, \(\) => \{ setOverrides\(\{\}\); prepare\(isolate, kind\); \}\)/.test(panel), "with chord edits on the chart the re-read asks first");
+  ok(/foldToStereo\(/.test(ui.slice(ui.indexOf("async function decodeAudioBytes("), ui.indexOf("async function shareOrDownload("))) && (ui.match(/\.decodeAudioData\(/g) || []).length === 1, "every decoded recording is folded to at most two channels, in the one place that decodes");
   ok(/getSource=\{sourceForSplit\}/.test(panel), "a split reads the cleaned recording");
 }
 console.log(`${bad ? "✗" : "✓"} clean up: ${n - bad}/${n} checks`); process.exit(bad ? 1 : 0);   // (the stand-in check left hanging on purpose keeps a timer)

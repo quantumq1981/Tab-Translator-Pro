@@ -15,13 +15,14 @@ import { TONAL_THRESHOLDS } from './analyze.js';
 import { DEFAULT_CEILING_DBTP } from '../dsp/true-peak.js';
 import { DECLIP_BOUNDS_MS } from './declip.js';
 import { DEESS_DEFAULTS } from './deess.js';
+import { HUM } from './hum.js';
 
 
 export const ENHANCE_BOUNDS = {
   declipMaxRunMs: { min: DECLIP_BOUNDS_MS.min, max: DECLIP_BOUNDS_MS.max, step: DECLIP_BOUNDS_MS.step },
   highpassHz: { min: 20, max: 90, step: 1 },
   humQ: { min: 10, max: 60, step: 1 },
-  humHarmonics: { min: 1, max: 6, step: 1 },
+  humHarmonics: { min: 1, max: HUM.maxHarmonic, step: 1 },
   denoiseDb: { min: 0, max: 12, step: 0.5 },
   eqGainDb: { min: -6, max: 3, step: 0.5 },
   eqFreqHz: { min: 40, max: 16000, step: 1 },
@@ -167,7 +168,7 @@ export function planTreatment(report                , purpose              = 'ma
   // Hum
   let hum = base.hum;
   if (report.hum) {
-    const harmonics = Math.min(6, Math.max(2, Math.max(...report.hum.harmonics)));
+    const harmonics = Math.min(HUM.maxHarmonic, Math.max(2, ...report.hum.harmonics));
     hum = { enabled: true, fundamentalHz: report.hum.fundamentalHz, harmonics, q: 30 };
     explanations.push({ stage: 'hum', text: `Notch ${report.hum.fundamentalHz} Hz and ${harmonics - 1} harmonic${harmonics > 2 ? 's' : ''} (Q 30, each notch ~${Math.round(report.hum.fundamentalHz / 30)} Hz wide at its −3 dB points).` });
   }

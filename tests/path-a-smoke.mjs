@@ -2464,7 +2464,7 @@ expect(/frameRate:\s*BP_FRAME_RATE/.test(noteCoreSrc) && /minMidi:\s*BP_MIN_MIDI
   expect(/transcribeNotesPcm/.test(noteWorkerSrc) && /onsets\.data\.buffer, frames\.data\.buffer/.test(noteWorkerSrc), "note-worker.js runs the core and transfers flat results");
   expect(/cp note-model\.js note-model-core\.js note-worker\.js _site\//.test(pagesYml) && /note-model\.js\?v=\$\{BUILD\}/.test(pagesYml),
     "Pages ships the note worker + core and stamps note-model.js");
-  expect(/onProgress: \(p\) => setMlProg\(p\)/.test(uiSrc) && /model=\{window\.TTP_NOTE_MODEL\}/.test(uiSrc), "Voices (ML) shows progress and a Cancel button");
+  expect(/onProgress: live\.do\(setMlProg\)/.test(uiSrc) && /model=\{window\.TTP_NOTE_MODEL\}/.test(uiSrc), "Voices (ML) shows progress and a Cancel button");
 }
 expect(/<script type="module" async src="\.\/note-model\.js"/.test(htmlSrc),
   "index.html must load note-model.js as a module so window.TTP_NOTE_MODEL is installed at boot");

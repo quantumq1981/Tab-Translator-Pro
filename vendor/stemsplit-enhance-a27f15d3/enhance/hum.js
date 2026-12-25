@@ -23,8 +23,8 @@ export const HUM = {
   sagDb: 10,
   /** Share of windows in which the strongest line must stand out on its own. */
   persistence: 0.7,
-  /** Harmonics looked for. */
-  maxHarmonic: 8,
+  /** Harmonics looked for AND notched: the plan, its bounds and the notches all read this one. */
+  maxHarmonic: 6,
   /** Hum quieter than this against the loud passages (p95 frame level) is not a finding. */
   audibleDb: -50,
   /** At or above this it is a major fault. */
