@@ -7520,19 +7520,36 @@ function _scorePriorBonus(p, states, opts) {
   return { bonus, best };
 }
 
+/* A linked score says WHERE chords change, even where it names them wrong. So a dear chord change (the full-record settings) stays
+ * dear only inside what the score holds; where the score itself goes to another chord the change costs `changePrice`. Without this a
+ * dense score lost its quick changes (Peg against its own Guitar Pro file: majmin 92 → 87). */
+function _scoreChangePrices(priors, states, opts) {
+  const at = opts.scoreChangePrice != null ? opts.scoreChangePrice : SCORE_LINK.changePrice, near = opts.scoreChangeNear || 0, out = new Float64Array(priors.length).fill(opts.changePenalty);
+  let last = null;
+  priors.forEach((p, t) => {
+    if (!p) return;
+    const st = states[p.best], name = st.root + "|" + (st.writeQ || st.quality).suffix;
+    if (last !== null && name !== last) for (let u = Math.max(0, t - near); u <= Math.min(out.length - 1, t + near); u++) out[u] = Math.min(out[u], at);
+    last = name;
+  });
+  return out;
+}
+
 /* Forward–backward + Viterbi on the "stay, or jump anywhere" chord HMM. Emissions
  * are exp(score/τ); a jump costs exp(−changePenalty/τ). The Viterbi path is the MAP
  * chord SEQUENCE (consistent labels); the posteriors γ_t are the bidirectional,
  * per-beat belief (v2 Stage C/D) that confidence + alternatives are read from.
  * O(T·S) both ways — the uniform jump lets each step use one running sum. `gated[t]`
- * forces the no-chord state (silence is not a chord). */
+ * forces the no-chord state (silence is not a chord). `opts.changePrices[t]` = the price of a
+ * change INTO unit t, where it isn't the same everywhere (a linked score: see transcribeChordsV2). */
 function hmmChordDecode(E, gated, opts = {}) {
   const T = E.length;
   if (!T) return { path: [], post: [] };
   const K = E[0].length;                                          // S chord states + no-chord
   const tau = opts.temperature != null ? opts.temperature : 0.05;
   const cp = opts.changePenalty != null ? opts.changePenalty : 0.14;
-  const m = Math.exp(-cp / tau);
+  const cps = opts.changePrices || null, cpAt = (t) => (cps ? cps[t] : cp);
+  const m0 = Math.exp(-cp / tau), mAt = (t) => (cps ? Math.exp(-cps[t] / tau) : m0);
   const em = new Array(T);
   for (let t = 0; t < T; t++) {
     const e = new Float64Array(K);
@@ -7548,7 +7565,7 @@ function hmmChordDecode(E, gated, opts = {}) {
   for (let t = 0; t < T; t++) {
     const a = new Float64Array(K);
     let tot = 0; for (let k = 0; k < K; k++) tot += prev[k];
-    let z = 0;
+    let z = 0; const m = mAt(t);
     for (let k = 0; k < K; k++) { a[k] = em[t][k] * (t ? prev[k] + m * (tot - prev[k]) : prev[k]); z += a[k]; }
     z = z || 1; for (let k = 0; k < K; k++) a[k] /= z;
     alpha[t] = a; prev = a;
@@ -7562,7 +7579,7 @@ function hmmChordDecode(E, gated, opts = {}) {
     z = z || 1; for (let k = 0; k < K; k++) g[k] /= z;
     post[t] = g;
     if (t > 0) {
-      const nb = new Float64Array(K);
+      const nb = new Float64Array(K), m = mAt(t);
       let s = 0; for (let k = 0; k < K; k++) s += em[t][k] * beta[k];
       let zz = 0;
       for (let k = 0; k < K; k++) { nb[k] = em[t][k] * beta[k] + m * (s - em[t][k] * beta[k]); zz += nb[k]; }
@@ -7578,9 +7595,9 @@ function hmmChordDecode(E, gated, opts = {}) {
   for (let k = 0; k < K; k++) pv[k] = emitAt(0, k);
   for (let t = 1; t < T; t++) {
     let bi = 0; for (let k = 1; k < K; k++) if (pv[k] > pv[bi]) bi = k;
-    const cur = new Float64Array(K), bp = new Int32Array(K);
+    const cur = new Float64Array(K), bp = new Int32Array(K), move = pv[bi] - cpAt(t);
     for (let k = 0; k < K; k++) {
-      const stay = pv[k], move = pv[bi] - cp;
+      const stay = pv[k];
       const base = stay >= move ? stay : move;
       bp[k] = stay >= move ? k : bi;
       cur[k] = base + emitAt(t, k);
@@ -7608,7 +7625,7 @@ function minDurationChordPath(E, gated, minUnits, opts = {}) {
   const T = E.length;
   if (!T) return [];
   const K = E[0].length, NC = K - 1;
-  const cp = opts.changePenalty != null ? opts.changePenalty : 0.14;
+  const cp = opts.changePenalty != null ? opts.changePenalty : 0.14, cps = opts.changePrices || null;
   const D = Math.max(1, Math.round(minUnits));
   if (D <= 1) return null;                                        // caller keeps the HMM's Viterbi
   const Lmax = 2 * D - 1;
@@ -7632,7 +7649,8 @@ function minDurationChordPath(E, gated, minUnits, opts = {}) {
           const a = top1[u], same = V[u * K + k];
           const other = a === k ? (top2[u] >= 0 ? V[u * K + top2[u]] : -Infinity) : (a >= 0 ? V[u * K + a] : -Infinity);
           const oK = a === k ? top2[u] : a;
-          if (same >= other - cp) { base = same; from = k; } else { base = other - cp; from = oK; }
+          const price = cps ? cps[u] : cp;
+          if (same >= other - price) { base = same; from = k; } else { base = other - price; from = oK; }
           if (!(base > -Infinity)) continue;
         }
         const sc = base + P[t * K + k] - P[u * K + k];
@@ -7883,6 +7901,7 @@ function transcribeChordsV2(samples, sampleRate, opts = {}) {
     E = E.map((e, i) => { const v = _chordModelScore(opts.chordModel, segs[i].t0, segs[i].t1, states, opts); return v ? e.map((x, k) => wc * x + wm * v[k]) : e; });
   }
   if (typeof opts.tieKeyAt === "function") E = tieChordEvidence(E, segs, gated, opts.tieKeyAt, opts.tieWeight);
+  if (priors && opts.changePenalty > SCORE_LINK.changePrice) opts = { ...opts, changePrices: _scoreChangePrices(priors, states, opts) };
   const hm = hmmChordDecode(E, gated, opts);
   const post = hm.post;
   /* Minimum chord length in BEATS (opts.minChordBeats; 0/absent = as decoded, one grid unit).
@@ -10537,6 +10556,8 @@ const SCORE_LINK = {
   melodicWeight: 0.35,   // a single-line part (melody, solo, bass line) counts this much in the score's chroma
   priorWeight: 0.3,      // score evidence in the chord HMM (≈ the spread between rival chords' audio scores)
   priorBassWeight: 0.1,  // … and for the score's bass note
+  changePrice: 0.05,     // what a chord change costs where the score itself changes chord (elsewhere the decoder's own changePenalty)
+  withModel: 2,          // priorWeight × this when the trained chord model reads along (opts.chordModel): it argues with the score more than our own reading does
   minConfidence: 0.55,   // mean beat similarity below this → the link is reported as weak
   snapSec: 0.12,         // a linked quarter moves onto a tracked beat this close
   refineBandQ: 1,        // the fine pass searches ±this many quarters around the beat-level path
@@ -11129,7 +11150,7 @@ function linkQToSec(link, q) {
  * { link } when the link failed / is weak and opts.force is not set. */
 function analyzeAudioWithScore(samples, sampleRate, partScores, opts = {}) {
   const fr = opts._frames || nnlsChromagram(samples, sampleRate, opts);
-  const link = linkScoreToAudio(samples, sampleRate, partScores, { ...opts, _frames: fr });
+  const link = opts._link || linkScoreToAudio(samples, sampleRate, partScores, { ...opts, _frames: fr });   // _link: the same score already linked to these samples
   if (!link.ok || (link.weak && !opts.force)) return { link };
   const parts = scoreLinkParts(partScores, linkOrderOpts(link, opts));
   const step = 0.5, cols = scoreLinkPriorGrid(parts, link.len, step);
@@ -11148,7 +11169,12 @@ function analyzeAudioWithScore(samples, sampleRate, partScores, opts = {}) {
   /* The same written bar played again (a repeat, a D.S., an extra chorus) is tied to itself:
    * one call for every pass, unless a pass clearly plays something else (opts.consistent false = off). */
   const tieKeyAt = opts.consistent === false ? null : linkTieKeyAt(link);
-  const r = analyzeAudioChordsV2(samples, sampleRate, { ...opts, _frames: fr, beats: grid.length >= 3 ? grid : null, bpm: link.tempo, scorePrior: prior, adaptive: false, ...(tieKeyAt ? { tieKeyAt } : {}) });
+  /* A whole record is decoded with the full-record settings here too, and with the chord model's evidence when it was read
+   * (measured on real records against damaged sheets: tests/bench/reallink.mjs, docs/SCORE-AUDIO-LINK.md). */
+  const w0 = opts.scoreWeight != null ? opts.scoreWeight : SCORE_LINK.priorWeight, kw = opts.scoreWithModel != null ? opts.scoreWithModel : SCORE_LINK.withModel;
+  const r = analyzeAudioChordsV2(samples, sampleRate, { ...opts, _frames: fr, beats: grid.length >= 3 ? grid : null, bpm: link.tempo, scorePrior: prior, adaptive: false,
+    fullRecord: opts.fullRecord != null ? opts.fullRecord : opts.changePenalty == null && isFullRecord(fr),
+    scoreWeight: opts.chordModel ? kw * w0 : w0, ...(tieKeyAt ? { tieKeyAt } : {}) });
   /* Where the recording and the score disagree, the chord goes to the REVIEW list with the
    * score's reading as the first alternative — one tap writes the score's chord, one tap keeps
    * the recording's. Agreement is reported as a share of the score-covered time. */
@@ -17141,7 +17167,7 @@ export {
   logFreqSpectrogram,
   nnlsChromagram,
   CHORD_MODEL, chordModelLogp, _chordModelScore, CHORD_NET, chordNetCqt, chordNetTuning, chordNetWindows, chordModelFromAudio, chordStatesV2,
-  hmmChordDecode,
+  hmmChordDecode, _scoreChangePrices,
   repetitionSmooth, tieChordEvidence, linkTieKeyAt, sectionTieKeyAt,
   transcribeChordsV2,
   analyzeAudioChordsV2,
