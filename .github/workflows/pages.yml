@@ -77,6 +77,7 @@ jobs:
           # Optional full-mix stem separation (SCNet via the vendored, MIT-licensed
           # @audio/neural-separate bundle; weights fetched at runtime, SHA-256-checked).
           cp stem-model.js stem-model-core.js stem-worker.js _site/
+          cp split-store.js _site/   # keeps a running split on the device (loaded by the two above, with their build stamp)
           mkdir -p _site/vendor
           cp vendor/neural-separate.mjs vendor/NOTICE-neural-separate.txt _site/vendor/
           # ONNX Runtime Web 1.23.2 (plain WASM build), served same-origin (audit 2026-11-18 M4; SHA-256 pinned
@@ -94,6 +95,10 @@ jobs:
           # pinned in guitar-model-core.js; scripts/guitar_crnn_export.py rebuilds it from the pinned weights).
           cp guitar-model.js guitar-model-core.js guitar-worker.js _site/
           cp app-stems.js _site/   # opens the Stem Splitter app's tracks from this device (same origin)
+          # "Clean up" (Audio panel): glue + the Stem Splitter app's cleanup engine (MIT, same owner; pinned in its NOTICE.txt,
+          # scripts/vendor_enhance.mjs rebuilds it). The folder name carries the engine's id, so it is never re-stamped.
+          cp clean-audio.js clean-core.js clean-worker.js _site/
+          cp -r vendor/stemsplit-enhance-* _site/vendor/
           cp model-job.js _site/   # shared Cancel + stall watch for the guitar / beat / drum / chord-reader jobs
           mkdir -p _site/models/guitar-crnn
           cp models/guitar-crnn/guitar-gaps.w8.onnx models/guitar-crnn/NOTICE _site/models/guitar-crnn/
@@ -131,6 +136,8 @@ jobs:
           grep -q "src=\"./guitar-model.js?v=${BUILD}\"" _site/index.html
           sed -i "s#src=\"./app-stems.js\"#src=\"./app-stems.js?v=${BUILD}\"#" _site/index.html
           grep -q "src=\"./app-stems.js?v=${BUILD}\"" _site/index.html
+          sed -i "s#src=\"./clean-audio.js\"#src=\"./clean-audio.js?v=${BUILD}\"#" _site/index.html
+          grep -q "src=\"./clean-audio.js?v=${BUILD}\"" _site/index.html
           sed -i "s#src=\"./drum-model.js\"#src=\"./drum-model.js?v=${BUILD}\"#" _site/index.html
           grep -q "src=\"./drum-model.js?v=${BUILD}\"" _site/index.html
           sed -i "s#src=\"./chord-ocr-model.js\"#src=\"./chord-ocr-model.js?v=${BUILD}\"#" _site/index.html

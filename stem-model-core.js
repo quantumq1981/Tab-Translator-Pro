@@ -269,6 +269,19 @@ export function toI16(v) {
   return x < 0 ? Math.round(x * 32768) : Math.round(x * 32767);
 }
 
+/* Everything that shapes the stems: the weights, the window, the overlap and the blocks. A saved split
+ * (split-store.js) is only continued under the same recipe, so two of them are never joined in one track. */
+export async function recipeFor(opts = {}, sampleRate = 44100) {
+  const compact = !!opts.compact, model = compact ? COMPACT_MODEL : fullModelOf(await lib());
+  return {
+    model: model.sha256, window: model.frames,
+    segment: compact ? opts.segment || COMPACT_SEGMENT : (model.frames - 1) * HOP,
+    step: opts.step != null ? opts.step : 0.5,                 // 0.5: half the compute of 0.25 for ~0.1 dB; FAST_STEP for slow devices
+    block: Math.max(10, opts.blockSec || (compact ? 30 : 60)) * sampleRate | 0,
+    pad: Math.round((opts.padSec != null ? opts.padSec : 1.5) * sampleRate),
+  };
+}
+
 export async function separateInBlocks(left, right, sampleRate, opts = {}) {
   const compact = !!opts.compact;
   const device = deviceFor(compact, await pickDevice(opts.device));
@@ -278,13 +291,17 @@ export async function separateInBlocks(left, right, sampleRate, opts = {}) {
     // A GPU that can't build or run the graph shouldn't end the split: redo it on WASM (same
     // stems, slower). Anything that already failed on WASM is a real error and surfaces as is.
     if (device !== "webgpu") throw withEnv(e, device);
-    if (opts.onProgress) opts.onProgress(0, 1);
+    if (opts.onProgress && !opts.store) opts.onProgress(0, 1);     // a saved split goes on from its last finished block
     let r;
     try { r = await separateOn("wasm", left, right, sampleRate, opts); } catch (e2) { throw withEnv(e2, "wasm"); }
     return { ...r, fellBackFrom: "webgpu", fallbackReason: String(e && e.message || e).slice(0, 200) };
   }
 }
 
+/* opts.store (split-store.js): the song is read from the device block by block and every finished block is written
+ * there, so neither is held in memory (`left` / `right` are then null) and the split starts at the store's next
+ * block. The result is { stored: true } without stems — unless the device stops accepting data half-way: then the
+ * finished part is read back and the split ends in memory, with `saveError`. */
 async function separateOn(device, left, right, sampleRate, opts) {
   // Stages let the page say what a slow device is doing before the first progress tick (on an A9X iPad the
   // runtime compile + first 2.8 s window can take minutes) — and name where it stalled if it never moves.
@@ -293,7 +310,8 @@ async function separateOn(device, left, right, sampleRate, opts) {
   const mod = await lib();
   const separate = resolveSeparate(mod);
   await ensureCacheUsable();
-  const n = Math.min(left.length, right.length);
+  const store = opts.store || null;
+  const n = store ? store.frames : Math.min(left.length, right.length);
   const compact = !!opts.compact;
   if (compact) capWasmMemory();                // before ORT is imported (see capWasmMemory)
   // Every WASM session is ours (pinned runtime, see RUNTIME in the header): the model's SHA-checked bytes
@@ -310,8 +328,7 @@ async function separateOn(device, left, right, sampleRate, opts) {
     return s;
   })()) : undefined);
   if (!model || opts.session) stage("separating");
-  const block = Math.max(10, opts.blockSec || (compact ? 30 : 60)) * sampleRate | 0;
-  const pad = Math.round((opts.padSec != null ? opts.padSec : 1.5) * sampleRate);
+  const { block, pad, step } = await recipeFor(opts, sampleRate);
   const starts = [];
   for (let s = 0; s < n; s += block) starts.push(s);
   // The stems are written as each block finishes: the blocks overlap by 2·pad, and everything before the NEXT
@@ -319,18 +336,20 @@ async function separateOn(device, left, right, sampleRate, opts) {
   // carried, as float, into the next block. Same arithmetic in the same order as accumulating whole-song float
   // arrays (bit-identical float output), without a second song-length buffer per stem. opts.output "int16"
   // stores 16-bit stems (half the memory of float — what a phone's page keeps for playback and charting).
-  const int16 = opts.output === "int16";
+  const int16 = !!store || opts.output === "int16";
   const Arr = int16 ? Int16Array : Float32Array;
-  const out = Object.fromEntries(STEM_NAMES.map((k) => [k, [new Arr(n), new Arr(n)]]));
+  const inMemory = () => Object.fromEntries(STEM_NAMES.map((k) => [k, [new Arr(n), new Arr(n)]]));
+  let out = store ? null : inMemory(), saveError = "";
   const sameLR = right === left;
-  let carry = null;                                // { len, w, acc:{ k: [L, R] } } for [a of this block, a + len)
+  const songBlock = store ? (a, b) => store.read(a, b) : (a, b) => { const l = blockF32(left, a, b); return [l, sameLR ? l : blockF32(right, a, b)]; };
+  let carry = store ? store.carry : null;          // { w, acc:{ k: [L, R] } } for [a of this block, a + w.length)
+  if (store && opts.onProgress) opts.onProgress(store.next, starts.length);
   try {
-    for (let bi = 0; bi < starts.length; bi++) {
+    for (let bi = store ? store.next : 0; bi < starts.length; bi++) {
       const a = Math.max(0, starts[bi] - pad), b = Math.min(n, starts[bi] + block + pad), len = b - a;
-      const inL = blockF32(left, a, b), inR = sameLR ? inL : blockF32(right, a, b);
-      const res = await separate([inL, inR], {
+      const res = await separate(await songBlock(a, b), {
         sampleRate, model: STEM_MODEL, device, wasmPaths: ORT_LIB_PATHS,    // only used when the library loads ORT itself (WebGPU)
-        step: opts.step != null ? opts.step : 0.5,                 // 0.5: half the compute of 0.25 for ~0.1 dB; FAST_STEP for slow devices
+        step,
         session,                                                   // our pinned WASM session, or the test seam (the library's own session hook)
         ...(compact ? { segment: opts.segment || COMPACT_SEGMENT } : {}),   // the library's SCNet preset says 11 s; the compact graph takes 2.76 s
         // The library calls progress({ chunk: i + 1 }) BEFORE running chunk i, so `chunk` counts
@@ -359,20 +378,29 @@ async function separateOn(device, left, right, sampleRate, opts) {
       }
       // everything before the next block's start is final
       const fe = bi + 1 < starts.length ? Math.max(a, starts[bi + 1] - pad) : n;
-      for (const k of STEM_NAMES) for (let c = 0; c < 2; c++) {
-        const src = acc[k][c], dst = out[k][c];
-        for (let i = a; i < fe; i++) {
-          let v = src[i - a];
-          const wi = w[i - a];
+      const done = {};
+      for (const k of STEM_NAMES) done[k] = acc[k].map((src) => {
+        const dst = new Arr(fe - a);
+        for (let i = 0; i < dst.length; i++) {
+          let v = src[i];
+          const wi = w[i];
           if (wi > 0 && wi !== 1) v /= wi;
           dst[i] = int16 ? toI16(v) : v;
         }
-      }
+        return dst;
+      });
       carry = fe < b ? { w: w.slice(fe - a), acc: Object.fromEntries(STEM_NAMES.map((k) => [k, [acc[k][0].slice(fe - a), acc[k][1].slice(fe - a)]])) } : null;
+      if (!out) try { await store.commit(bi, a, done, carry); } catch (e) {
+        saveError = String((e && e.message) || e);
+        out = inMemory();
+        await store.fill(out, a);
+        if (opts.onSaveError) opts.onSaveError(saveError);          // now, not at the end: the page has promised that stopping is safe
+      }
+      if (out) for (const k of STEM_NAMES) for (let c = 0; c < 2; c++) out[k][c].set(done[k][c], a);
       if (opts.onProgress) opts.onProgress(bi + 1, starts.length);
     }
   } finally {
     if (own) { try { (await own).release(); } catch (_) { /* creation failed: nothing to release */ } }
   }
-  return { sampleRate, stems: out, device, compact };
+  return out ? { sampleRate, stems: out, device, compact, ...(saveError ? { saveError } : {}) } : { sampleRate, stored: true, device, compact };
 }

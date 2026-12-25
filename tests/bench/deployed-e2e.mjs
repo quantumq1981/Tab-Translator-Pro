@@ -54,6 +54,12 @@ ok("the app starts with every third-party host blocked", await page.getByRole("t
 ok("prebuilt path: build/app.js + build/engine.js served, Babel never requested", served.has("/build/app.js") && served.has("/build/engine.js") && !blocked.some((u) => /babel/.test(u)), [...served].filter((s) => s.startsWith("/build")));
 ok("React comes from vendor/react-18.3.1", served.has("/vendor/react-18.3.1/react.production.min.js") && served.has("/vendor/react-18.3.1/react-dom.production.min.js"));
 
+const hum = await page.evaluate(async () => { const x = new Float32Array(16000 * 12); let r = 7; for (let i = 0; i < x.length; i++) { r = (r * 1664525 + 1013904223) >>> 0; const t = i / 16000, u = (t * 1.7) % 1; x[i] = 0.1 * Math.exp(-4 * u) * Math.sin(2 * Math.PI * (196 + 30 * (Math.floor(t * 1.7) % 5)) * t) + 0.001 * (r / 2 ** 31 - 1) + 0.03 * Math.sin(2 * Math.PI * 60 * t); } try { return await window.TTP_CLEAN.check([x], 16000); } catch (e) { return { err: String(e) }; } });
+ok("Clean up ships whole: worker, core and the vendored engine find a hum", hum.offer === true && /60 Hz/.test(hum.faults[0].text) && [...served].some((f) => /^\/vendor\/stemsplit-enhance-[0-9a-f]{8}\/enhance\/hum\.js$/.test(f)), hum);
+// a real split of 3 s (the shipped worker, separator, low-memory model and runtime), saved on the device as it runs
+const split = await page.evaluate(async () => { const x = new Float32Array(44100 * 3); for (let i = 0; i < x.length; i++) x[i] = 0.2 * Math.sin(i * 0.03) * Math.exp(-3 * ((i / 44100) % 0.5)); let saving = null;
+  try { const r = await window.TTP_STEM_MODEL(x, x, 44100, { compact: true, step: 0.75, save: { name: "deployed.wav" }, onSaving: (s) => { saving = s; } }); let at = null; await window.TTP_SPLIT.scan({ isCurrent: () => true, onResult: (s) => { at = s; } }); return { saving: saving && saving.ok, saved: r.saved, stems: Object.keys(r.stems).length, n: r.stems.bass[0].length, at: at.state, name: at.name }; } catch (e) { return { err: String(e && e.message || e) }; } });
+ok("a split runs and is saved on the deployed site, every file from this deploy", split.saving === true && split.saved === true && split.stems === 4 && split.n === 44100 * 3 && split.at === "complete" && split.name === "deployed.wav" && served.has("/split-store.js"), split);
 ok("the Stem Splitter track reader ships and publishes itself", served.has("/app-stems.js") && await page.evaluate(() => !!(window.TTP_APP_STEMS && window.TTP_APP_STEMS.load)));
 
 // Path A: a tab PDF through the vendored PDF.js

@@ -390,3 +390,16 @@ node bench/stemtab-e2e.mjs --good <six stem WAVs, strong guitar> --thin <six ste
 node bench/appstems-e2e.mjs --good <six stem WAVs> [--extract <Guitar-Piano-Audio-Stem-Extract>] [--tab 1]
 node bench/appstems-real-e2e.mjs --site <folder with that app's build + model> --clip <~10 s mix.wav>   # both real apps, ~90 s
 ```
+
+## Clean up (`cleanup/`, `cleanup-e2e.mjs`; results in `docs/CLEAN-UP.md`)
+
+- `cleanup/reading.mjs` — chords and guitar notes as recorded / damaged / damaged-then-cleaned, through `clean-core.js`. Needs the band-mix clips and `ort/` of
+  `stemcompare/README.md`: `STEMCMP=<folder> node cleanup/reading.mjs [--part 0/4] [--only none,hum-6,room-6] [--no-tab]`, then `--sum`. ~20 s per clip and damage with tab.
+- `cleanup/detect.mjs <folder with list.json>` — what is offered on clean recordings, and what is caught at which level; then `--sum`.
+- `cleanup-e2e.mjs [--width 390] [--shots <folder>]` — the whole flow in the real app; makes its own recordings (~1 min).
+
+## Splits that survive (`splitsurvive-e2e.mjs`; rules in `docs/SPLITS-SURVIVE.md`)
+
+- `node bench/splitsurvive-e2e.mjs [--width 390 --height 844] [--shots <folder>]` — pause, resume, another tab, a page that is really crashed, reopen, delete, no storage; four
+  visitors side by side, a fast stand-in for the AI runtime, ~75 s. `--real 1` = the real runtime and model (~15 min).
+- `split-mem-e2e.mjs --fake 1` — the memory curve without the model's heap, for before / after comparisons (repeat runs: they differ by tens of MB).

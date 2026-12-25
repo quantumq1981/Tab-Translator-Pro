@@ -242,6 +242,7 @@ import {
   transcribeChords,
   analyzeAudioChords,
   resampleTo,
+  foldToStereo,
   audioEventsToScore,
   commitChordChoices,
   correctionsFromCommit,
@@ -1057,6 +1058,24 @@ function TabDecoderProApp() {
    * It also remembers on THIS device that the two are used together, which is what shows the stems panel's
    * "Open Stem Splitter tracks" button: until then nothing in the app mentions it. */
   const [stemsAsk, setStemsAsk] = useState(0);
+  // the stems panel, from anywhere: "resume" | "open" the saved split, or just "look" at it
+  const [splitAsk, setSplitAsk] = useState(null);
+  // (setters only: a toast may call this from a panel, or a render, that is long gone)
+  const goSplit = (what) => { setSplitAsk({ n: Date.now(), what }); setWorkChosen(true); setOpenView(false); setMode("audio"); };
+  /* A split the phone ended (locked, a call, out of memory) comes back as a reloaded page showing something else:
+   * offer to go on from here. The stems panel clears the mark, so this only speaks when the panel hasn't. */
+  useEffect(() => {
+    const api = typeof window !== "undefined" ? window.TTP_SPLIT : null;
+    const mark = () => { try { return JSON.parse(localStorage.getItem(SPLIT_MARK) || "null"); } catch (_) { return null; } };
+    if (!api || !mark()) return undefined;
+    let on = true;
+    api.scan({ isCurrent: () => on, onResult: () => {} }).then((r) => {
+      if (!on || !r || r.state !== "unfinished" || !mark()) return;
+      const song = r.name ? `“${r.name}”` : "your song";
+      showToast({ text: r.next ? `The split of ${song} stopped at ${splitPct(r)} %. That part is saved.` : `The split of ${song} stopped before its first part was finished. The song is saved.`, ms: 20000, action: { label: "Resume", fn: () => goSplit("resume") } });
+    }).catch(() => {});
+    return () => { on = false; };
+  }, []); // eslint-disable-line
   useEffect(() => {
     try {
       if (new URLSearchParams(window.location.search).get("import") !== "stems") return;
@@ -1550,7 +1569,7 @@ function TabDecoderProApp() {
         : dest === "chart" && !workChosen ? <ChartEmpty C={C} onOpen={() => go("open")} />
         : <>
         {dest === "listen" && <SubTabs C={C} label="Listen" items={LISTEN_TOOLS} value={mode} onPick={(m) => { if (m !== mode) { setMode(m); clearPick(); } }} />}
-        {mode === "library" ? <LibraryPanel C={C} onOpen={openProject} currentId={projectId} onDeleted={onProjectDeleted} /> : mode === "scan" ? <ScanPanel C={C} useSharp={useSharp} pdfReady={pdfReady} incoming={scanIncoming} onChart={setScanChart} onLinkRecording={() => { setScanLinkAsk((n) => n + 1); setMode("audio"); }} /> : mode === "tuner" ? <LiveTuner C={C} useSharp={useSharp} /> : mode === "live" ? <LiveChords C={C} useSharp={useSharp} /> : mode === "lyrics" ? <LyricsPanel C={C} useSharp={useSharp} incoming={lyricsIncoming} /> : mode === "audio" ? <AudioImport C={C} useSharp={useSharp} incoming={audioIncoming} scoreFile={scoreFile} linkAsk={linkAsk} scanChart={scanChart} scanLinkAsk={scanLinkAsk} stemsAsk={stemsAsk} onLoaded={(f, bytes, dur) => { if (!audioIncoming || audioIncoming.fresh || audioIncoming.name !== f.name) rememberProject({ kind: "audio", filename: f.name, bytes, duration: dur }); }} /> : (
+        {mode === "library" ? <LibraryPanel C={C} onOpen={openProject} currentId={projectId} onDeleted={onProjectDeleted} /> : mode === "scan" ? <ScanPanel C={C} useSharp={useSharp} pdfReady={pdfReady} incoming={scanIncoming} onChart={setScanChart} onLinkRecording={() => { setScanLinkAsk((n) => n + 1); setMode("audio"); }} /> : mode === "tuner" ? <LiveTuner C={C} useSharp={useSharp} /> : mode === "live" ? <LiveChords C={C} useSharp={useSharp} /> : mode === "lyrics" ? <LyricsPanel C={C} useSharp={useSharp} incoming={lyricsIncoming} /> : mode === "audio" ? <AudioImport C={C} useSharp={useSharp} incoming={audioIncoming} scoreFile={scoreFile} linkAsk={linkAsk} scanChart={scanChart} scanLinkAsk={scanLinkAsk} stemsAsk={stemsAsk} splitAsk={splitAsk} onSplit={goSplit} onLoaded={(f, bytes, dur) => { if (!audioIncoming || audioIncoming.fresh || audioIncoming.name !== f.name) rememberProject({ kind: "audio", filename: f.name, bytes, duration: dur }); }} /> : (
         <div className={"tdp-cols" + (mode === "manual" ? " manual" : " solo")} style={{ position: "relative" }}>
           <section className="panel-rise" style={{ animationDelay: ".05s", background: C.panel, border: `1px solid ${C.border}`, borderRadius: 12, padding: 16 }}>
             {mode === "manual" ? (
@@ -2551,7 +2570,9 @@ function writeProHandoff(env) {
 }
 /* Decode audio bytes (one file, or several on one context) and ALWAYS close the AudioContext — iOS caps
  * how many can be open, so a context leaked by a failed decode made every later decode fail until the
- * page was reloaded (audit 2026-11-18 m4). Returns AudioBuffers; they stay usable after the close. */
+ * page was reloaded (audit 2026-11-18 m4). Returns AudioBuffers; they stay usable after the close.
+ * Always one or two channels: every reader, player and split here takes the first pair, and in a surround recording the
+ * voice or the guitar may be in the centre alone (Codex, PR #219). */
 async function decodeAudioBytes(list) {
   const AC = typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext);
   if (!AC) throw new Error("Web Audio isn't available in this browser.");
@@ -2559,7 +2580,13 @@ async function decodeAudioBytes(list) {
   try {
     for (const ab of abs) out.push(await new Promise((res, rej) => { const p = ctx.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); }));
   } finally { try { const c = ctx.close(); if (c && c.catch) c.catch(() => {}); } catch (_) { /* already closed */ } }
-  return one ? out[0] : out;
+  const pair = out.map((b) => {
+    if (b.numberOfChannels <= 2) return b;
+    const to = new AudioBuffer({ length: b.length, numberOfChannels: 2, sampleRate: b.sampleRate });
+    foldToStereo(Array.from({ length: b.numberOfChannels }, (_, c) => b.getChannelData(c))).forEach((x, c) => to.copyToChannel(x, c));
+    return to;
+  });
+  return one ? pair[0] : pair;
 }
 /* Hand a file to the share sheet (iOS / Android / desktop Safari), else download it. */
 async function shareOrDownload(data, filename, mime) {
@@ -5562,7 +5589,8 @@ function useBeatGrid(tracked, firstSound) {
   const tolerance = learned && useLearned ? 0.025 : 0.05;
   const grid = useMemo(() => audioBeatTimeline(src && src.beats, timing, { downbeats: src && src.downbeats, beatsPerBar: bpb, firstSound, tolerance })
     || audioBeatTimeline(null, { ...timing, bpm: timing.bpm || 120 }, { beatsPerBar: bpb, firstSound }), [src, timing, bpb, firstSound, tolerance]);
-  const reset = () => { setTiming(NO_TIMING); setLearned(null); setUseLearned(true); setErr(""); };
+  const song = useRef(0);                              // counts recordings: a tracker still running on the last one is ignored
+  const reset = () => { song.current++; setProg(null); setStall(0); setTiming(NO_TIMING); setLearned(null); setUseLearned(true); setErr(""); };
   const setMeter = (n) => { setBpb(n); setTiming((t) => ({ ...t, beatsPerBar: n })); };
   const bumpTempo = (d) => setTiming((t) => ({ ...t, bpm: Math.max(40, Math.min(240, Math.round(grid.bpm) + d)), tempoMap: false }));
   /* The learned tracker on the ORIGINAL-rate mono audio (beat_this wants 22.05 kHz, and its mels run to
@@ -5571,6 +5599,7 @@ function useBeatGrid(tracked, firstSound) {
     const model = typeof window !== "undefined" ? window.TTP_BEAT_MODEL : null;
     if (typeof model !== "function") { setErr("The beat model (beat-model.js) isn't loaded on this build."); return; }
     if (!mono || !mono.length) { setErr("Load audio first."); return; }
+    const mine = song.current, live = () => mine === song.current;
     setErr(""); setProg({ done: 0, total: 0, stage: "start" }); setStall(0);
     _releaseEngineWorker();
     const mark = { t: Date.now(), sec: mono.length / sampleRate, stage: "start", done: 0, total: 0 };
@@ -5580,15 +5609,16 @@ function useBeatGrid(tracked, firstSound) {
       // mono is made for this call (monoOf / stemMono), so it is handed over, not copied
       const r = await model(mono, sampleRate, {
         transfer: true,
-        onStage: (stage) => { save({ stage }); setProg((p) => ({ ...(p || { done: 0, total: 0 }), stage })); },
-        onProgress: (done, total) => { save({ done, total }); setProg((p) => ({ ...(p || {}), done, total })); },
-        onStall: setStall,
+        onStage: (stage) => { save({ stage }); if (live()) setProg((p) => ({ ...(p || { done: 0, total: 0 }), stage })); },
+        onProgress: (done, total) => { save({ done, total }); if (live()) setProg((p) => ({ ...(p || {}), done, total })); },
+        onStall: (sec) => { if (live()) setStall(sec); },
       });
-      if (!r || !r.beats || r.beats.length < 8) setErr("The beat model found too few beats in this audio.");
+      if (!live()) { /* another recording is open now */ }
+      else if (!r || !r.beats || r.beats.length < 8) setErr("The beat model found too few beats in this audio.");
       else { setLearned(r); setUseLearned(true); setTiming((t) => ({ ...t, firstDownbeat: null, beatScale: 1, beatsPerBar: null })); }
-    } catch (e) { setErr(isCancelled(e) ? "" : "Beat tracking failed: " + ((e && e.message) || e)); }
+    } catch (e) { if (live()) setErr(isCancelled(e) ? "" : "Beat tracking failed: " + ((e && e.message) || e)); }
     try { localStorage.removeItem(BEAT_INFLIGHT); } catch (_) { /* private mode */ }
-    setProg(null); setStall(0);
+    if (live()) { setProg(null); setStall(0); }
   };
   return { grid, bpm: grid.bpm, meter: grid.beatsPerBar, timing, setTiming, bpb, setMeter, bumpTempo, learned, useLearned, setUseLearned, prog, stall, err, findBars, reset };
 }
@@ -6007,7 +6037,39 @@ function GuitarTabPanel({ C, useSharp, gtrNotes, gtrOnset, bg, bpb, sections, na
   );
 }
 
-function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, scanLinkAsk, stemsAsk, onLoaded }) {
+/* Clean up (clean-audio.js → clean-core.js): what was found, the progress, and — once done — compare / undo / save.
+ * Presentational; AudioImport owns the state machine: null · offer · work · clean (nothing to fix) · done. `busy` = something
+ * is reading the recording (chords, tab, voices …): it can't be swapped under a reader, whose result would land on the other version. */
+function CleanUpCard({ C, state, stall, busy, playing, heard, canCompare, onClean, onCancel, onDismiss, onHear, onUndo, onSave }) {
+  if (!state) return null;
+  const btn = (on, colour) => ({ ...chip(C), padding: "5px 12px", ...(on ? { borderColor: colour || C.amber, color: colour || C.amber } : { borderColor: C.border, color: C.text }) });
+  const wait = busy ? { opacity: 0.5, cursor: "default" } : null;
+  const list = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+  const box = (colour, children) => <div data-clean-up={state.at} role={state.at === "work" ? undefined : "status" /* not every percent aloud */} style={{ fontSize: 12, color: C.dim, marginBottom: 12, padding: "8px 12px", background: C.raised, border: `1px solid ${colour}`, borderRadius: 8, lineHeight: 1.6 }}>{children}</div>;
+  const row = { display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 };
+  if (state.at === "offer") return box(C.amber, <>
+    <span><b style={{ color: C.text }}>This recording has {list(state.faults.map((f) => f.text))}.</b> That makes chords and notes harder to read. Cleaning up fixes it and reads the recording again; you can compare and undo.</span>
+    <div style={row}><button onClick={onClean} disabled={busy} style={{ ...btn(true), ...wait }}>Clean up</button><button onClick={onDismiss} style={btn(false)}>Not now</button></div>
+  </>);
+  if (state.at === "work") return box(C.amber, <>
+    <span style={{ color: C.amber }}>Cleaning up… {Math.round(100 * (state.p || 0))} %</span>{stall ? <span> · quiet for {stall} s, it may be stuck</span> : null}
+    <div style={row}><button onClick={onCancel} style={btn(false)}>Cancel</button></div>
+  </>);
+  if (state.at === "clean") return box(C.border, <>
+    <span>Nothing to clean up: no mains hum, strong steady noise or clipped peaks found.</span>
+    <div style={row}><button onClick={onDismiss} style={btn(false)}>OK</button></div>
+  </>);
+  return box(C.green, <>
+    <span><b style={{ color: C.green }}>Cleaned up</b> — {list(state.done)}. {state.unread ? "The chart still shows the reading from before." : "Everything here now reads the cleaned recording."}{state.later ? " The tab and voices below were read before; run them again to use it." : ""}</span>
+    <div style={row}>
+      {canCompare && [["clean", "Cleaned"], ["orig", "Original"]].map(([k, lbl]) => { const on = playing && heard === k; return <button key={k} aria-pressed={on} onClick={() => onHear(k)} style={btn(on, C.green)}>{on ? "■" : "▶"} {lbl}</button>; })}
+      <button onClick={onUndo} disabled={busy} style={{ ...btn(false), ...wait }}>Use the original</button>
+      <button onClick={onSave} style={btn(false)}>⬇ Cleaned WAV</button>
+    </div>
+  </>);
+}
+
+function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, scanLinkAsk, stemsAsk, splitAsk, onSplit, onLoaded }) {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -6080,6 +6142,14 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
   // a scanned sheet's chords arrive "reviewed" (they are the sheet's), but they are not edits: only a pick that changed one is —
   // counting them held every Sheet re-link (Chords follow, the ◀ beat ▶ nudge) behind "removes your 35 chord edits"
   const chordEdits = Object.keys(overrides || {}).length + raw.filter((e) => e && e.reviewed && !(e.fromSheet && e.symbol === e.sheetSymbol)).length + cuts;
+  /* Clean up: the cleaned recording REPLACES the loaded one (ref.audioBuf) for everything that reads or plays it; the original
+   * stays in ref.before for Compare / Use the original. On a phone that copy is dropped when a split starts (memory) and
+   * decoded again from ref.file if it is asked for. */
+  const [cleanUp, setCleanUp] = useState(null);        // null | { at: "offer"|"work"|"clean"|"done", faults, done, p, later }
+  const [cleanStall, setCleanStall] = useState(0);
+  const [heard, setHeard] = useState("clean");         // which version ▶ plays: "clean" (= the recording in use) | "orig"
+  const [hasBefore, setHasBefore] = useState(false);
+  const cleanSeen = useRef(null);                      // the buffer already checked (or produced) — never offered twice
   const guardRead = (label, go) => { if (!chordEdits) { go(); return; } setPendingRead({ label, go, stale: false }); };
   const holdRead = (label, go) => { if (!chordEdits) { go(); return; } setPendingRead({ label, go, stale: true }); };
   const [dur, setDur] = useState(0);
@@ -6117,6 +6187,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
   };
   const run = (ds, sr, k) => {
     setPendingRead(null); setCuts(0);
+    setCleanUp((c) => (c && c.unread ? { ...c, unread: false } : c));
     if (k === "drums") { runDrums(); return; }
     setBusy(true); setErr("");
     // recoverGaps: re-read the spans the main pass left unlabelled at a lower threshold
@@ -6167,7 +6238,10 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
   };
 
   const loadSeq = useRef(0); // m7: each new file/capture supersedes any decode still in flight
-  const resetFor = (label) => { ++loadSeq.current; setErr(""); setName(label); setLinkRes(null); setSongKey(""); readRef.current = { ...readRef.current, songKey: "" }; setBusy(true); setRaw([]); setTracked(null); bg.reset(); setOverrides({}); setAb(null); setMlNotes(null); setGtrNotes(null); setDrumRes(null); setDrumLike(null); setVoiceIdx(0); setSections([]); ref.current.mlRaw = null; stopPlay(); };
+  /* A slow reader (Voices, Guitar → Tab) belongs to the recording it was started on: live() turns false once another one is
+   * opened, live.do(f) is f until then. Without it the old song's tab landed on the new one. */
+  const whileLoaded = () => { const seq = loadSeq.current, live = () => seq === loadSeq.current; live.do = (f) => (...a) => { if (live()) f(...a); }; return live; };
+  const resetFor = (label) => { ++loadSeq.current; cancelCleanUp(); setCleanUp(null); setHasBefore(false); setHeard("clean"); setErr(""); setName(label); setLinkRes(null); setSongKey(""); readRef.current = { ...readRef.current, songKey: "" }; setBusy(true); setRaw([]); setTracked(null); bg.reset(); setOverrides({}); setAb(null); setMlNotes(null); setGtrNotes(null); setGtrProg(null); setMlProg(null); setJobStall(0); setDrumRes(null); setDrumLike(null); setVoiceIdx(0); setSections([]); ref.current.mlRaw = null; stopPlay(); };
   const onFile = async (e) => {
     const f = e.target.files && e.target.files[0]; if (!f) return;
     resetFor(f.name);
@@ -6183,7 +6257,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
       // a file named like a drum stem ("Song - Drums.mp3", Demucs' "drums.wav") opens in 🥁 Drums
       const asDrums = stemRoleFromName(f.name) === "drums";
       if (asDrums) setKind("drums");
-      await loadBuffer(audioBuf, asDrums ? "drums" : null, seq);
+      await loadBuffer(audioBuf, asDrums ? "drums" : null, seq, f);
     } catch (_) { if (seq === loadSeq.current) { setErr("Couldn't decode audio from that file — try an audio file, or a video that has an audio track."); setBusy(false); } }
   };
   // a library project (WO-6) handed in: the same path as a picked file
@@ -6194,7 +6268,12 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
     const seq = loadSeq.current;
     try { await loadBuffer(audioBuf, null, seq); } catch (_) { if (seq === loadSeq.current) { setErr("Couldn't analyse that recording."); setBusy(false); } }
   };
-  const loadBuffer = async (audioBuf, kOverride, seq) => {
+  const loadBuffer = async (audioBuf, kOverride, seq, file) => {
+    if (!(await installBuffer(audioBuf, seq, { file: file || null }))) return;
+    prepare(isolate, kOverride || kind);
+  };
+  /* Make `audioBuf` the recording everything reads and plays → true, or false when a newer load took over meanwhile. */
+  const installBuffer = async (audioBuf, seq, extra) => {
     const chs = audioBuf.numberOfChannels;
     const factor = Math.max(1, Math.floor(audioBuf.sampleRate / TARGET));
     const sr = audioBuf.sampleRate / factor;
@@ -6204,25 +6283,104 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
     const l = audioBuf.getChannelData(0);
     const L16 = await resampleOffThread(l, audioBuf.sampleRate, sr);
     const R16 = chs >= 2 ? await resampleOffThread(audioBuf.getChannelData(1), audioBuf.sampleRate, sr) : L16;
-    if (seq != null && seq !== loadSeq.current) return;
+    if (seq != null && seq !== loadSeq.current) return false;
     const mono = new Float32Array(L16.length);
     for (let i = 0; i < L16.length; i++) mono[i] = (L16[i] + R16[i]) / 2;
-    ref.current = { audioBuf, L16, R16, mono, sr, stereo: chs >= 2 };
+    stopPlay();
+    ref.current = { audioBuf, L16, R16, mono, cur: mono, sr, stereo: chs >= 2, ...extra };
     setDur(audioBuf.duration);
     setPeaks(waveformPeaks(mono, 200));
-    prepare(isolate, kOverride || kind);
+    return true;
+  };
+
+  /* ---- CLEAN UP (hum, steady noise, clipped peaks, channel faults) ----
+   * After a recording was read, a quick look at its 16 kHz copy; only faults that cost reading accuracy are offered. */
+  const cleanApi = () => (typeof window !== "undefined" && window.TTP_CLEAN) || null;
+  const cancelCleanUp = () => { try { const a = cleanApi(); if (a) a.cancel(); } catch (_) {} };
+  useEffect(() => () => cancelCleanUp(), []);
+  useEffect(() => {
+    const s = ref.current, a = cleanApi();
+    if (busy || !a || !s.audioBuf || !s.cur || kind === "drums" || cleanSeen.current === s.audioBuf) return;
+    const buf = s.audioBuf; cleanSeen.current = buf;
+    a.check(s.stereo ? [s.L16, s.R16] : [s.L16], s.sr)
+      .then((r) => { if (ref.current.audioBuf === buf && r.offer) setCleanUp((c) => c || { at: "offer", faults: r.faults.filter((f) => f.reading) }); })
+      .catch(() => { /* a check is a convenience: no offer */ });
+  }, [busy, kind]);
+  /* The recording changed under the chart: read it again, or — with chord edits on the chart — ask first (holdRead). Through
+   * a ref: a cleanup finishes many renders after the tap, and must see the settings and edits as they are then. */
+  const rereadRef = useRef(null);
+  rereadRef.current = (label) => {
+    if (chordEdits) { setCleanUp((c) => (c && c.at === "done" ? { ...c, unread: true } : c)); setCur(isolate, kind).then(() => setBusy(false)); }
+    holdRead(label, () => { setOverrides({}); prepare(isolate, kind); });
+  };
+  const runCleanUp = async () => {
+    const s = ref.current, a = cleanApi(); if (!s.audioBuf) return;
+    if (!a) { setErr("Clean up isn't loaded yet — try again in a moment."); return; }
+    const seq = loadSeq.current, buf = s.audioBuf, chs = buf.numberOfChannels;
+    setErr(""); setCleanStall(0); setBusy(true); setCleanUp({ at: "work", p: 0 });
+    let read = null;
+    try {
+      _releaseEngineWorker();                          // its heap isn't held while the cleanup runs
+      const r = await a.clean(Array.from({ length: chs }, (_, c) => buf.getChannelData(c)), buf.sampleRate, { onProgress: (p) => { if (seq === loadSeq.current) setCleanUp((c) => (c && c.at === "work" ? { at: "work", p } : c)); }, onStall: setCleanStall });
+      if (seq !== loadSeq.current) return;
+      if (!r.changed) setCleanUp({ at: "clean" });
+      else {
+        const out = new AudioBuffer({ length: buf.length, numberOfChannels: chs, sampleRate: buf.sampleRate });
+        for (let i = 0; i < chs; i++) { out.copyToChannel(r.channels[i], i); r.channels[i] = null; }   // let each go as it is copied: 20 MB a minute of stereo
+        cleanSeen.current = out;
+        if (!(await installBuffer(out, seq, { file: s.file, before: buf, beats: s.beats, beatBpm: s.beatBpm, mlRaw: s.mlRaw }))) return;
+        setHasBefore(true); setHeard("clean"); setAb(null);
+        setCleanUp({ at: "done", done: r.done, later: !!(gtrNotes || mlNotes) });
+        read = "The recording was cleaned up";
+      }
+    } catch (e) {
+      if (seq !== loadSeq.current) return;
+      setCleanUp(null); if (!isCancelled(e)) setErr("Cleaning up failed: " + ((e && e.message) || e) + ". The recording is unchanged.");
+    }
+    setCleanStall(0); setBusy(false);
+    if (read) rereadRef.current(read);
+  };
+  const undoCleanUp = async () => {
+    const s = ref.current, seq = loadSeq.current; setErr(""); setBusy(true);
+    try {
+      const orig = s.before || (s.file ? await decodeAudioBytes(await s.file.arrayBuffer()) : null);
+      if (seq !== loadSeq.current) return;
+      if (!orig) throw new Error("the original is no longer here");
+      cleanSeen.current = orig;                        // undone on purpose: don't offer it again
+      if (!(await installBuffer(orig, seq, { file: s.file, beats: s.beats, beatBpm: s.beatBpm, mlRaw: s.mlRaw }))) return;
+      setHasBefore(false); setHeard("clean"); setAb(null); setCleanUp(null); setBusy(false);
+      rereadRef.current("The original recording is back");
+    } catch (e) { if (seq === loadSeq.current) { setBusy(false); setErr("Couldn't bring the original back: " + ((e && e.message) || e) + ". Open the file again."); } }
+  };
+  /* what a split reads; on a phone the kept original makes room for it (it can be decoded again from the file) */
+  const sourceForSplit = () => {
+    const s = ref.current;
+    if (s.before && s.file && typeof window !== "undefined" && window.TTP_STEM_COMPACT_DEFAULT) { if (heard === "orig") stopPlay(); s.before = null; setHasBefore(false); setHeard("clean"); }
+    return s.audioBuf || null;
+  };
+  const saveCleaned = () => {
+    const b = ref.current.audioBuf; if (!b) return;
+    try {
+      const url = URL.createObjectURL(new Blob([encodeWav16(Array.from({ length: b.numberOfChannels }, (_, c) => b.getChannelData(c)), b.sampleRate)], { type: "audio/wav" })), el = document.createElement("a");
+      el.href = url; el.download = `${(name || "recording").replace(/\.[^.]+$/, "").replace(/[^\w.-]+/g, "_")}-cleaned.wav`;
+      document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+    } catch (e) { setErr("Saving failed: " + ((e && e.message) || e)); }
   };
 
   // Build the analysis buffer (center-extracted vocals when isolate is on + the file is
   // stereo, else the plain mono downmix), cache it, then run the recogniser on it.
-  const prepare = async (iso, k) => {
+  const setCur = async (iso, k) => {
     const s = ref.current; if (!s.mono) return;
     if (iso && s.stereo && k !== "drums") {
       setBusy(true); setErr("");
       try { s.cur = await extractCenterOffThread(s.L16, s.R16, s.sr, { minFreq: 100 }); }
       catch (_) { s.cur = s.mono; }
     } else s.cur = s.mono;
-    run(s.cur, s.sr, k);
+  };
+  const prepare = async (iso, k) => {
+    const s = ref.current; if (!s.mono) return;
+    await setCur(iso, k);
+    if (ref.current === s) run(s.cur, s.sr, k);     // (a newer recording is read by its own load)
   };
   /* 📎 Link / unlink a score. Choosing one before the recording is fine — the analysis picks it up. */
   const relink = () => { const s = ref.current; setOverrides({}); if (s.cur && kind === "chords") run(s.cur, s.sr, kind); };
@@ -6340,12 +6498,14 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
     const s = ref.current; if (!s.cur) { setErr("Upload audio first."); return; }
     const model = typeof window !== "undefined" ? window.TTP_NOTE_MODEL : null;
     if (typeof model !== "function") { setErr("Per-voice note transcription needs an ML note model (basic-pitch) — not configured on this build. See docs/ML-NOTES.md."); return; }
+    const live = whileLoaded();
     setBusy(true); setErr(""); setMlNotes(null); setVoiceIdx(0); setMlProg(0); setJobStall(0);
     try {
       // Run the model ONCE and cache its raw onset/frame matrices, so changing
       // sensitivity (a post-model threshold) re-derives notes without re-inference.
       _releaseEngineWorker();                                  // the model runs in its own worker (CPU on iPhone/iPad)
-      const out = await model(s.cur, s.sr, { onProgress: (p) => setMlProg(p), onStall: setJobStall });
+      const out = await model(s.cur, s.sr, { onProgress: live.do(setMlProg), onStall: live.do(setJobStall) });
+      if (!live()) return;
       if (!out || !out.frames || !out.onsets) throw new Error("model produced no output");
       s.mlRaw = out;
       const notes = applySens(sens);
@@ -6353,7 +6513,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
       // together for a meaningful share of the sung time) — the user can override.
       if (notes && notes.length) { const sug = suggestVoiceCount(notes); setVoiceCount(Math.max(1, Math.min(4, sug.count))); setLeadVoice(0); }
     }
-    catch (e) { setErr(isCancelled(e) ? "Cancelled." : "Note transcription failed: " + (e && e.message ? e.message : "unknown")); }
+    catch (e) { if (!live()) return; setErr(isCancelled(e) ? "Cancelled." : "Note transcription failed: " + (e && e.message ? e.message : "unknown")); }
     setMlProg(null); setJobStall(0); setBusy(false);
   };
   /* 🎸 Guitar → Tab: the guitar note CRNN (guitar-model.js → worker → engine.transcribeGuitar,
@@ -6363,16 +6523,18 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
     const s = ref.current; if (!s.cur) { setErr("Upload audio first."); return; }
     const model = typeof window !== "undefined" ? window.TTP_GUITAR_MODEL : null;
     if (typeof model !== "function") { setErr("Guitar → Tab needs the guitar note model (guitar-model.js) — not loaded on this build."); return; }
+    const live = whileLoaded();
     setBusy(true); setErr(""); setGtrNotes(null); setGtrOnset(null); setGtrProg({ done: 0, total: 0 }); setJobStall(0);
     try {
       // resample in the engine worker (a whole song used to be resampled on the page), THEN end that
       // worker so its heap isn't held while the guitar model runs
       const pcm = s.sr === 16000 ? s.cur : await resampleOffThread(s.cur, s.sr, 16000);
       _releaseEngineWorker();
-      const { notes, onset } = await model(pcm, { keepOnset: true, onProgress: (done, total) => setGtrProg({ done, total }), onStall: setJobStall });
+      const { notes, onset } = await model(pcm, { keepOnset: true, onProgress: live.do((done, total) => setGtrProg({ done, total })), onStall: live.do(setJobStall) });
+      if (!live()) return;
       setGtrNotes(notes || []); setGtrOnset(onset || null);
       if (!notes || !notes.length) setErr("The guitar model found no notes in this audio.");
-    } catch (e) { setErr(isCancelled(e) ? "Cancelled." : "Guitar transcription failed: " + (e && e.message ? e.message : "unknown")); }
+    } catch (e) { if (!live()) return; setErr(isCancelled(e) ? "Cancelled." : "Guitar transcription failed: " + (e && e.message ? e.message : "unknown")); }
     setGtrProg(null); setJobStall(0); setBusy(false);
   };
   /* Voice split — SATB heuristic (engine.tsx splitVoices) runs on the RAW ML notes,
@@ -6460,21 +6622,26 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
    * stem at that second, so checking "is this really where the chorus starts" is one
    * tap instead of scrubbing. A BufferSource can't seek, so a seek is a fresh source
    * started at the offset, with the clock rebased by it. */
-  const play = (offset) => {
+  const play = (offset, version = "clean") => {
     const s = ref.current; if (!s.audioBuf) return;
+    const buf = version === "orig" && s.before ? s.before : s.audioBuf;   // same length, sample-aligned
+    setHeard(version);
     const seeking = typeof offset === "number";
     if (playing && !seeking) { stopPlay(); return; }
     if (playing) stopPlay();
-    const at = Math.max(0, Math.min(s.audioBuf.duration - 0.05, seeking ? offset : 0));
+    const at = Math.max(0, Math.min(buf.duration - 0.05, seeking ? offset : 0));
     try {
       const ctx = openPlaybackContext(); if (!ctx) return;
-      const src = ctx.createBufferSource(); src.buffer = s.audioBuf; src.connect(ctx.destination);
+      const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
       src.onended = () => { if (ref.current.src === src) stopPlay(); };
       src.start(0, at); s.ctx = ctx; s.src = src; s.startedAt = ctx.currentTime - at; setPlaying(true); setPos(at);
-      const loop = () => { const t = ctx.currentTime - s.startedAt; setPos(t); if (t <= s.audioBuf.duration) s.raf = requestAnimationFrame(loop); };
+      const loop = () => { const t = ctx.currentTime - s.startedAt; setPos(t); if (t <= buf.duration) s.raf = requestAnimationFrame(loop); };
       s.raf = requestAnimationFrame(loop);
     } catch (_) { setErr("Playback failed."); stopPlay(); }
   };
+
+  /* Compare: ▶ Cleaned / ▶ Original from the same spot; tapping the one that plays stops it. */
+  const hearVersion = (v) => { if (playing && heard === v) { stopPlay(); return; } play(pos < dur - 0.5 ? pos : 0, v); };
 
   /* ---- SONG STRUCTURE (sections) ------------------------------------------
    * Detected from the audio (engine `detectSections`: beat-sync chroma + timbre →
@@ -6561,6 +6728,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
   const noteEvents = kind === "notes" ? raw.map((e) => ({ label: e.note, midi: e.midi, startSec: e.startSec, durSec: e.durSec })) : [];
   const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
   const activeIdx = noteEvents.findIndex((e) => pos >= e.startSec && pos < e.startSec + e.durSec);
+  const reading = busy || ab === "busy" || secBusy || !!bg.prog;   // anything that is reading the loaded recording right now
   const hasFile = !!name;   // UX review #8: reading settings appear once there is a recording to read
 
   return (
@@ -6602,16 +6770,21 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
           style={{ ...chip(C), padding: "5px 10px", borderColor: gtrNotes && gtrNotes.length ? C.green : C.border, color: gtrNotes && gtrNotes.length ? C.green : C.dim }}>🎸 Guitar → Tab (ML)</button>}
         {ref.current.stereo && kind !== "drums" && <button onClick={runAB} disabled={busy || ab === "busy"} title="does isolating the center actually clean up THIS file's harmony? compares chroma clarity of the mix vs. the isolated center"
           style={{ ...chip(C), padding: "5px 10px", borderColor: C.border, color: C.dim }}>{ab === "busy" ? "measuring…" : "⚖ A/B clarity"}</button>}
+        {hasFile && !(cleanUp && cleanUp.at !== "offer") && <button onClick={runCleanUp} disabled={reading} title="remove mains hum, strong steady noise, clipped peaks and channel faults, then read the recording again — tone and level stay as they are, and you can compare and undo"
+          style={{ ...chip(C), padding: "5px 10px", borderColor: C.border, color: C.dim }}>Clean up</button>}
         {name && <span style={{ fontSize: TYPE.xs, color: C.dim, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 180 }}>{name}{dur ? ` · ${fmt(dur)}` : ""}</span>}
       </div>
 
       <HowItWorks C={C} folded>
-        Upload a <b>clean, isolated instrument stem</b> (one guitar / piano / bass) — an <b>audio file</b> (MP3/M4A/WAV) <b>or a video</b> (MP4/MOV; the audio track is extracted). Decoded + analysed entirely on your device; nothing is uploaded. Chordal stems → a chord chart (export / send to Pro); a single-note stem (bass/lead) → notes; a <b>drum</b> recording → <b>🥁 Drums</b> (a groove chart + drum MIDI / notation — no chords). For a <b>full stereo mix</b>, tap <b>🎤 Isolate vocals</b> to center-extract the vocal (where lead + backing harmony usually sit) before charting — the zero-download karaoke trick.
+        Upload a <b>clean, isolated instrument stem</b> (one guitar / piano / bass) — an <b>audio file</b> (MP3/M4A/WAV) <b>or a video</b> (MP4/MOV; the audio track is extracted). Decoded + analysed entirely on your device; nothing is uploaded. <b>Clean up</b> removes mains hum, strong steady noise and clipped peaks first (offered by itself when hum is loud enough to spoil the reading). Chordal stems → a chord chart (export / send to Pro); a single-note stem (bass/lead) → notes; a <b>drum</b> recording → <b>🥁 Drums</b> (a groove chart + drum MIDI / notation — no chords). For a <b>full stereo mix</b>, tap <b>🎤 Isolate vocals</b> to center-extract the vocal (where lead + backing harmony usually sit) before charting — the zero-download karaoke trick.
         <br />No file? <b>🖥 Capture a tab</b> records a song playing in another browser tab (desktop Chrome/Edge — tick “Share tab audio”), or <b>🎙 Record</b> from the mic. Have a <b>full mix</b>? <b>✂ Split this mix into stems</b> below charts every instrument.
         <br /><span style={{ color: C.dim }}>Already have real stems? A <b>ListenHub / Mureka</b> <code>listenhub music stem --audio song.mp3</code> split (per-instrument stems) drops straight in here — that separated stem is the cleanest possible input. <b>⚖ A/B clarity</b> tells you whether the separation actually helped before you commit to charting it.</span>
       </HowItWorks>
-      {busy && <div style={{ fontSize: 13, color: C.amber, marginBottom: 12 }}>{kind === "drums" ? `⏳ Reading the drums…${drumProg && drumProg.total ? ` ${Math.round((100 * drumProg.done) / drumProg.total)}%` : ""}` : gtrProg ? `⏳ Transcribing guitar… ${gtrProg.total ? `${gtrProg.done}/${gtrProg.total} × 10 s` : "loading the model"}` : mlProg != null ? `⏳ Reading the notes… ${mlProg > 0 ? `${Math.round(100 * mlProg)}%` : "loading the model"}` : "⏳ Analyzing… (FFT over the whole stem)"}{kind === "drums" && drumML ? <JobCancel C={C} model={window.TTP_DRUM_MODEL} stall={jobStall} label="the drum model" /> : gtrProg ? <JobCancel C={C} model={window.TTP_GUITAR_MODEL} stall={jobStall} label="the guitar model" /> : mlProg != null ? <JobCancel C={C} model={window.TTP_NOTE_MODEL} stall={jobStall} label="the note model" /> : null}</div>}
+      {busy && !(cleanUp && cleanUp.at === "work") && <div style={{ fontSize: 13, color: C.amber, marginBottom: 12 }}>{kind === "drums" ? `⏳ Reading the drums…${drumProg && drumProg.total ? ` ${Math.round((100 * drumProg.done) / drumProg.total)}%` : ""}` : gtrProg ? `⏳ Transcribing guitar… ${gtrProg.total ? `${gtrProg.done}/${gtrProg.total} × 10 s` : "loading the model"}` : mlProg != null ? `⏳ Reading the notes… ${mlProg > 0 ? `${Math.round(100 * mlProg)}%` : "loading the model"}` : "⏳ Analyzing… (FFT over the whole stem)"}{kind === "drums" && drumML ? <JobCancel C={C} model={window.TTP_DRUM_MODEL} stall={jobStall} label="the drum model" /> : gtrProg ? <JobCancel C={C} model={window.TTP_GUITAR_MODEL} stall={jobStall} label="the guitar model" /> : mlProg != null ? <JobCancel C={C} model={window.TTP_NOTE_MODEL} stall={jobStall} label="the note model" /> : null}</div>}
       {err && <div style={{ fontSize: 12, color: C.red, marginBottom: 12 }}>{err}</div>}
+
+      <CleanUpCard C={C} state={cleanUp} stall={cleanStall} busy={reading} playing={playing} heard={heard} canCompare={hasBefore}
+        onClean={runCleanUp} onCancel={cancelCleanUp} onDismiss={() => setCleanUp(null)} onHear={hearVersion} onUndo={undoCleanUp} onSave={saveCleaned} />
 
       {/* 🥁 the recording sounds like drums: offer the drum reader (the chord decoder names drums' pitch as chords) */}
       {kind === "chords" && !busy && drumLike != null && drumLike >= 0.6 && (
@@ -6794,8 +6967,8 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
         getAudio={() => (ref.current.mono ? { samples: ref.current.mono, sr: ref.current.sr } : null)} getBuffer={() => ref.current.audioBuf || null} />
 
       {/* STEMS → split a full mix (or import stems) → a chart per instrument */}
-      <StemsPanel C={C} useSharp={useSharp} vocab={vocab} setVocab={setVocab} sixNine={sixNine} setSixNine={setSixNine} reading={chordReadingOpts(songKey, keyUse, changes)} getSource={() => ref.current.audioBuf || null} sourceName={name} fmt={fmt} loading={busy}
-        link={linked} linkParts={linkFile ? linkFile.parts : null} linkName={linkFile ? linkFile.name : ""} onVocals={setStemVocals} linkFollow={linkFollow} setLinkFollow={setLinkFollow} onSeek={(t) => play(Math.max(0, t - 0.5))} stemsAsk={stemsAsk} />
+      <StemsPanel C={C} useSharp={useSharp} vocab={vocab} setVocab={setVocab} sixNine={sixNine} setSixNine={setSixNine} reading={chordReadingOpts(songKey, keyUse, changes)} getSource={sourceForSplit} sourceName={name} fmt={fmt} loading={busy}
+        link={linked} linkParts={linkFile ? linkFile.parts : null} linkName={linkFile ? linkFile.name : ""} onVocals={setStemVocals} linkFollow={linkFollow} setLinkFollow={setLinkFollow} onSeek={(t) => play(Math.max(0, t - 0.5))} stemsAsk={stemsAsk} splitAsk={splitAsk} onSplit={onSplit} />
 
       {/* SONG STRUCTURE → detected + editable, applied to the chart below */}
       {!!raw.length && !!ref.current.cur && (
@@ -7004,7 +7177,64 @@ function StemsVsScore({ C, rows, name }) {
  * opened from this device's storage (app-stems.js). Per device and off until ?import=stems is opened once there. */
 const APP_STEMS_KEY = "ttp:appStems";
 let _stemsAskSeen = 0;                                    // the Audio panel remounts on every mode switch: open an arrival once
-function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading, getSource, sourceName, fmt, loading, link: recLink, linkParts, linkName, onVocals, linkFollow, setLinkFollow, onSeek, stemsAsk }) {
+/* A split outlives the panel that started it (stem-model.js keeps the job), so what watches over it is not the panel's:
+ * the screen wake lock, and the mark that says how a split ended when the page didn't get to say it. */
+const SPLIT_MARK = "ttp:stems:inflight";
+const _splitWatch = { jobs: new Set(), lock: null, hidden: false, onVis: null, onHide: null, owner: 0, del: 0 };
+function markSplit(patch) {
+  try { const m = JSON.parse(localStorage.getItem(SPLIT_MARK) || "null"); if (m) localStorage.setItem(SPLIT_MARK, JSON.stringify({ ...m, ...patch })); } catch (_) { /* private mode */ }
+}
+/* Keep the screen on for the length of a split. iOS suspends a Safari tab when the screen auto-locks (or Safari
+ * goes to the background) — on a slow device a split outlasts the auto-lock and pauses, and a saved one may have to be
+ * continued by hand. Screen Wake Lock is Safari 16.4+ (so iPadOS 16.7 has it); a lock is dropped whenever the page is
+ * hidden, so it is re-requested when the page comes back. Everything is feature-detected; nothing depends on it.
+ * `job`: who needs it ("split" | "tab") — a guitar tab that ends must not let the screen lock on a split still running. */
+function holdAwake(job) {
+  const st = _splitWatch; if (job === "split" && !st.jobs.has(job)) st.hidden = false;
+  st.jobs.add(job); if (st.onVis) return;
+  const req = () => { try { const wl = typeof navigator !== "undefined" && navigator.wakeLock; if (wl && wl.request) wl.request("screen").then((l) => { if (st.jobs.size) st.lock = l; else l.release().catch(() => {}); }, () => {}); } catch (_) {} };
+  st.onVis = () => { const away = document.visibilityState === "hidden"; markSplit(away ? { hidden: true } : { hidden: false, closed: false }); if (away) st.hidden = true; else req(); };   // a page being closed is hidden AFTER pagehide
+  st.onHide = () => markSplit({ closed: true });           // closed or left on purpose; a page the phone ends never gets here
+  try { document.addEventListener("visibilitychange", st.onVis); window.addEventListener("pagehide", st.onHide); } catch (_) {}
+  req();
+}
+function releaseAwake(job) {
+  const st = _splitWatch; st.jobs.delete(job); if (st.jobs.size) return;
+  try { if (st.onVis) document.removeEventListener("visibilitychange", st.onVis); if (st.onHide) window.removeEventListener("pagehide", st.onHide); } catch (_) {}
+  try { if (st.lock) st.lock.release().catch(() => {}); } catch (_) {}
+  st.lock = null; st.onVis = null; st.onHide = null;
+}
+const splitPct = (x) => Math.round((100 * x.next) / Math.max(1, x.total));
+const splitName = (x) => (x.name || "the last song") + (x.section && x.offsetSec != null ? ` (${_clock(x.offsetSec)}–${_clock(x.offsetSec + (x.sec || 0))})` : "");
+const _clock = (sec) => { const t = Math.round(sec); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
+
+/* The split saved on this device (split-store.js): continue it, open it, delete it. Presentational. */
+function SavedSplitCard({ C, saved, busy, isOpen, replaceWith, onResume, onOpen, onDelete, onLook, onReplace, onKeep }) {
+  const at = saved && saved.state;
+  if (!at || at === "none" || at === "unavailable" || at === "mine") return null;
+  const btn = (main) => ({ ...chip(C), padding: "5px 12px", borderColor: main ? C.amber : C.border, color: main ? C.amber : C.text, ...(busy ? { opacity: 0.5, cursor: "default" } : null) });
+  const size = saved.bytes ? `${Math.max(1, Math.round(saved.bytes / 1e6))} MB` : "";
+  const name = <b style={{ color: C.text, overflowWrap: "anywhere" }}>{splitName(saved)}</b>;
+  const box = (main, text, row) => (
+    <div data-saved-split={at} role="status" style={{ fontSize: TYPE.sm, color: C.dim, lineHeight: 1.5, marginBottom: 8, padding: "8px 12px", background: C.raised, border: `1px solid ${main ? C.amber : C.border}`, borderRadius: 8 }}>
+      <div>{text}</div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>{row}</div>
+    </div>
+  );
+  const del = <button onClick={onDelete} disabled={busy} style={btn(false)}>Delete</button>;
+  if (replaceWith && at === "unfinished") return box(true, <>{name} is {splitPct(saved)} % split. {replaceWith === saved.name ? "Its settings or its sound have changed since, so splitting it now starts over." : `Splitting ${replaceWith} replaces it.`}</>, <>
+    <button onClick={onReplace} disabled={busy} style={btn(true)}>Replace it</button><button onClick={onKeep} disabled={busy} style={btn(false)}>Keep it</button></>);
+  if (at === "unfinished") return box(true, saved.next ? <>{name} is {splitPct(saved)} % split, and that part is saved.</> : <>The split of {name} stopped before its first part was finished. The song is saved.</>, <>
+    <button onClick={onResume} disabled={busy} style={btn(true)}>Resume</button>{del}</>);
+  if (at === "complete") return isOpen
+    ? box(false, <>These tracks are saved on this device until you split something else ({size}).</>, del)
+    : box(false, <>The tracks of {name} are saved on this device ({size}).</>, <><button onClick={onOpen} disabled={busy} style={btn(true)}>Open</button>{del}</>);
+  if (at === "damaged") return box(false, <>The last split can't be continued: {saved.reason}.</>, del);
+  return box(false, at === "running" ? <>Another tab is splitting a song.</> : <>The last split's files can't be read right now. They are still being saved, and nothing is lost.</>, <button onClick={onLook} disabled={busy} style={btn(false)}>Check again</button>);
+}
+
+let _splitAskSeen = 0;                                    // like _stemsAskSeen: act on an arrival once
+function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading, getSource, sourceName, fmt, loading, link: recLink, linkParts, linkName, onVocals, linkFollow, setLinkFollow, onSeek, stemsAsk, splitAsk, onSplit }) {
   const [tracks, setTracks] = useState(null);           // { sampleRate, list:[{ role, name, L, R }] } at FULL rate
   const [busy, setBusy] = useState(""), [prog, setProg] = useState(null), [err, setErr] = useState("");
   const [res, setRes] = useState(null);                 // chartsFromStems result
@@ -7028,20 +7258,38 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
   const [sectionSec, setSectionSec] = useState(0);       // 0 = whole song
   const [sectionFrom, setSectionFrom] = useState("0:00");
   const [stage, setStage] = useState("");                // separator stage before/while progress ticks
-  const splitRef = useRef({ lock: null, hidden: false, onVis: null });
-  // A split the browser killed leaves this flag behind: say what happened instead of a silent reload.
+  // The split saved on this device (split-store.js, docs/SPLITS-SURVIVE.md): { state, name, next, total, … }
+  const [saved, setSaved] = useState(null);
+  const [saving, setSaving] = useState(null);             // { ok, why } of the running split
+  const [replaceAsk, setReplaceAsk] = useState(false);    // another song's unfinished split would be lost: ask first
+  const live = useRef(true), lookSeq = useRef(0);
+  const splitApi = () => (typeof window !== "undefined" ? window.TTP_SPLIT : null) || null;
+  const look = async () => { const api = splitApi(); if (!api) return { state: "unavailable" }; const my = ++lookSeq.current; return api.scan({ isCurrent: () => live.current && my === lookSeq.current, onResult: setSaved }).catch(() => null); };
+  // A split that ended without the page being told leaves its mark behind: say what happened instead of a silent reload.
   const [recovered, setRecovered] = useState("");
   useEffect(() => {
-    let last = null;
-    try { last = JSON.parse(localStorage.getItem("ttp:stems:inflight") || "null"); localStorage.removeItem("ttp:stems:inflight"); } catch (_) {}
-    if (!last || !(Date.now() - last.t < 6 * 3600e3)) return;
-    if (!last.compact) {
-      setCompact(true);
-      setRecovered("The last split didn't finish — the browser ran out of memory and reloaded the page. Low-memory mode is now on; try the split again.");
-    } else {
-      setRecovered(`The last split didn't finish, even in low-memory mode — the browser reloaded the page${last.sec ? ` (${Math.round(last.sec / 60)} min of audio)` : ""}. Try a shorter clip, close other tabs, or import stems from Moises/Demucs.`);
-    }
-  }, []);
+    live.current = true;
+    const api = splitApi(), w = watchSplit(), job = api ? api.attach(w.cb) : null;
+    if (job) { if (job.snap.saving) w.ok = job.snap.saving.ok; follow(job.promise, { ...job.info, wasSaved: () => w.ok }, job.snap); return () => { live.current = false; }; }   // still splitting: pick it up again
+    look().then(async (now) => {
+      if (!now || now.state === "running" || now.state === "busy") return;          // another tab's split is alive: its mark stays
+      let last = null;
+      try { last = JSON.parse(localStorage.getItem(SPLIT_MARK) || "null"); localStorage.removeItem(SPLIT_MARK); } catch (_) {}
+      if (!last || !(Date.now() - last.t < 6 * 3600e3)) return;
+      const why = api ? await api.stopReason(last).catch(() => "killed") : "killed";
+      if (!live.current) return;
+      const kept = last.saved ? "" : " It wasn't saved, so it has to start over.";
+      if (why === "closed") { if (kept) setRecovered("The last split stopped when the page was closed." + kept); return; }
+      if (why === "background") { setRecovered("The last split stopped while this page was in the background." + kept); return; }
+      if (!last.compact) {
+        setCompact(true);
+        setRecovered("The last split didn't finish — the browser ran out of memory and reloaded the page. Low-memory mode is now on for new splits." + (last.saved ? " Resume goes on with the full-size model; if it stops again, split the song from the start." : " Try the split again."));
+      } else {
+        setRecovered(`The last split didn't finish, even in low-memory mode — the browser reloaded the page${last.sec ? ` (${Math.round(last.sec / 60)} min of audio)` : ""}.` + (last.saved ? " Close other tabs before you resume it." : " Try a shorter clip, close other tabs, or import stems from Moises/Demucs."));
+      }
+    });
+    return () => { live.current = false; lookSeq.current++; };
+  }, []); // eslint-disable-line
   const [ovr, setOvr] = useState({});                    // role → chord overrides
   // WO-5: name toms / open hat / crash / ride on the drum stem (the 3-piece kick·snare·hat reading otherwise)
   const [fullKit, setFullKit] = useState(() => { try { return localStorage.getItem("ttp:fullKit") === "1"; } catch (_) { return false; } });
@@ -7122,6 +7370,7 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
     setBusy(""); setProg(null);
     return charted;
   };
+  const latest = useRef({}); latest.current.analyse = analyse;        // a split ends minutes later: chart it with the settings of that moment
   // a new chord vocabulary re-charts the stems already split (seconds), never re-runs the separator
   // …and so does a new song key / key use / chord-change length (the panel's "chord reading")
   const readRefS = useRef(reading);
@@ -7130,81 +7379,127 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
   const vocabSeen = useRef(vocab + "|" + sixNine + "|" + fullKit + "|" + drumML + "|" + readKey);
   useEffect(() => { const k = vocab + "|" + sixNine + "|" + fullKit + "|" + drumML + "|" + readKey; if (vocabSeen.current !== k) { vocabSeen.current = k; if (tracks && res && !busy) analyse(tracks); } }, [vocab, sixNine, fullKit, drumML, readKey]);
 
-  /* Keep the screen on for the length of a split. iOS suspends a Safari tab when the screen auto-locks (or Safari
-   * goes to the background) — on a slow device a split outlasts the auto-lock, stalls, and is eventually killed.
-   * Screen Wake Lock is Safari 16.4+ (so iPadOS 16.7 has it); a lock is dropped whenever the page is hidden, so
-   * it is re-requested when the page comes back. Everything is feature-detected; nothing depends on it. */
-  const holdAwake = () => {
-    const st = splitRef.current; st.hidden = false;
-    const req = () => { try { const wl = typeof navigator !== "undefined" && navigator.wakeLock; if (wl && wl.request) wl.request("screen").then((l) => { st.lock = l; }, () => {}); } catch (_) {} };
-    st.onVis = () => { if (document.visibilityState === "hidden") st.hidden = true; else req(); };
-    try { document.addEventListener("visibilitychange", st.onVis); } catch (_) {}
-    req();
-  };
-  const releaseAwake = () => {
-    const st = splitRef.current;
-    try { if (st.onVis) document.removeEventListener("visibilitychange", st.onVis); } catch (_) {}
-    try { if (st.lock) st.lock.release().catch(() => {}); } catch (_) {}
-    st.lock = null; st.onVis = null;
-  };
-  useEffect(() => () => releaseAwake(), []);
   const cancelSplit = () => { try { if (window.TTP_STEM_CANCEL) window.TTP_STEM_CANCEL(); } catch (_) {} };
   const parseClock = (t) => { const m = String(t || "").trim().match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/); return m ? (+(m[1] || 0)) * 60 + +m[2] : 0; };
 
-  const split = async () => {
+  /* what the separator tells this panel; `ok` = the split is being saved */
+  const watchSplit = () => {
+    const w = { ok: false, cb: {
+      wanted: () => live.current,
+      onStage: (x) => { setStage(x); setProg((p) => ({ ...(p || { t0: Date.now() }), tAt: Date.now() })); },
+      onSaving: (x) => { w.ok = x.ok; setSaving(x); markSplit({ saved: x.ok }); if (x.ok) { setProg((p) => ({ ...(p || {}), done: x.next, from: x.next, total: x.total || 1, t0: Date.now(), tAt: Date.now(), n: 0 })); } },
+      onProgress: (done, total) => setProg((p) => ({ ...(p || { t0: Date.now() }), done, total, tAt: Date.now(), n: ((p && p.n) || 0) + 1 })),
+    } };
+    return w;
+  };
+  /* Wait for a split — started here, continued, or found running when this panel was opened — and show its tracks.
+   * When the panel has gone by then, the newest one handles it, or a toast says it is done. */
+  const follow = async (promise, info, snap) => {
+    const me = ++_splitWatch.owner, song = info.name || "";
+    if (snap) { setSaving(snap.saving); setStage(snap.stage); setProg({ ...snap, total: snap.total || 1 }); }
+    setBusy(`Separating stems${info.what || ""}`);
+    holdAwake("split");
+    const over = () => { if (me !== _splitWatch.owner) return false; releaseAwake("split"); try { localStorage.removeItem(SPLIT_MARK); } catch (_) {} return true; };
+    try {
+      const out = await promise;
+      if (!over()) return;
+      if (!live.current) { showToast({ text: `The tracks${song ? ` of “${song}”` : ""} are ready.`, ms: 20000, action: { label: "Open", fn: () => onSplit && onSplit("open") } }); return; }
+      setStage(""); setSaving(null);
+      const t = splitTracks(out, info); takeTracks(t); look(); await latest.current.analyse(t);
+    } catch (e) {
+      if (!over()) return;
+      if (!live.current) { if (!(e && e.cancelled)) showToast({ text: `The split${song ? ` of “${song}”` : ""} stopped: ${(e && e.message) || e}`, ms: 20000, action: { label: "Show", fn: () => onSplit && onSplit("look") } }); return; }
+      setStage("");
+      if (e && e.code === "replace") setReplaceAsk(true); else splitFailed(e, info);      // only one split is kept: ask before an unfinished one goes
+      setBusy(""); setProg(null); setSaving(null); look();
+    }
+  };
+  /* `info` = what was asked for: tracks that couldn't be saved come back without their place in the song */
+  const splitTracks = (out, info) => ({
+    sampleRate: out.sampleRate, device: out.device, compact: !!out.compact, fast: out.fast != null ? out.fast : !!info.fast, offsetSec: (out.offsetSec != null ? out.offsetSec : info.offsetSec) || 0, songName: out.name || info.name || "", saved: !!out.saved,
+    list: ["vocals", "drums", "bass", "other"].filter((k) => out.stems[k]).map((k) => ({ role: k, name: STEM_ROLE_NAMES[k], L: out.stems[k][0], R: out.stems[k][1] })),
+  });
+  const splitFailed = (e, info) => {
+    const isSaved = info.wasSaved(), low = info.compact != null ? info.compact : compact;
+    if (e && e.cancelled) { setErr(""); setRecovered(isSaved ? "" : "Split cancelled."); return; }
+    const msg = String((e && e.message) || e);
+    // The separator appends "[stems <build> · ORT <ver> <device> · Safari …]" so a screenshot says what ran —
+    // classify on the message without it (the label says "wasm", which isn't evidence of anything).
+    const raw = msg.replace(/\s*\[stems [^\]]*\]\s*$/, "");
+    // ONNX Runtime unable to find its own values ("Could not find OrtValue with name '…'", a different name each
+    // try) is Safari's WebAssembly engine mis-running ORT's hash tables (microsoft/onnxruntime#33426) — not memory.
+    const engineBug = /Could not find OrtValue|node_index_info|Failed to find args for kernel/i.test(raw);
+    // Only blame memory when the error actually looks like memory — otherwise the hint sends the user chasing the wrong cause.
+    // ("allocation_planner" is ONNX Runtime refusing a graph, not memory — exclude it.)
+    const memLike = !engineBug && /memory|allocat(?!ion_planner)|bad_alloc|RangeError|out of bounds|OOM/i.test(raw + (e && e.name)) && !/Can't create a session/i.test(raw);
+    const hint = engineBug
+      ? " That is Safari's WebAssembly engine mis-running ONNX Runtime (a known WebKit bug), not a memory problem. Update iOS / Safari (Settings → General → Software Update) and reload, or import stems from Moises/Demucs."
+      : memLike && isSaved ? " That is usually a lack of memory. What is finished is saved: close other tabs, reload the page and tap Resume."
+      : memLike
+      ? (!low ? " Turn on 📱 Low-memory mode and try again, or import stems from Moises/Demucs."
+        : /backend|wasm/i.test(raw) ? " The browser couldn't set aside memory for the separator. Reload the page, load the song and split it straight away (before Isolate vocals, A/B clarity or other analyses), and close other tabs — or import stems from Moises/Demucs."
+        : " Long songs need a lot of memory on a phone — try a shorter clip, or import stems from Moises/Demucs.")
+      : /fetch|network|Load failed|NetworkError|huggingface|jsdelivr|HTTP/i.test(raw)
+        ? ` The first split downloads the model (~${low ? 11 : 13} MB) — check the connection and try again.`
+        : isSaved ? "" : " You can import stems from Moises/Demucs instead.";
+    const away = _splitWatch.hidden && !isSaved ? " Safari was in the background or the screen locked during the split, which pauses it — keep this tab open and in front until it finishes." : "";
+    setErr("Stem separation failed: " + msg + "." + away + hint);
+  };
+  /* Start the job and follow it. `info.sec` = the audio's length, for the message after a crash. */
+  const runSplit = (args, info) => {
+    _releaseEngineWorker(); _splitWatch.del++;               // a delete still waiting for its Undo is off: the split may go on from it
+    stop(); setErr(""); setRecovered(""); setRes(null); setStage(""); setSaving(null); setReplaceAsk(false); lookSeq.current++; setSaved(null);
+    setProg({ done: 0, total: 1, t0: Date.now(), tAt: Date.now() });
+    try { localStorage.setItem(SPLIT_MARK, JSON.stringify({ t: Date.now(), compact: info.compact, sec: info.sec, saved: false })); } catch (_) {}
+    const w = watchSplit();
+    return follow(window.TTP_STEM_MODEL(args.L, args.R, args.sr, { ...args.opts, ...w.cb }), { ...info, wasSaved: () => w.ok });
+  };
+  const hasSplitter = () => { if (typeof window !== "undefined" && typeof window.TTP_STEM_MODEL === "function") return true; setErr("The stem separator isn't loaded (it needs a connection the first time) — reload the page and try again."); return false; };
+
+  const split = async (replace) => {
     const src = getSource && getSource();
     // a long song takes a while to decode: say so instead of claiming nothing was uploaded
     if (!src) { setErr(loading && sourceName ? "The song is still loading — try again in a moment." : "Upload a song above first."); return; }
-    if (typeof window === "undefined" || typeof window.TTP_STEM_MODEL !== "function") { setErr("The stem separator isn't loaded (it needs a connection the first time) — reload the page and try again."); return; }
-    _releaseEngineWorker();
-    holdAwake();
+    if (!hasSplitter()) return;
     // a section: [from, from + length) of the song, clamped to it
     const total = src.length, sr0 = src.sampleRate;
     const a = sectionSec ? Math.min(Math.max(0, Math.round(parseClock(sectionFrom) * sr0)), Math.max(0, total - sr0)) : 0;
-    const b = sectionSec ? Math.min(total, a + Math.round(sectionSec * sr0)) : total;
-    stop(); setErr(""); setRecovered(""); setRes(null); setStage(""); setBusy(`Separating stems${compact ? " (low-memory)" : ""}${fast ? " · faster" : ""}${sectionSec ? ` · ${fmt(a / sr0)}–${fmt(b / sr0)}` : ""}`); setProg({ done: 0, total: 1, t0: Date.now(), tAt: Date.now() });
-    try { localStorage.setItem("ttp:stems:inflight", JSON.stringify({ t: Date.now(), compact, sec: (b - a) / sr0 })); } catch (_) {}
-    try {
-      const L0 = src.getChannelData(0), R0 = src.numberOfChannels > 1 ? src.getChannelData(1) : L0;
-      const L = a || b < total ? L0.subarray(a, b) : L0, R = a || b < total ? R0.subarray(a, b) : R0;
-      const out = await window.TTP_STEM_MODEL(L, R, src.sampleRate, {
-        compact, step: fast ? 0.75 : undefined,                   // 0.75 = FAST_STEP in stem-model-core.js
-        onStage: (s) => { setStage(s); setProg((p) => ({ ...(p || { t0: Date.now() }), tAt: Date.now() })); },
-        onProgress: (done, total2) => setProg((p) => ({ ...(p || { t0: Date.now() }), done, total: total2, tAt: Date.now(), n: ((p && p.n) || 0) + 1 })),
-      });
-      releaseAwake();
-      try { localStorage.removeItem("ttp:stems:inflight"); } catch (_) {}
-      const list = ["vocals", "drums", "bass", "other"].filter((k) => out.stems[k]).map((k) => ({ role: k, name: STEM_ROLE_NAMES[k], L: out.stems[k][0], R: out.stems[k][1] }));
-      const t = { sampleRate: out.sampleRate || src.sampleRate, list, device: out.device, compact: !!out.compact, fast, offsetSec: a / sr0 };
-      setStage(""); takeTracks(t); await analyse(t);
-    } catch (e) {
-      const wasHidden = splitRef.current.hidden;
-      releaseAwake(); setStage("");
-      try { localStorage.removeItem("ttp:stems:inflight"); } catch (_) {}
-      if (e && e.cancelled) { setErr(""); setRecovered("Split cancelled."); setBusy(""); setProg(null); return; }
-      const msg = String((e && e.message) || e);
-      // The separator appends "[stems <build> · ORT <ver> <device> · Safari …]" so a screenshot says what ran —
-      // classify on the message without it (the label says "wasm", which isn't evidence of anything).
-      const raw = msg.replace(/\s*\[stems [^\]]*\]\s*$/, "");
-      // ONNX Runtime unable to find its own values ("Could not find OrtValue with name '…'", a different name each
-      // try) is Safari's WebAssembly engine mis-running ORT's hash tables (microsoft/onnxruntime#33426) — not memory.
-      const engineBug = /Could not find OrtValue|node_index_info|Failed to find args for kernel/i.test(raw);
-      // Only blame memory when the error actually looks like memory — otherwise the hint sends the user chasing the wrong cause.
-      // ("allocation_planner" is ONNX Runtime refusing a graph, not memory — exclude it.)
-      const memLike = !engineBug && /memory|allocat(?!ion_planner)|bad_alloc|RangeError|out of bounds|OOM/i.test(raw + (e && e.name)) && !/Can't create a session/i.test(raw);
-      const hint = engineBug
-        ? " That is Safari's WebAssembly engine mis-running ONNX Runtime (a known WebKit bug), not a memory problem. Update iOS / Safari (Settings → General → Software Update) and reload, or import stems from Moises/Demucs."
-        : memLike
-        ? (!compact ? " Turn on 📱 Low-memory mode and try again, or import stems from Moises/Demucs."
-          : /backend|wasm/i.test(raw) ? " The browser couldn't set aside memory for the separator. Reload the page, load the song and split it straight away (before Isolate vocals, A/B clarity or other analyses), and close other tabs — or import stems from Moises/Demucs."
-          : " Long songs need a lot of memory on a phone — try a shorter clip, or import stems from Moises/Demucs.")
-        : /fetch|network|Load failed|NetworkError|huggingface|jsdelivr|HTTP/i.test(raw)
-          ? ` The first split downloads the model (~${compact ? 11 : 13} MB) — check the connection and try again.`
-          : " You can import stems from Moises/Demucs instead.";
-      const bg = wasHidden ? " Safari was in the background or the screen locked during the split, which pauses it — keep this tab open and in front until it finishes." : "";
-      setErr("Stem separation failed: " + msg + "." + bg + hint); setBusy(""); setProg(null);
-    }
+    const b = sectionSec ? Math.min(total, a + Math.round(sectionSec * sr0)) : total, sec = (b - a) / sr0;
+    const L0 = src.getChannelData(0), R0 = src.numberOfChannels > 1 ? src.getChannelData(1) : L0;
+    const L = a || b < total ? L0.subarray(a, b) : L0, R = R0 === L0 ? L : a || b < total ? R0.subarray(a, b) : R0;
+    await runSplit({ L, R, sr: sr0, opts: {
+      compact, step: fast ? 0.75 : undefined,                   // 0.75 = FAST_STEP in stem-model-core.js
+      save: { name: sourceName || "", offsetSec: a / sr0, section: !!sectionSec, replace: replace === true },
+    } }, { name: sourceName || "", compact, fast, offsetSec: a / sr0, sec, what: `${compact ? " (low-memory)" : ""}${fast ? " · faster" : ""}${sectionSec ? ` · ${fmt(a / sr0)}–${fmt(b / sr0)}` : ""}` });
   };
+  /* Continue the saved split: it needs neither its song nor this panel's settings (it goes on with its own). */
+  const resumeSplit = async (s) => {
+    if (!hasSplitter()) return;
+    await runSplit({ L: null, R: null, sr: 0, opts: { resume: true, compact: !!s.compact, name: s.name } }, { name: s.name, compact: !!s.compact, sec: s.sec, what: `${s.name ? ` of “${s.name}”` : ""}${s.compact ? " (low-memory)" : ""}${s.fast ? " · faster" : ""}` });
+  };
+  const openSaved = async () => {
+    stop(); setErr(""); setRecovered(""); setBusy("Opening the saved tracks…");
+    const seq = takeSeq.current;
+    try {
+      const out = await splitApi().open();
+      if (live.current && seq === takeSeq.current) { setRes(null); const t = splitTracks(out, out); takeTracks(t); await latest.current.analyse(t); }
+    } catch (e) { setErr(`Couldn't open the saved tracks: ${(e && e.message) || e}.`); look(); }
+    setBusy("");
+  };
+  const deleteSaved = () => {
+    const gone = saved, mine = ++_splitWatch.del; if (!gone) return;
+    lookSeq.current++; setSaved(null);
+    showToast({ text: gone.name ? `Saved split of “${gone.name}” deleted.` : "Saved split deleted.", action: { label: "Undo", fn: () => { if (live.current) look(); } },
+      onCommit: async () => { if (mine !== _splitWatch.del) return; try { await splitApi().remove(gone.createdAt == null ? null : gone.createdAt); } catch (e) { showToast({ text: (e && e.message) || "Couldn't delete the saved split.", tone: "error" }); } if (live.current) look(); } });
+  };
+  // sent here by a toast ("Resume", "Open", "Show"): act once the saved split has been looked up
+  useEffect(() => {
+    if (!splitAsk || _splitAskSeen === splitAsk.n || busy || !saved || saved.state === "busy" || saved.state === "running") return;
+    _splitAskSeen = splitAsk.n;
+    const el = document.getElementById("ttp-stems"); if (el) el.scrollIntoView({ block: "start" });
+    if (splitAsk.what === "resume" && saved.state === "unfinished") resumeSplit(saved);
+    else if (splitAsk.what === "open" && saved.state === "complete" && !(tracks && tracks.saved)) openSaved();
+  }, [splitAsk, saved, busy]); // eslint-disable-line
 
   const importStems = async (e) => {
     const files = Array.from((e.target && e.target.files) || []); if (!files.length) return;
@@ -7272,7 +7567,7 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
     stop(); setErr("");
     if (!res && !(await analyse(tracks))) return;         // the tab's bars come from the stems' shared beat grid
     const pick = tabPick, sr = tracks.sampleRate, seq = takeSeq.current;
-    holdAwake(); setBusy(`🎸 Writing the tab from ${pick.label}…`); setGtabProg({ done: 0, total: 0 }); setGtabStall(0);
+    holdAwake("tab"); setBusy(`🎸 Writing the tab from ${pick.label}…`); setGtabProg({ done: 0, total: 0 }); setGtabStall(0);
     try {
       const pcm = await resampleOffThread(stemMono(pick.tracks), sr, 16000, { transfer: true });
       _releaseEngineWorker();                             // its heap isn't held while the guitar model runs
@@ -7281,7 +7576,7 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
       else if (notes && notes.length) { setGtab({ notes, onset: onset || null, pcm, label: pick.label, tracks: pick.tracks, sampleRate: sr }); setTab("gtab"); }
       else setErr(`The guitar model found no notes in ${pick.label}. Try another track.`);
     } catch (e) { setErr(isCancelled(e) ? "Cancelled." : "Guitar transcription failed: " + ((e && e.message) || e)); }
-    releaseAwake(); setBusy(""); setGtabProg(null); setGtabStall(0);
+    releaseAwake("tab"); setBusy(""); setGtabProg(null); setGtabStall(0);
   };
   // the tab's source as one mono AudioBuffer (Check by ear, practice loop) — built on first use
   const gtabBuffer = () => {
@@ -7399,7 +7694,7 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
       <div style={{ fontSize: TYPE.xs, color: C.dim, letterSpacing: 2, marginBottom: 6 }}>STEMS → PER-INSTRUMENT CHARTS</div>
       <div style={{ fontSize: TYPE.sm, color: C.dim, marginBottom: 8 }}>Split a <b>full mix</b> into instruments, or import stems you already have.</div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: 8 }}>
-        <button onClick={split} disabled={!!busy} style={{ ...chip(C), padding: "5px 12px", color: C.amber, borderColor: C.amber }}>✂ Split this mix into stems</button>
+        <button onClick={() => split()} disabled={!!busy} style={{ ...chip(C), padding: "5px 12px", color: C.amber, borderColor: C.amber }}>✂ Split this mix into stems</button>
         <label style={{ ...chip(C), padding: "5px 12px", cursor: "pointer" }}>📂 Import stems
           <input type="file" multiple onChange={importStems} style={{ display: "none" }} />
         </label>
@@ -7407,8 +7702,13 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
         <button onClick={() => setCompact(!compact)} disabled={!!busy} title="A smaller version of the same separator that fits a phone's memory — about 2 dB less separation per stem" style={{ ...chip(C), padding: "5px 12px", color: compact ? C.green || C.cyan : C.dim, borderColor: compact ? C.green || C.cyan : C.border }}>📱 Low-memory {compact ? "on" : "off"}</button>
         <button onClick={() => setFast(!fast)} disabled={!!busy} title="Overlap the model's windows 25 % instead of 50 %: about a third less time for slightly less separation (~0.5–0.9 dB). On by default on older iPhones/iPads." style={{ ...chip(C), padding: "5px 12px", color: fast ? C.green || C.cyan : C.dim, borderColor: fast ? C.green || C.cyan : C.border }}>⚡ Faster {fast ? "on" : "off"}</button>
         {busy && <span style={{ fontSize: TYPE.xs, color: C.cyan }}>{busy}{stage && !(prog && prog.done) ? ` · ${STEM_STAGE_TEXT[stage] || stage}` : ""}{prog && prog.total ? ` ${Math.round((100 * prog.done) / prog.total)}%` : ""}{prog && prog.total ? (() => { const eta = progressEta(prog, Date.now()); return eta == null ? " · estimating time left…" : eta < 60 ? " · under a minute left" : ` · ~${Math.round(eta / 60)} min left`; })() : ""}</span>}
-        {busy && stage && <button onClick={cancelSplit} style={{ ...chip(C), padding: "3px 10px", color: C.red || C.amber }}>✕ Cancel</button>}
+        {busy && stage && <button onClick={cancelSplit} title={saving && saving.ok ? "Stops here and keeps what is finished; Resume goes on from there" : undefined} style={{ ...chip(C), padding: "3px 10px", color: C.red || C.amber }}>{saving && saving.ok ? "Pause" : "✕ Cancel"}</button>}
       </div>
+      {busy && saving && <div data-split-saving={saving.ok ? "yes" : "no"} style={{ fontSize: TYPE.xs, color: saving.ok ? C.dim : C.amber, marginBottom: 8, lineHeight: 1.5 }}>{saving.ok
+        ? <>{saving.restarted ? "The app was updated since this split started, so it starts over from the saved song. " : ""}Each finished part is saved on this device. If the phone locks or the page closes, you can go on from there.</>
+        : <>This split isn't being saved: {saving.why}. Keep this page open until it finishes.</>}</div>}
+      {!busy && <SavedSplitCard C={C} saved={saved} busy={!!busy} isOpen={!!(tracks && tracks.saved)} replaceWith={replaceAsk ? sourceName || "this song" : ""}
+        onResume={() => resumeSplit(saved)} onOpen={openSaved} onDelete={deleteSaved} onLook={look} onReplace={() => split(true)} onKeep={() => setReplaceAsk(false)} />}
       <HowItWorks C={C} folded>Vocals · drums · bass · other (guitar/keys), split on your device. Moises and similar apps can export guitar and piano separately — import those stems instead. Every chart shares one beat grid, so bars line up across instruments. <b>🎸 Guitar → Tab</b> under the tracks writes the tab from the guitar track instead of the full mix.</HowItWorks>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginBottom: 8, fontSize: TYPE.xs, color: C.dim }}>
         <span>Split:</span>
@@ -7429,7 +7729,7 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
 
       {tracks && (
         <div style={{ display: "grid", gap: 6, marginBottom: 10 }}>
-          {tracks.songName && <div style={{ fontSize: TYPE.sm, color: C.text, overflowWrap: "anywhere" }}>{tracks.songName} <span style={{ color: C.dim }}>· from the Stem Splitter app</span></div>}
+          {tracks.songName && (tracks.imported || otherSong) && <div style={{ fontSize: TYPE.sm, color: C.text, overflowWrap: "anywhere" }}>{tracks.songName}{tracks.imported && <span style={{ color: C.dim }}> · from the Stem Splitter app</span>}</div>}
           {tracks.list.map((tr, i) => (
             <div key={i} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, fontSize: 12 }}>
               <span style={{ minWidth: 120, color: C.cyan }}>{tr.name}</span>

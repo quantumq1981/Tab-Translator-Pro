@@ -6841,6 +6841,21 @@ function _besselI0(x) {
   for (let k = 1; k < 40; k++) { t *= (x / (2 * k)) * (x / (2 * k)); s += t; if (t < 1e-14 * s) break; }
   return s;
 }
+/* Three or more channels → [left, right], the usual fold-down: a centre goes to both sides at −3 dB, surrounds to their
+ * own side at −3 dB, the LFE is left out. Orders are the WAV / browser ones: L R C · L R Ls Rs · L R C Ls Rs ·
+ * L R C LFE Ls Rs · L R C LFE Cs Ls Rs · L R C LFE Lb Rb Ls Rs. One or two channels come back as they are. */
+function foldToStereo(channels) {
+  const n = channels ? channels.length : 0; if (n < 3) return channels || [];
+  const h = Math.SQRT1_2, C = [h, h], Ls = [h, 0], Rs = [0, h], none = [0, 0];
+  const mid = n === 4 ? [] : n >= 6 ? [C, none] : [C], sides = n - 2 - mid.length;
+  const gains = [[1, 0], [0, 1], ...mid, ...(sides % 2 ? [C] : [])];
+  while (gains.length < n) gains.push(Ls, Rs);
+  return [0, 1].map((side) => {
+    const y = new Float32Array(channels[0].length);
+    channels.forEach((x, c) => { const g = gains[c][side]; if (g) for (let i = 0; i < y.length; i++) y[i] += g * x[i]; });
+    return y;
+  });
+}
 function resampleTo(samples, srIn, srOut, opts = {}) {
   if (!samples || !samples.length || !(srIn > 0) || !(srOut > 0)) return new Float32Array(0);
   if (Math.abs(srIn - srOut) < 1e-9) return Float32Array.from(samples);
@@ -8446,11 +8461,12 @@ function drumLikeness(samples, sampleRate, opts = {}) {
  * of freezing until the next event (a single SCNet chunk is over a minute on WASM).
  * Returns seconds ≥ 0, or null until a unit has finished (no rate to extrapolate). Pure. */
 function progressEta(prog, now) {
-  if (!prog || !(prog.total > 0) || !(prog.done > 0) || prog.t0 == null) return null;
+  const from = (prog && prog.from) || 0;                  // a resumed job starts here: that part took no time in this run
+  if (!prog || !(prog.total > 0) || !(prog.done > from) || prog.t0 == null) return null;
   const tAt = prog.tAt != null ? prog.tAt : now;
   if (!(tAt > prog.t0)) return null;
   const done = Math.min(prog.done, prog.total);
-  const remaining = ((tAt - prog.t0) / done) * (prog.total - done) - (now - tAt);
+  const remaining = ((tAt - prog.t0) / (done - from)) * (prog.total - done) - (now - tAt);
   return Math.max(0, remaining / 1000);
 }
 
@@ -16979,6 +16995,7 @@ export {
   transcribeChordsBeatSync,
   analyzeAudioChords,
   resampleTo,
+  foldToStereo,
   logFreqSpectrogram,
   nnlsChromagram,
   chordStatesV2,

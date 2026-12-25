@@ -3511,9 +3511,9 @@ Plus stages in the chip (analysing the audio → loading the model → starting 
 **Device check remaining:** Find bar 1 on the iPhone; if it still dies, the crash-rail message names the stage.
 
 The split is now the peak: the compact SCNet working set (~650 MB) plus the page (decoded song, analysis copies,
-the growing 16-bit stems). Next levers if a phone still dies there: stream finished blocks to the page while
-splitting (the worker would no longer hold whole stems), and drop the page's own float copy of the decoded song
-during the split. **Device check remaining:** re-run Adelaide on the iPhone.
+the growing 16-bit stems — on the device, not in memory, since 2026-12-25: "Splits that survive", ~215 MB less for a
+4-minute song late in the split). Next lever if a phone still dies there: drop the page's own float copy of the decoded
+song during the split. **Device check remaining:** re-run Adelaide on the iPhone.
 
 ## Workbench — the TTP audit work orders WO-1 … WO-7 + quick wins (2026-11-03 → 04)
 
@@ -4930,7 +4930,7 @@ Read `docs/STEM-SPLITTER-COMPARISON-2026-12-25.md` before touching the splitter;
 
 ## Guitar → Tab from a separated track + the Stem Splitter app's tracks (2026-12-25)
 
-Steps 1 and 2 of that plan (owner's go-ahead 2026-12-25). Steps 3 (light cleanup before reading) and 4 (splits that survive) are next, not built.
+Steps 1 and 2 of that plan (owner's go-ahead 2026-12-25). Step 3 is built ("Clean up", below); step 4 too ("Splits that survive", below).
 - **`GuitarTabPanel`** (TabDecoderPro.tsx) = the ONE tab chart: tuning, capo, techniques, linked score, Check by ear. Used by the Audio panel
   (loaded file) and `StemsPanel` (a track). It renders outside the stems' charts block so a re-chart can't drop its edits; `hidden` keeps its state.
 - **Which track:** `guitarTabSource(stems)` (engine, pure): the guitar track alone when it holds ≥ 55 % of guitar + piano + other energy, else that
@@ -4947,3 +4947,33 @@ Steps 1 and 2 of that plan (owner's go-ahead 2026-12-25). Steps 3 (light cleanup
   `bench/deployed-e2e.mjs` repaired (its menu clicks predated the four places).
 - **`tab-view.js` draws one score at a time** (`createTexQueue`): alphaTab matches a finished drawing's bar positions to the score held THEN, so a shorter tab
   loaded mid-drawing threw "undefined (reading 'voices')". A new tab waits for `postRenderFinished`; only the newest waits.
+
+## Clean up — hum, noise and damage removed before reading (2026-12-25)
+
+Step 3 of the splitter plan (owner's go-ahead 2026-12-25). Tables, method, limits: **`docs/CLEAN-UP.md`**. Audio panel only.
+- **`clean-core.js`** (pure) decides what is found, offered and fixed; `clean-worker.js` / `clean-audio.js` (`window.TTP_CLEAN`) run it; the engine is the Stem
+  Splitter app's, vendored in `vendor/stemsplit-enhance-<id>/`. **Never edit the vendored files**: change them there, commit, run `node scripts/vendor_enhance.mjs`.
+- **Offered by itself only for faults that cost accuracy** (hum or steady noise within 15 dB of the music, cancelling channels); never cleaned without a tap. 0 false
+  offers on 81 unseen clean recordings. Held-out reading: hum 6 dB under, chords 45.6 → 62.0 majmin; loud room noise, guitar notes 75.2 → 81.8; clean ones unchanged.
+- **`steadyNoise` works without quiet gaps** (percentiles over time per frequency). Two conditions, both needed: spread ≤ 6 dB (music moves) AND roughness ≤ 5 dB
+  below 400 Hz (a held organ chord or pad is steady too, but peaky). Don't drop either; don't raise the noise estimate back to P20 (it eats music).
+- **The cleaned AudioBuffer replaces `ref.current.audioBuf`** through `installBuffer`, so every reader and player uses it; the original waits in `ref.current.before`
+  (dropped on a phone when a split starts, decoded again from `ref.current.file`). A finished cleanup calls `rereadRef`: with chord edits on the chart it asks first.
+- **Decoded audio is always one or two channels** (`foldToStereo` inside `decodeAudioBytes`, the only decoder). **A slow reader must check `whileLoaded()`** before it writes a
+  result, and nothing may swap the recording while `reading` is true (Codex, PR #219).
+- Test signals must not be perfectly periodic (a repeating pattern is a comb of exact lines, 50 / 60 Hz among them).
+- Memory: a 4-minute song peaks at 723 MB while cleaning, under its own first reading (775; dev page, headless Chromium). No real phone and no real hummy home recording tested yet.
+- Tests: `tests/clean-audio.mjs` (in `npm test`), `bench/cleanup-e2e.mjs`, `bench/cleanup/`. `loadEngine` in the benches now writes its copy atomically (parallel runs read half files).
+
+## Splits that survive a locked phone or a closed tab (2026-12-25)
+
+Step 4 of the splitter plan (owner's go-ahead 2026-12-25). Read `docs/SPLITS-SURVIVE.md` before touching the splitter's blocks, worker or panel.
+- **`split-store.js`** (pure rules, storage injected) keeps a running split in OPFS `ttp-split/`: the song, then per finished block (30 s low-memory / 60 s) the float overlap
+  FIRST, then the tracks. A resumed split is **bit for bit** the uninterrupted one. The other app's `device-run/` is on the same origin: never write there.
+- **The worker writes, the page only reads** (Safari < 26). No song or tracks in the worker's memory while saving; the page loads the tracks after the worker has ended. Not possible to save
+  (Private Browsing, no room) → in memory as before; a save that fails half-way never ends a split.
+- **"Can't be read" is `busy`, never "nothing saved".** One split at a time across tabs (Web Lock `ttp-split`); another tab's lock and its `ttp:stems:inflight` mark are left alone.
+- **The job outlives the panel** (`stem-model.js` `_job`, `TTP_SPLIT.attach`; `_splitWatch` = wake lock + mark, module level). `follow` handles its end; it charts through `latest.current` (current settings).
+- Anything that changes the stems' samples goes into `recipeFor` (stem-model-core.js); a saved split with another recipe starts over from the saved song.
+- Tests: `tests/split-{survive,resume,glue}.mjs` (kill after every write; `mock-opfs.mjs`), `bench/splitsurvive-e2e.mjs` (a really crashed tab; `--real 1`), a real split in `bench/deployed-e2e.mjs`.
+  **Not tested on a real iPhone / iPad yet.**
