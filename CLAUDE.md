@@ -4900,3 +4900,10 @@ below B2. Real recordings, held-out songs: root 60.7 → **66.6**, majmin 48.8 �
   split ≥ 90 s with bass and vocals or drums uses the full-record settings, and the **Full band** chart blends mix + stems (`_blendFrames`). Dev:
   root 57.4 → 67.2, majmin 51.7 → 62.6, sevenths 36.3 → 50.5. **Held-out (read once): 56.6 / 48.4 / 28.8 → 67.6 / 58.2 / 35.7, i.e. level with the unsplit record
   (66.6 / 56.8 / 37.4)** — the dev gain in sevenths did not hold; don't recommend splitting for better chords.
+
+## Hand-copied chord reader retrained on whole books (2026-12-25)
+
+`chord-ocr-hand.onnx` (SHA-256 `bf03c7f1…51e7`) trained on Berklee boxes + Real Pop Book Vol. II + Django Fakebook text-layer labels. Test pages, chord right:
+Berklee 87.6 → **90.9**, Django 85.9 → **91.3**, Pop Vol. II 96.4 → 96.9 %; printed pages unchanged; rendered Kalam Auto precision 96.8 → 96.4. The
+printed reader is unchanged. `pop_truth.py` now decodes 98.6 % of the Hal Leonard hand-copied chord fonts. Details, page offsets and
+traps: `docs/OCR-TRAINING-HANDOFF.md` (last section). Books stay out of the repo.

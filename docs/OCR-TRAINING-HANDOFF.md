@@ -278,3 +278,33 @@ the Berklee / Real Pop pages were NOT re-run (not in that container): run them b
 
 **Not retrained.** The gate needs the Berklee and Real Pop pages. What a retrain on the Django train blocks would aim at:
 hand-copied `D-7` read as `C-7`, printed `Bb7` → `B7` and `Ab7` → `A7`, the `o7` forms.
+
+### Whole books in digital form; hand reader retrained and shipped (2026-12-25)
+
+- **The Berklee Real Book, all 486 pages** (Letter, vector, no chord text; PDF page = book page + 1). The committed boxes of pp. 120-141 and
+  172-485 land on it unchanged (18 pages sampled: 672 of 673 boxes identical), so the iOS prints are no longer needed. The pp. 40-99 truth was made
+  on A4 prints: render at 1500 px wide and add 90 white rows above and below. Not yet labelled: pp. 1-39, 100-119, 142-171.
+- **The Real Pop Book Vol. II, 447 pages, with chord text**: 12,092 chords, 11,925 decoded by the extended `pop_truth.py` (72 of 72 random ones checked
+  by eye). Its old row rule split raised suffixes and lowered basses off their chord, and it read the tall diagonal slash as "#".
+- **The Real Pop Book Vol. I, 457 pages**: 86 ppi pictures, not used.
+- The 2026-12-24 layout change left the Berklee pages exactly as they were (same reads, old and new engine).
+- **Run 4:** from the 2026-12-21 reader, `finetune_real.py 2500`, `WEIGHTS=0.08,0.17,0.3,0.25,0.2` (Berklee pp. 120-141, 172-245, 246-485; Pop Vol. II
+  train blocks; Django train blocks). Blocks of 8 pages as in `bench_boxes.mjs`, edge pages left out. Step 1500 chosen on validation (best mean of
+  the real lists, held-out fonts level). SHA-256 `bf03c7f1…51e7`.
+
+| check | before | **now** |
+|---|---|---|
+| Berklee test pages, chord right / precision (seen for "before", read once for "now") | 87.6 / 88.3 % | **90.9 / 89.9 %** |
+| Django Fakebook test blocks | 85.9 / 89.5 % | **91.3 / 94.2 %** |
+| Real Pop Vol. II test blocks | 96.4 / 98.2 % | 96.9 / 97.9 % |
+| held-out fonts, crops, dev / test | 96.1 / 96.1 % | 97.9 / 97.1 % |
+| rendered pages, Auto P / R, test: printed | 97.7 / 97.7 | 97.7 / 97.7 |
+| same, Kalam | 96.8 / 97.9 | **96.4** / 97.9 |
+| same, Schoolbell | 96.8 / 96.9 | 96.7 / 96.8 |
+
+  The printed reader on Pop Vol. II test blocks: 71.0 / 74.3 %; on Django 82.4 / 89.1 % (unchanged, not retrained). **Drops:** a few chords of precision
+  on rendered Kalam pages (dev went the other way, 95.7 → 96.0). Some of Vol. II may have been in the 132 pages the 2026-12-14 run trained on, which
+  flatters both columns alike. Not re-checked: Real Pop batch-2 test pages and printed rock-book scans (not in this container).
+- **Trap:** `render.py` with `HARM_FONT=Kalam` silently draws the normal font unless the font is installed for fontconfig (`~/.fonts`); three page sets
+  with identical scores is the sign.
+- **Next:** what is left on Django is boxes the layout doesn't cut (~5 %), not reading.
