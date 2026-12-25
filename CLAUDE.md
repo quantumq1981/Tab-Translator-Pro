@@ -4907,3 +4907,15 @@ below B2. Real recordings, held-out songs: root 60.7 → **66.6**, majmin 48.8 �
 Berklee 87.6 → **90.9**, Django 85.9 → **91.3**, Pop Vol. II 96.4 → 96.9 %; printed pages unchanged; rendered Kalam Auto precision 96.8 → 96.4. The
 printed reader is unchanged. `pop_truth.py` now decodes 98.6 % of the Hal Leonard hand-copied chord fonts. Details, page offsets and
 traps: `docs/OCR-TRAINING-HANDOFF.md` (last section). Books stay out of the repo.
+
+## Splitter compared with Guitar-Piano-Audio-Stem-Extract (2026-12-25) — nothing built yet
+
+Read `docs/STEM-SPLITTER-COMPARISON-2026-12-25.md` before touching the splitter; bench `tests/bench/stemcompare/`.
+- **Keep SCNet.** It beats htdemucs_6s on drums, bass and the guitar + keys group. The other app's edge is separate guitar / piano stems,
+  disk-saved resumable runs and the cleanup engine. **htdemucs weights stay out of TTP**: their author says they are not MIT, "only for
+  scientific purposes" (demucs#327); the "MIT" label in the other repo's registry is wrong.
+- **Guitar → Tab note F1** on a band mix: TTP "other" 57.6 → htdemucs guitar 80.7 (perfect stem 86.9); on dense Slakh songs it is
+  WORSE (36.1 → 24.7: clean electric guitars land in "other" / "piano"). Use a guitar stem only when it holds most of the group's energy.
+- Splitting does not improve chords (again). Light cleanup before reading: hum 56.8 → 66.8 majmin, other damage +1–2; mastering adds nothing.
+- Spleeter 5 stems (piano, licence looks clean): 8–10× faster, no gain in tab notes. Don't re-derive.
+- Same origin = shared OPFS: the other app's stems (`device-run/*.wav`) can be opened here without a copy. Plan steps 1–5 in the doc.
