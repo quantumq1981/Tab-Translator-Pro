@@ -11,7 +11,7 @@ export const blockOf = (p) => Math.floor((p - 1) / 8), splitOfPage = (p) => ({ 1
 export const edgePage = (p) => splitOfPage(p - 1) !== splitOfPage(p) || splitOfPage(p + 1) !== splitOfPage(p);
 const arg = (k, d) => { const i = process.argv.indexOf("--" + k); return i < 0 ? d : process.argv[i + 1]; };
 if (process.argv[1] && import.meta.url.endsWith(path.basename(process.argv[1]))) {
-  const [truthF, dir, models] = process.argv.slice(2), hand = arg("hand", ""), rows = models.split(",").flatMap((m) => (hand ? [m, "Auto + " + path.basename(m)] : [m])), split = arg("split", "train"), jobs = +arg("jobs", 4), every = +arg("every", 1);
+  const [truthF, dir, models] = process.argv.slice(2), hand = arg("hand", ""), rows = models.split(",").flatMap((m) => (hand ? [m, "Auto + " + m] : [m])), split = arg("split", "train"), jobs = +arg("jobs", 4), every = +arg("every", 1);
   const byPage = {}; for (const c of JSON.parse(fs.readFileSync(truthF, "utf8"))) (byPage[c.page] ||= []).push(c);
   const pages = Object.keys(byPage).sort().filter((f) => { const p = +f.match(/\d+/)[0]; return splitOfPage(p) === split && !edgePage(p); }).filter((_, i) => i % every === 0);
   if (arg("worker") === undefined) {
@@ -19,7 +19,7 @@ if (process.argv[1] && import.meta.url.endsWith(path.basename(process.argv[1])))
     for (const m of rows) {
       const t = { n: 0, found: 0, right: 0, reads: 0, bad: {} };
       for (const o of outs) { const r = o[m]; for (const k of ["n", "found", "right", "reads"]) t[k] += r[k]; for (const b in r.bad) t.bad[b] = (t.bad[b] || 0) + r.bad[b]; }
-      console.log(`${path.basename(m).padEnd(24)} ${split}: ${pages.length} pages, ${t.n} chords · found ${(100 * t.found / t.n).toFixed(1)}% · right ${(100 * t.right / t.n).toFixed(1)}% · precision ${(100 * t.right / t.reads).toFixed(1)}%`);
+      console.log(`${((m.startsWith("Auto + ") ? "Auto + " : "") + path.basename(m)).padEnd(24)} ${split}: ${pages.length} pages, ${t.n} chords · found ${(100 * t.found / t.n).toFixed(1)}% · right ${(100 * t.right / t.n).toFixed(1)}% · precision ${(100 * t.right / t.reads).toFixed(1)}%`);
       console.log("   " + Object.entries(t.bad).sort((a, b) => b[1] - a[1]).slice(0, +arg("bad", 14)).map(([k, v]) => `${k} ×${v}`).join(" · "));
     }
   } else {
