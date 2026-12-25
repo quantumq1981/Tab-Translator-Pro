@@ -32,11 +32,15 @@ Two readers, same network (the page picks one: "Book style"):
                 real boxes: the Berklee ones above, 6,324 of The Real Pop Book Vol. II and 4,093 of the Django Fakebook
                 (both labelled from their PDFs' own chord text). Same rules: no page in the repo or the model; the step
                 chosen on held-out pages; the test pages read once. Measurements: docs/OCR-TRAINING-HANDOFF.md.
+2026-12-25:     chord-ocr.onnx ("printed") trained from the 2026-11-15 weights, 2,000 steps, on the same synthetic mix plus
+                40 % real boxes: the Berklee, Real Pop Vol. II and Django ones above and 4,903 of six printed books
+                (truth/printed-books-crops.json). Same rules: no page in the repo or the model; the step chosen on
+                held-out pages; the test pages read once. Measurements: docs/OCR-TRAINING-HANDOFF.md.
 Model:          our own — a CNN (6 conv layers, 32→128 channels) + a bidirectional GRU (96 per side) + a
                 linear layer, 588,397 parameters, weight-only int8 (per-output-row scale + DequantizeLinear;
                 activations fp32). Written and trained for this project; no third-party weights.
 Licence:        MIT, as the rest of this repository (see LICENSE).
-Training data:  synthetic (and, for the hand reader since 2026-12-14, real crops — above). Chord symbols sampled from fake-book spellings (maj7 / MA7 / Δ7 / M7, mi7 / -7,
+Training data:  synthetic (and real crops: the hand reader since 2026-12-14, the printed one since 2026-12-25 — above). Chord symbols sampled from fake-book spellings (maj7 / MA7 / Δ7 / M7, mi7 / -7,
                 ø, °, +, sus, 69, parenthesised alterations, slash basses), bar numbers (labelled with their
                 digits) and non-chord text (section names, tempo marks, directions, lyric words — labelled
                 empty), drawn with 25 open-licensed fonts (SIL OFL 1.1; Permanent Marker, Coming Soon and
@@ -49,5 +53,5 @@ How it was made: scripts/chord-ocr/ — fetch_fonts.sh, synth.py, train.py (CTC,
                 first model's weights recovered from its ONNX), synth_rb.py, finetune.py, finetune_nc.py + synth_extra.py, finetune_real.py. The hand-copied images
                 also use MuseJazz Text (© 2016 Torsten Hämmerle, Abraham Lee; SIL OFL 1.1). README.md there has
                 the commands and the measurements.
-SHA-256:        chord-ocr.onnx       88aed1b39da2630984ff3fb8da1728b52b3006674c774ae5c3949e93b3a723a7
+SHA-256:        chord-ocr.onnx       0b1c881fa1be50cbd24aa3be5a0f508ccbbd812233d44b66820e9e2bacaa523b
                 chord-ocr-hand.onnx  bf03c7f1d94de7d80b99fd0d86e61009c3da1f22dc6f44261ab6384efd2951e7
