@@ -131,6 +131,46 @@ section("evidence-adaptive decoding");
 }
 
 /* ---------------------------------------------------------------------------- */
+section("full records decode differently from isolated instruments");
+{
+  // 100 s of C Am F G, two beats each at 120, with a passing chord tone thrown in; once with a bass guitar under it
+  const VSR = 16000, sec = 100, hz = (m) => 440 * Math.pow(2, (m - 69) / 12), R = rng(5);
+  const make = (withBass, len = sec) => {
+    const sig = new Float32Array(VSR * len), prog = [[60, 64, 67], [57, 60, 64], [53, 57, 60], [55, 59, 62]];
+    for (let i = 0; i < sig.length; i++) sig[i] = 0.01 * (R() * 2 - 1);
+    const tone = (m, t0, t1, a, H) => { for (let i = Math.floor(t0 * VSR); i < Math.min(sig.length, Math.floor(t1 * VSR)); i++) for (let h = 1; h <= H; h++) sig[i] += (a / h) * Math.sin(2 * Math.PI * h * hz(m) * i / VSR); };
+    for (let k = 0; k * 2 < len; k++) { const c = prog[k % 4]; for (const m of c) tone(m, k * 2, k * 2 + 2, 0.06, 4); if (withBass) tone(c[0] - 24, k * 2, k * 2 + 2, 0.4, 2); }
+    return sig;
+  };
+  const beats = []; for (let t = 0; t <= sec; t += 0.5) beats.push(t);
+  const o = { vocabulary: "chart", beats, bpm: 120 }, rec = make(true), stem = make(false);
+  const a = eng.analyzeAudioChordsV2(rec, VSR, o), b = eng.analyzeAudioChordsV2(stem, VSR, o), b0 = eng.analyzeAudioChordsV2(stem, VSR, { ...o, fullRecord: false });
+  expect(a.fullRecord === true, "a whole song with a bass under it is read as a full record");
+  expect(a.events.slice(0, 8).map((e) => e.symbol).join(" ") === "C Am F G C Am F G", `…and its chords read right (${a.events.slice(0, 8).map((e) => e.symbol).join(" ")})`);
+  expect(b.fullRecord === false && JSON.stringify(b.events) === JSON.stringify(b0.events), "an isolated instrument is not, and decodes exactly as before");
+  expect(eng.analyzeAudioChordsV2(make(true, 30), VSR, { ...o, beats: beats.slice(0, 61) }).fullRecord === false, "a 30 s clip is not (nothing to repeat)");
+  expect(eng.analyzeAudioChordsV2(rec, VSR, { ...o, changePenalty: 0.14 }).fullRecord === false && eng.analyzeAudioChordsV2(rec, VSR, { ...o, adaptive: false }).fullRecord === false, "an explicit change price, or a decode with a linked score (adaptive off), keeps its own settings");
+  expect(a.events.every((e) => !(e.alternatives || []).some((x) => x.prob > e.prob + 1e-6)), "the chosen chord is still the top percentage");
+  // a split record: every part with the full-record settings, the band chart from the record and its parts together
+  {
+    const other = make(false), bass = new Float32Array(other.length), vocals = new Float32Array(other.length), roots = [36, 33, 29, 31];
+    for (let k = 0; k * 2 < sec; k++) for (let i = k * 2 * VSR; i < Math.min(bass.length, (k + 1) * 2 * VSR); i++) { bass[i] = 0.4 * Math.sin(2 * Math.PI * hz(roots[k % 4]) * i / VSR); vocals[i] = 0.05 * Math.sin(2 * Math.PI * hz(74) * i / VSR); }
+    const cut = (x) => x.slice(0, 30 * VSR), so = { vocabulary: "chart", beats, bpm: 120 };
+    const all = { other, bass, vocals }, st = eng.chartsFromStems(all, VSR, so), band = st.charts.find((c) => c.role === "band").events;
+    expect(band.slice(0, 8).map((e) => e.symbol).join(" ") === "C Am F G C Am F G", `split record: the band chart reads right (${band.slice(0, 8).map((e) => e.symbol).join(" ")})`);
+    expect(JSON.stringify(st.charts.find((c) => c.role === "other").events) === JSON.stringify(eng.analyzeAudioChordsV2(other, VSR, { ...so, fullRecord: true }).events), "split record: the guitar / keys part uses the full-record settings");
+    const short = { other: cut(other), bass: cut(bass), vocals: cut(vocals) }, o30 = { ...so, beats: beats.slice(0, 61) };
+    expect(JSON.stringify(eng.chartsFromStems(short, VSR, o30).charts.map((c) => c.events)) === JSON.stringify(eng.chartsFromStems(short, VSR, { ...o30, fullRecord: false }).charts.map((c) => c.events)), "a 30 s split is read as before");
+    const fr = (g) => ({ frames: [{ t: 0, chroma: Array.from({ length: 12 }, (_, p) => (p === 0 ? 4 : p === 4 ? 2 : 0) * g), bass: Array.from({ length: 12 }, (_, p) => (p === 0 ? g : 0)) }] });
+    const b1 = eng._blendFrames(fr(1), [fr(1), fr(1)], [fr(1)]), b2 = eng._blendFrames(fr(1), [fr(1), fr(50)], [fr(50)]);
+    expect(JSON.stringify([...b1.frames[0].chroma]) === JSON.stringify([...b2.frames[0].chroma]) && b1.frames[0].chroma[0] === 2 && b1.frames[0].chroma[4] === 1 && b2.frames[0].bass[0] === 1, "blended readings count equally, whatever their loudness");
+  }
+  const F = eng.FULL_RECORD.decode;
+  expect(F.repetition === true && F.changePenalty > 0.14 && F.songPrior > 0 && F.temperature > 0.05, "the full-record settings: repetition, a higher change price, the song's chords, a softer temperature");
+  expect(/beatInfo\.fullRecord/.test(uiSrc), "the panel says when it read a full record");
+}
+
+/* ---------------------------------------------------------------------------- */
 section("the chosen chord is the top percentage (labelBy: posterior)");
 {
   /* A real report: Auto showed "Gmaj7 14 %" chosen next to "G 42 %". The Viterbi path names the

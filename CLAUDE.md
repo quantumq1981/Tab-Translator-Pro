@@ -4874,7 +4874,7 @@ crops, caches or links to them** — names and scores only.
   placed by the score link; 51 of 57 pairs pass a gate fixed in advance; split by song. Test (read once, Pro names):
   root **60.7** · majmin **48.8** · sevenths **33.1** · pcs 31.5 · bass 61.3 · seg 60.7 (v1 57.2 / 33.9 / 22.6 / 19.8 / 52.6 /
   62.5; chance 8.2 / 2.7 / 1.0; majority 8.9 / 5.1 / 5.1). Synthetic bench: 73.7 / 75.6 / 69.1 — quote both. Nothing
-  tuned; tune on its dev half next. Full table + limits: `docs/SYNHARMONICS-V2.md` §10.
+  tuned there; the next section did. Full table + limits: `docs/SYNHARMONICS-V2.md` §10.
 - **Scan layout (`_ocrChordRow`):** big lettering over a small staff is kept (letter height limit 5.2 spaces when the
   staff's median letter is ≥ 2.8, else 4), and a big "D"/"G" foot is no longer a tuplet bracket (line ≥ 0.7 × box height).
   Django Fakebook test pages (exact truth, read once): chord right printed 53.7 → **82.4 %**, hand 58.8 → **85.9 %**.
@@ -4885,3 +4885,17 @@ crops, caches or links to them** — names and scores only.
 - `scripts/chord-ocr/inkpen_truth.py` + `bench_boxes.mjs`: exact labels from a born-digital fake book (7,992 chords).
 - Tests: `tests/pdf-text.mjs` (split font), `tests/chord-ocr.mjs` (big letters); each rule mutation-checked.
 - Open: rendered-corpus + Berklee / Real Pop re-run with the new layout, then a retrain (needs those page PDFs again).
+
+## Full records decode differently from isolated instruments (2026-12-24)
+
+Write-up + everything tried: `docs/SYNHARMONICS-V2.md` §11. `analyzeAudioChordsV2` applies `FULL_RECORD.decode` (change price 0.5, repetition
+smoothing, a pass leaning on the song's own chords, temperature 0.1) when `isFullRecord(frames)`: ≥ 90 s and ≥ 0.3 of the energy
+below B2. Real recordings, held-out songs: root 60.7 → **66.6**, majmin 48.8 → **56.8**, sevenths 33.1 → **37.4**, seg 60.7 → 67.8.
+- **Keep it gated:** the same settings cost rendered isolated stems 3–6 points. Stems, clips < 90 s, linked-score decodes and an explicit
+  `changePenalty` are byte-identical to before (tested). `fullRecord: true|false` overrides.
+- Any new full-record setting: tune with `tests/bench/realsweep.mjs` (dev only; shows calibration too), then one `realpairs.mjs` test read,
+  labelled seen.
+- UI: "Read as a full record" note in the Audio panel (points at the split's Full band chart). Tests: `tests/chord-reading.mjs`.
+- **Split records (§12, 2026-12-25):** stems INSTEAD of the mix gain nothing on real records (guitar / keys alone is worse). `chartsFromStems` on a
+  split ≥ 90 s with bass and vocals or drums uses the full-record settings, and the **Full band** chart blends mix + stems (`_blendFrames`). Dev:
+  root 57.4 → 67.2, majmin 51.7 → 62.6, sevenths 36.3 → 50.5; held-out read not done yet.

@@ -10,7 +10,7 @@ const CONDS = (args.conds || "clean,noise,room,detune,bleed").split(",");
 const SONGS = L.CORPUS.map((c, i) => [...c, i]).filter(([, , , i]) => !args.split || args.split === "all" || L.splitOf(i) === args.split);
 
 async function getItem(file, part, inst, cond, idx) {
-  const key = `${idx}-${cond}`.replace(/\W/g, "_");
+  const key = `${idx}-${cond}${args.sec && args.sec !== "60" ? "-s" + args.sec : ""}`.replace(/\W/g, "_");
   const fa = path.join(cacheDir, key + ".f32"), fj = path.join(cacheDir, key + ".json");
   if (fs.existsSync(fa) && fs.existsSync(fj)) {
     const meta = JSON.parse(fs.readFileSync(fj, "utf8"));

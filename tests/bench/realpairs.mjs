@@ -23,9 +23,10 @@ const DIR = arg("dir"); if (!DIR) { console.error("--dir <folder with audio/ and
 const PAIRS = JSON.parse(fs.readFileSync(path.join(L.here, "realpairs.json"), "utf8"));
 const SPLIT = L.songSplits(PAIRS.map((p) => p.song)), CACHE = path.join(DIR, "cache"); fs.mkdirSync(CACHE, { recursive: true });
 const [GM, GD] = String(arg("gate", "0.6,0.06")).split(",").map(Number);
-const VARIANTS = { v1: { engine: "v1" }, full: {}, chart: { vocabulary: "chart" }, basic: { vocabulary: "basic" } };
+const VARIANTS = { v1: { engine: "v1" }, full: {}, chart: { vocabulary: "chart" }, chartOld: { vocabulary: "chart", fullRecord: false }, basic: { vocabulary: "basic" },
+  split: { vocabulary: "chart" }, splitOld: { vocabulary: "chart", fullRecord: false } };   // the Full band chart of the separated record (stems/<i>-<role>.f32, split-file.mjs)
 const names = String(arg("variants", "v1,full,chart")).split(",");
-const linkFile = (i) => path.join(CACHE, `link-${i}.json`), decFile = (i, v) => path.join(CACHE, `dec-${v}-${i}.json`);
+const linkFile = (i) => path.join(CACHE, `link-${i}.json`), decFile = (i, v) => path.join(CACHE, `dec-${v}-${i}.json`), stemFile = (i, r) => path.join(DIR, "stems", `${i}-${r}.f32`);
 
 if (arg("worker") !== undefined) {
   const [k, n] = String(arg("worker")).split("/").map(Number), own = path.join(CACHE, `w${k}.tsx`);   // loadEngine writes one file per source name: a copy per worker, or they race
@@ -46,7 +47,7 @@ if (arg("worker") !== undefined) {
     return r && r.best ? L.relabelForVocabulary(E, E.NOTE_SHARP[r.best.root] + r.best.quality.suffix + (r.isSlash ? "/" + E.NOTE_SHARP[p.bassPc != null ? p.bassPc : p.rootPc] : ""), "chart") : null;
   };
   for (let i = k; i < PAIRS.length; i += n) {
-    const P = PAIRS[i], needLink = !fs.existsSync(linkFile(i)), need = arg("links") ? [] : names.filter((v) => !fs.existsSync(decFile(i, v)));
+    const P = PAIRS[i], needLink = !fs.existsSync(linkFile(i)), need = arg("links") ? [] : names.filter((v) => !fs.existsSync(decFile(i, v)) && (!v.startsWith("split") || fs.existsSync(stemFile(i, "vocals"))));
     if (!needLink && !need.length) continue;
     const pcm = pcmOf(path.join(DIR, "audio", P.audio)), fr = E.nnlsChromagram(pcm, 16000, {});
     if (needLink) {
@@ -62,7 +63,9 @@ if (arg("worker") !== undefined) {
       }
       fs.writeFileSync(linkFile(i), JSON.stringify(out));
     }
-    for (const v of need) fs.writeFileSync(decFile(i, v), JSON.stringify(E.analyzeAudioChords(pcm, 16000, { ...VARIANTS[v], _frames: v === "v1" ? undefined : fr }).events.map(({ symbol, startSec, durSec, prob }) => ({ symbol, startSec, durSec, prob }))));
+    const stem = (r) => { const b = fs.readFileSync(stemFile(i, r)); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
+    const read = (v) => v.startsWith("split") ? E.chartsFromStems({ other: stem("other"), bass: stem("bass"), vocals: stem("vocals"), mix: pcm }, 16000, VARIANTS[v]).charts.find((c) => c.role === "band") : E.analyzeAudioChords(pcm, 16000, { ...VARIANTS[v], _frames: v === "v1" ? undefined : fr });
+    for (const v of need) fs.writeFileSync(decFile(i, v), JSON.stringify(read(v).events.map(({ symbol, startSec, durSec, prob }) => ({ symbol, startSec, durSec, prob }))));
   }
   process.exit(0);
 }
