@@ -25,6 +25,14 @@ if (arg("worker") !== undefined) {
     for (let t = a + 0.1; t < b; t += 0.2) { const g = truth.find((x) => x.t0 <= t && t < x.t1), e = ev.find((x) => x.startSec <= t && t < x.startSec + x.durSec); if (!g || !e || g.label === "N") continue; const c = B[Math.min(9, Math.floor(e.prob * 10))]; c[0]++; c[1] += e.prob; c[2] += rootOf(g.label) === rootOf(e.symbol) ? 1 : 0; n++; if (e.prob < 0.4) low++; }
     return { B, low: n ? low / n : 0 };
   };
+  // a set may name { "net": "lv0" } or "lv0+lv1": a chord model's outputs, <dir>/cache/cm/<net>-<i>.npy (frames × 100), averaged as probabilities per head
+  const npy = (f) => { const b = fs.readFileSync(f), h = b.readUInt16LE(8), a = b.subarray(10 + h); return new Float32Array(a.buffer.slice(a.byteOffset, a.byteOffset + a.byteLength)); }, nets = new Map();
+  const netOf = (name, i) => {
+    const key = name + i; if (nets.has(key)) return nets.get(key);
+    const ms = name.split("+").map((x) => E.chordModelLogp(npy(path.join(CACHE, "cm", `${x}-${i}.npy`)), 512 / 22050)), m = ms[0];
+    if (ms.length > 1) for (let j = 0; j < m.logp.length; j++) m.logp[j] = Math.log(ms.reduce((a, x) => a + Math.exp(x.logp[j]), 0) / ms.length);
+    nets.clear(); nets.set(key, m); return m;
+  };
   for (let u = k; u < use.length; u += n) {
     const i = use[u], f = path.join(CACHE, `fr-${i}${tag}.json`);
     let c;
@@ -49,8 +57,8 @@ if (arg("worker") !== undefined) {
     out[i] = {};
     for (const [name, o] of Object.entries(sets)) {
       const st = (k) => { const b = fs.readFileSync(path.join(DIR, "stems", `${i}-${k}.f32`)); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
-      const ev = src === "app" ? E.chartsFromStems({ other: st("other"), bass: st("bass"), vocals: st("vocals") }, 16000, { vocabulary: "chart", ...o, beats: c.beats, bpm: c.bpm }).charts.find((x) => x.role === (o.role || "band")).events
-        : E.analyzeAudioChords(new Float32Array(16), 16000, { vocabulary: "chart", ...o, beats: c.beats, bpm: c.bpm, _frames: c.fr }).events;
+      const ev = src === "app" ? E.chartsFromStems({ other: st("other"), bass: st("bass"), vocals: st("vocals") }, 16000, { vocabulary: "chart", ...o, beats: c.beats, bpm: c.bpm, ...(o.net ? { chordModel: netOf(o.net, i) } : {}) }).charts.find((x) => x.role === (o.role || "band")).events
+        : E.analyzeAudioChords(new Float32Array(16), 16000, { vocabulary: "chart", ...o, beats: c.beats, bpm: c.bpm, _frames: c.fr, ...(o.net ? { chordModel: netOf(o.net, i) } : {}) }).events;
       const est = cutSegs(ev.map((e) => ({ t0: e.startSec, t1: e.startSec + e.durSec, symbol: e.symbol })), a, b).map((s) => ({ symbol: s.symbol, startSec: s.t0, durSec: s.t1 - s.t0 }));
       out[i][name] = { ...L.score(gt, est, E.QUALITIES, b - a), rate: est.length / (b - a) * 60, ...calOf(ev, l.truth, a, b), truthRate: gt.length / (b - a) * 60 };
     }
@@ -65,4 +73,4 @@ for (const n of names) {
   const d = (m) => { const x = of(n, m), y = of(names[0], m), v = x.map((a, i) => 100 * (a - y[i])), mu = mean(v); return [mu, Math.sqrt(mean(v.map((a) => (a - mu) ** 2)) / (v.length - 1)), v]; }, [r, rs] = d("root"), [q, qs, qv] = d("majmin"), f = (x) => (x >= 0 ? "+" : "") + x.toFixed(1);
   console.log(n.padEnd(20) + M.map((m) => (100 * mean(of(n, m))).toFixed(1).padStart(9)).join("") + mean(of(n, "rate")).toFixed(0).padStart(8) + `   ${f(r)} ± ${rs.toFixed(1)}   ${f(q)} ± ${qs.toFixed(1)}   ${f(d("sevenths")[0])}   ${qv.filter((x) => x > 0.5).length}/${qv.filter((x) => x < -0.5).length}   ${cal(n)}`);
 }
-if (arg("per")) for (const s of songs) console.log(s.slice(0, 28).padEnd(30) + names.map((n) => (100 * of(n, "root")[songs.indexOf(s)]).toFixed(0).padStart(5) + "/" + (100 * of(n, "majmin")[songs.indexOf(s)]).toFixed(0)).join(""));
+if (arg("per")) for (const s of songs) console.log(s.slice(0, 28).padEnd(30) + names.map((n) => (100 * of(n, "root")[songs.indexOf(s)]).toFixed(0).padStart(5) + "/" + (100 * of(n, "majmin")[songs.indexOf(s)]).toFixed(0) + "/" + (100 * of(n, "sevenths")[songs.indexOf(s)]).toFixed(0)).join(""));

@@ -24,6 +24,7 @@ const PAIRS = JSON.parse(fs.readFileSync(path.join(L.here, "realpairs.json"), "u
 const SPLIT = L.songSplits(PAIRS.map((p) => p.song)), CACHE = path.join(DIR, "cache"); fs.mkdirSync(CACHE, { recursive: true });
 const [GM, GD] = String(arg("gate", "0.6,0.06")).split(",").map(Number);
 const VARIANTS = { v1: { engine: "v1" }, full: {}, chart: { vocabulary: "chart" }, chartOld: { vocabulary: "chart", fullRecord: false }, basic: { vocabulary: "basic" },
+  net: { vocabulary: "chart" }, splitNet: { vocabulary: "chart" },                       // with the chord network's evidence (models/chord-net), as the app reads it
   split: { vocabulary: "chart" }, splitOld: { vocabulary: "chart", fullRecord: false } };   // the Full band chart of the separated record (stems/<i>-<role>.f32, split-file.mjs)
 const names = String(arg("variants", "v1,full,chart")).split(",");
 const linkFile = (i) => path.join(CACHE, `link-${i}.json`), decFile = (i, v) => path.join(CACHE, `dec-${v}-${i}.json`), stemFile = (i, r) => path.join(DIR, "stems", `${i}-${r}.f32`);
@@ -64,7 +65,8 @@ if (arg("worker") !== undefined) {
       fs.writeFileSync(linkFile(i), JSON.stringify(out));
     }
     const stem = (r) => { const b = fs.readFileSync(stemFile(i, r)); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
-    const read = (v) => v.startsWith("split") ? E.chartsFromStems({ other: stem("other"), bass: stem("bass"), vocals: stem("vocals"), mix: pcm }, 16000, VARIANTS[v]).charts.find((c) => c.role === "band") : E.analyzeAudioChords(pcm, 16000, { ...VARIANTS[v], _frames: v === "v1" ? undefined : fr });
+    const chordModel = need.some((v) => /net/i.test(v)) ? await E.chordModelFromAudio(pcm, 16000, await L.chordNetRunner()) : null, net = (v) => (/net/i.test(v) ? { chordModel } : {});
+    const read = (v) => v.startsWith("split") ? E.chartsFromStems({ other: stem("other"), bass: stem("bass"), vocals: stem("vocals"), mix: pcm }, 16000, { ...VARIANTS[v], ...net(v) }).charts.find((c) => c.role === "band") : E.analyzeAudioChords(pcm, 16000, { ...VARIANTS[v], ...net(v), _frames: v === "v1" ? undefined : fr });
     for (const v of need) fs.writeFileSync(decFile(i, v), JSON.stringify(read(v).events.map(({ symbol, startSec, durSec, prob }) => ({ symbol, startSec, durSec, prob }))));
   }
   process.exit(0);
@@ -99,4 +101,14 @@ const mean = (rs, m) => (100 * rs.reduce((s, r) => s + r[m], 0) / rs.length).toF
 console.log(`real pairs — ${split}: ${use.length} recordings, ${new Set(use.map((i) => PAIRS[i].song)).size} songs · truth at the Pro vocabulary · gate ${GM},${GD}`);
 console.log("".padEnd(18) + METRICS.map((m) => m.padStart(8)).join(""));
 for (const [n, rs] of Object.entries(rows)) console.log(n.padEnd(18) + METRICS.map((m) => mean(rs, m)).join(""));
+// --without "Song A,Song B": the same rows again without those songs (e.g. the ones a trained model is known to have learned from)
+if (arg("without")) {
+  const out = new Set(String(arg("without")).split(",").map((x) => x.trim())), keep = use.map((i, j) => j).filter((j) => !out.has(PAIRS[use[j]].song));
+  console.log(`\nwithout ${[...out].join(", ")}: ${keep.length} recordings`);
+  for (const v of names) console.log(v.padEnd(18) + METRICS.map((m) => mean(keep.map((j) => rows[v][j]), m)).join(""));
+}
+if (names.length > 1) {                                                 // paired per song: last two chart variants, better / worse on majmin by more than a point
+  const [a, b] = names, by = (v) => { const o = {}; use.forEach((i, j) => (o[PAIRS[i].song] = o[PAIRS[i].song] || []).push(rows[v][j].majmin)); return o; }, A = by(a), B = by(b), avg = (x) => x.reduce((p, q) => p + q, 0) / x.length, d = Object.keys(A).map((k) => 100 * (avg(B[k]) - avg(A[k])));
+  const mu = avg(d); console.log(`\n${b} − ${a}, majmin per song: ${mu.toFixed(1)} ± ${Math.sqrt(avg(d.map((x) => (x - mu) ** 2)) / (d.length - 1)).toFixed(1)} · better ${d.filter((x) => x > 1).length}, worse ${d.filter((x) => x < -1).length}`);
+}
 if (arg("per")) for (const v of [names[names.length - 1]]) use.forEach((i, j) => console.log(PAIRS[i].song.padEnd(30), METRICS.map((m) => (100 * rows[v][j][m]).toFixed(0).padStart(6)).join(""), links[i].match.toFixed(2)));

@@ -374,11 +374,13 @@ ffmpeg; never commit the folder or its caches. Links first (gate 0.6 / 0.06), th
 ```
 node bench/realpairs.mjs --dir <private folder> --links
 node bench/realpairs.mjs --dir <private folder> --split dev|test --variants v1,full,chart,basic [--per 1]
+node bench/realpairs.mjs --dir <private folder> --split dev|test --variants chart,net,split,splitNet [--without "Song A,Song B"]   # net = with the trained chord model (docs §13); --without = also without songs it may have learned from
 ```
 
 `realsweep.mjs` — tune decoder options on the DEV half of the same recordings (docs §11); never reads the test half:
 ```
 node bench/realsweep.mjs --dir <private folder> --sets '{"base":{},"cp":{"changePenalty":0.6}}' [--front '{"trebleBlend":1}'] [--per 1]
+# a chord model's outputs as evidence: <dir>/cache/cm/<name>-<i>.npy (frames × 100, engine CHORD_MODEL.heads) → sets with "net": "<name>" ("a+b" averages two)
 ```
 `--src mix | other | other+bass | other|bass | both | app` reads the record's separated stems instead (`stems/<i>-<role>.f32`, 16 kHz mono, made with
 `split-file.mjs`); `both` = mix and stems blended, `app` = the band chart `chartsFromStems` returns (docs §12).
@@ -403,3 +405,10 @@ node bench/appstems-real-e2e.mjs --site <folder with that app's build + model> -
 - `node bench/splitsurvive-e2e.mjs [--width 390 --height 844] [--shots <folder>]` — pause, resume, another tab, a page that is really crashed, reopen, delete, no storage; four
   visitors side by side, a fast stand-in for the AI runtime, ~75 s. `--real 1` = the real runtime and model (~15 min).
 - `split-mem-e2e.mjs --fake 1` — the memory curve without the model's heap, for before / after comparisons (repeat runs: they differ by tens of MB).
+
+`chordmodel-e2e.mjs` — the 🎯 chord model in the real app: listens once per recording, off / on without listening again, Skip, another file
+opened meanwhile, split tracks, a model that can't load:
+
+```
+node bench/chordmodel-e2e.mjs --a <record.wav> --b <another.wav> [--stems <folder of stem WAVs>] [--width 390]
+```

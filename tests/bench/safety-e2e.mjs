@@ -143,7 +143,7 @@ ok("#2 Read again re-reads (the edit goes, as the bar said)", !(await bar.isVisi
 await page.getByRole("button", { name: "Pro", exact: true }).first().click(); await page.waitForTimeout(400); // put the pref back
 ok("#2 with no edits a setting change re-reads at once (no bar)", !(await bar.isVisible().catch(() => false)));
 
-ok("no page errors", logs.length === 0, logs.slice(0, 3));
+{ const bad = logs.filter((l) => !/W:onnxruntime/.test(l)); ok("no page errors", bad.length === 0, bad.slice(0, 3)); }   // (ONNX Runtime's "unknown CPU vendor" notice is not one)
 await browser.close(); server.close(); fs.rmSync(site, { recursive: true, force: true });
 console.log(`\n${steps.filter(Boolean).length}/${steps.length} passed`);
 process.exit(steps.every(Boolean) ? 0 : 1);

@@ -55,7 +55,7 @@
   <script defer src="./vendor/react-18.3.1/react-dom.production.min.js"></script>
   <!--
     Model glue that the UI only reads when a button is pressed is async (perf audit 2026-11-26), so it never
-    holds up the boot module: note-model, guitar-model, drum-model, chord-ocr-model, beat-model (and app-stems, clean-audio).
+    holds up the boot module: note-model, guitar-model, drum-model, chord-net, chord-ocr-model, beat-model (and app-stems, clean-audio).
     stem-model.js and tab-view.js stay ordered (no async): the UI reads their globals DURING RENDER
     (TTP_STEM_COMPACT_DEFAULT / _FAST_DEFAULT set the iPhone defaults; TabView reads TTP_TAB_VIEW), so they
     must have run before the app mounts — e.g. when a restored .alphatex session opens straight on the tab.
@@ -86,6 +86,12 @@
     charted with the drum model on. See drum-model.js.
   -->
   <script type="module" async src="./drum-model.js"></script>
+  <!--
+    The trained chord model (Audio panel, stems "Full band" chart): Jiang et al.'s chord-structure network (MIT) as a
+    1.9 MB same-origin ONNX model on the same pinned runtime, in a module Worker that imports this page's engine.
+    Nothing is fetched until chords are read from a recording. See chord-net.js.
+  -->
+  <script type="module" async src="./chord-net.js"></script>
   <!--
     Optional chord-symbol reader ("Scan 📷": a photo or scanned PDF of a lead sheet → chord chart):
     our own small CTC recogniser (~0.6 M parameters, trained on synthetic chord images) as a

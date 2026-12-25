@@ -418,3 +418,12 @@ export function songSplits(files) {
 /** The audio-chord corpus split (tests/bench/run.mjs and friends). */
 export const CORPUS_SPLIT = songSplits(CORPUS.map((c) => c[0]));
 export const splitOf = (i) => CORPUS_SPLIT[i];
+
+/* The chord network (models/chord-net) on the app's own runtime (vendor/onnxruntime-web-1.23.2, plain WASM, one thread) →
+ * run(cqt, frames) for engine.chordModelFromAudio. */
+export async function chordNetRunner(modelPath = path.join(repo, "models/chord-net/chord-net.onnx")) {
+  const dir = path.join(repo, "vendor/onnxruntime-web-1.23.2"), mod = await import(url.pathToFileURL(path.join(dir, "ort.wasm.min.mjs")).href), ort = mod.default || mod;
+  ort.env.wasm.wasmPaths = url.pathToFileURL(dir + "/").href; ort.env.wasm.numThreads = 1; ort.env.wasm.wasmBinary = fs.readFileSync(path.join(dir, "ort-wasm-simd-threaded.wasm"));
+  const s = await ort.InferenceSession.create(new Uint8Array(fs.readFileSync(modelPath)), { executionProviders: ["wasm"], enableCpuMemArena: false, enableMemPattern: false });
+  return async (cqt, frames) => (await s.run({ cqt: new ort.Tensor("float32", Float32Array.from(cqt), [1, frames, 252]) })).logits.data;
+}

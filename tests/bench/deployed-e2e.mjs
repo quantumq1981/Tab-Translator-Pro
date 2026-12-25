@@ -96,6 +96,12 @@ const drum = await page.evaluate(async () => {
   for (let k = 0; k < 6; k++) { const i0 = Math.round((0.25 + k * 0.5) * sr); for (let i = 0; i < 4000; i++) x[i0 + i] += Math.sin(2 * Math.PI * (60 + 90 * Math.exp(-i / 800)) * i / sr) * Math.exp(-i / 1500); }
   try { const r = await window.TTP_DRUM_MODEL(x, sr, {}); return { events: (r.events || []).length, method: r.method }; } catch (e) { return { err: String(e && e.message || e) }; }
 });
+const cn = await page.evaluate(async () => {
+  if (typeof window.TTP_CHORD_MODEL !== "function") return { err: "no TTP_CHORD_MODEL" };
+  const sr = 16000, x = Float32Array.from({ length: 6 * sr }, (_, i) => [130.8, 261.6, 329.6, 392].reduce((a, f) => a + 0.15 * Math.sin((2 * Math.PI * f * i) / sr), 0));
+  try { const m = await window.TTP_CHORD_MODEL(x, sr, {}), s = new Array(73).fill(0); for (let t = 80; t < 180; t++) for (let k = 0; k < 73; k++) s[k] += m.logp[t * m.dim + k]; return { triad: s.indexOf(Math.max(...s)), frames: m.logp.length / m.dim }; } catch (e) { return { err: String((e && e.message) || e) }; }
+});
+ok("the chord model ships and hears a C major chord", cn.triad === 1 && cn.frames === 259, cn);
 ok("the drum model runs on the same-origin ONNX Runtime", !drum.err && served.has("/vendor/onnxruntime-web-1.23.2/ort.wasm.min.mjs") && served.has("/vendor/onnxruntime-web-1.23.2/ort-wasm-simd-threaded.wasm"), drum);
 
 const real = blocked.filter((u) => !/fonts\.(googleapis|gstatic)\.com/.test(u));

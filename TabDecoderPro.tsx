@@ -671,6 +671,15 @@ async function readDrumAudio(pcm, sr, { useModel = true, beats, bpm, onProgress,
   const hits = (d.events || []).map((e) => ({ t: e.t_raw, type: e.piece, velocity: e.velocity, ghost: e.is_ghost, prob: e.confidence }));
   return { hits, method: d.method, flags: d.flags || [], beats: d.beats || [], bpm: d.bpm || 0, note };
 }
+/* 🎯 The trained chord model's evidence for a recording (chord-net.js) → { model } or { note } when it is off, was skipped or can't
+ * run — the built-in reading is then used as it always was, so a chart never depends on the model. */
+async function readChordEvidence(pcm, sr, { onProgress, onStall, transfer = false } = {}) {
+  const f = typeof window !== "undefined" ? window.TTP_CHORD_MODEL : null;
+  if (typeof f !== "function") return { model: null, note: "" };
+  try { return { model: await f(pcm, sr, { onProgress, onStall, transfer }), note: "" }; }
+  catch (e) { return { model: null, note: isCancelled(e) ? "Chord model skipped — this is the built-in reading." : "The chord model couldn't run here (" + ((e && e.message) || e) + ") — this is the built-in reading." }; }
+}
+const CHORD_MODEL_TIP = "read the chords with the trained chord model as well as the built-in reader: on real records the chord is right far more often (runs on this device; a 1.9 MB download the first time, then roughly 10–40 seconds a song)";
 /* PCM → chord/note events, off-thread when possible (the analysis is a heavy pure-JS
  * FFT/YIN loop that would jank the main thread on a long stem); ALWAYS falls back to
  * the identical main-thread engine call so correctness never depends on the worker. */
@@ -2526,11 +2535,11 @@ const projectFileDel = (id) => sessionStore.projectFileDel(id);
 /* ✕ Cancel + "may have stalled" note for an ML model job (audit 2026-11-18 m6). `model` is the published
  * loader function (window.TTP_GUITAR_MODEL …); its .cancel() ends the worker and the job's promise
  * rejects with err.cancelled. `stall` is the seconds of silence the loader reported (onStall), or 0. */
-function JobCancel({ C, model, stall, label = "this job" }) {
+function JobCancel({ C, model, stall, label = "this job", verb = "Cancel" }) {
   const can = model && typeof model.cancel === "function";
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginLeft: 8 }}>
-      {can && <button onClick={() => { try { model.cancel(); } catch (_) { /* already finished */ } }} style={{ font: "inherit", fontSize: TYPE.xs, padding: "2px 9px", borderRadius: 6, border: `1px solid ${C.red}`, background: "transparent", color: C.red, cursor: "pointer" }}>✕ Cancel</button>}
+      {can && <button onClick={() => { try { model.cancel(); } catch (_) { /* already finished */ } }} style={{ font: "inherit", fontSize: TYPE.xs, padding: "2px 9px", borderRadius: 6, border: `1px solid ${C.red}`, background: "transparent", color: C.red, cursor: "pointer" }}>✕ {verb}</button>}
       {stall > 0 && <span style={{ fontSize: TYPE.xs, color: C.amber }}>No progress for {Math.round(stall / 60)} min — {label} may have stalled (a phone pauses work when the screen locks). Cancel and try a shorter section, or keep waiting.</span>}
     </span>
   );
@@ -4430,6 +4439,11 @@ const KEY_USE_CHOICES = [["prefer", "Prefer key", "chords outside the key need c
 const CHANGE_CHOICES = [["auto", "Auto", "as heard — but at least a beat per chord when the evidence is weak (a full mix)"], ["1", "≥ 1 beat", "no chord shorter than a beat"], ["2", "≥ ½ bar", "every chord lasts at least two beats"], ["4", "≥ 1 bar", "one chord per bar at most — a coarse sketch; misses quick changes"]];
 function useKeyUse() { return _usePref("ttp:keyUse", "prefer", (x) => x === "prefer" || x === "only"); }
 function useChordChanges() { return _usePref("ttp:chordChanges", "auto", (x) => CHANGE_CHOICES.some(([k]) => k === x)); }
+/* 🎯 read chords with the trained model too — one switch for the Audio panel and the stems' Full band chart, on unless turned off */
+function useChordModel() { const [v, set] = _usePref("ttp:chordModel", "1", (x) => x === "0" || x === "1"); return [v === "1", (on) => set(on ? "1" : "0")]; }
+function ChordModelToggle({ C, on, onToggle, disabled }) {
+  return <button onClick={onToggle} disabled={disabled} aria-pressed={on} title={CHORD_MODEL_TIP} style={{ ...chip(C), padding: "5px 10px", borderColor: on ? C.green : C.border, color: on ? C.green : C.dim }}>{on ? "🎯 Chord model ✓" : "🎯 Chord model"}</button>;
+}
 /* → the engine opts for a decode */
 function chordReadingOpts(songKey, keyUse, changes) {
   const o = {};
@@ -6082,6 +6096,10 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
   const [jobStall, setJobStall] = useState(0); // seconds a guitar / drum model job has been silent (m6)
   const [drumLike, setDrumLike] = useState(null);
   const [drumML, setDrumML] = useState(() => { try { return localStorage.getItem("ttp:drumModel") !== "0"; } catch (_) { return true; } });
+  const [chordML, setChordML] = useChordModel();      // 🎯 the trained chord model reads along (default on)
+  const chordMLRef = useRef(chordML); chordMLRef.current = chordML;
+  const [chordProg, setChordProg] = useState(null);  // { done, total } while it listens
+  const [chordNote, setChordNote] = useState("");    // why it wasn't used, when it wasn't
   const [isolate, setIsolate] = useState(false);     // center-channel (vocal) isolation before analysis
   const [ab, setAb] = useState(null);                // { mix, iso } harmonic-clarity A/B, or "busy"
   const [mlNotes, setMlNotes] = useState(null);      // raw ML notes, kept so voice-count/voice-index can re-derive without re-inference
@@ -6189,7 +6207,8 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
     setPendingRead(null); setCuts(0);
     setCleanUp((c) => (c && c.unread ? { ...c, unread: false } : c));
     if (k === "drums") { runDrums(); return; }
-    setBusy(true); setErr("");
+    setBusy(true); setErr(""); setChordNote("");
+    const live = whileLoaded();
     // recoverGaps: re-read the spans the main pass left unlabelled at a lower threshold
     // (guarded by confidence + gap length) so a chart isn't littered with false N.C. bars.
     // chords: SynHarmonics v2 (the engine default) — NNLS front-end + HMM posteriors; the
@@ -6221,19 +6240,33 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
             } else if (lr.events && lr.link && lr.link.ok) { r = lr; setLinkRes({ link: lr.link, agreement: lr.agreement, disagreements: lr.disagreements || 0 }); }
             else setLinkRes({ link: lr.link || { ok: false, reason: "no result" }, failed: true });
           } else setLinkRes(null);
-          if (!r) r = (await analyzeChordsOffThread(ds, sr, opts)) || {};
+          let chordModel = null;
+          if (!r && chordMLRef.current) {
+            // the evidence belongs to these samples: a new key, vocabulary or chord length re-reads without listening again
+            const kept = ref.current.chordModel;
+            if (kept && kept.src === ds) chordModel = kept.model;
+            else {
+              setChordProg({ done: 0, total: 0 }); setJobStall(0);
+              const got = await readChordEvidence(ds, sr, { onProgress: live.do((done, total) => setChordProg({ done, total })), onStall: live.do(setJobStall) });
+              if (!live()) return;
+              setChordProg(null); setJobStall(0); setChordNote(got.note);
+              chordModel = got.model; ref.current.chordModel = chordModel ? { src: ds, model: chordModel } : null;
+            }
+          }
+          if (!r) r = { ...((await analyzeChordsOffThread(ds, sr, chordModel ? { ...opts, chordModel } : opts)) || {}), usedModel: !!chordModel };
+          if (!live()) return;                            // another recording was opened meanwhile
           setRaw(autoPickRef.current ? autoResolveChords(r.events || []) : (r.events || []));
           // does this sound like a drum recording? (suggests 🥁 Drums — the chord decoder names drums' pitch as chords)
           const mono = ref.current.mono;
           if (mono) drumLikenessOffThread(mono, sr).then((d) => setDrumLike(d ? d.percussive : null)).catch(() => {});
           setTracked(r.beats && r.beats.length ? r.beats : null);
-          setBeatInfo(r.bpm || r.tuning != null ? { bpm: r.bpm || 0, method: r.method, tuning: r.tuning, key: r.key, evidence: r.evidence, adapted: r.adapted, fullRecord: r.fullRecord } : null);
+          setBeatInfo(r.bpm || r.tuning != null ? { bpm: r.bpm || 0, method: r.method, tuning: r.tuning, key: r.key, evidence: r.evidence, adapted: r.adapted, fullRecord: r.fullRecord, usedModel: r.usedModel } : null);
           // cache the beat grid: the structure pass reuses it instead of tracking twice
           ref.current.beats = r.beats && r.beats.length ? r.beats : null;
           ref.current.beatBpm = r.bpm || 0;
         }
-      } catch (_) { setErr("Analysis failed on this file."); }
-      setBusy(false);
+      } catch (_) { if (!live()) return; setChordProg(null); setErr("Analysis failed on this file."); }
+      if (live()) setBusy(false);
     }, 30);
   };
 
@@ -6455,6 +6488,9 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
   // Re-analyse when the chord vocabulary / 6/9 convention changes — `run` reads the fresh values.
   const vocabRef = useRef(vocab + "|" + sixNine);
   useEffect(() => { const k = vocab + "|" + sixNine; if (vocabRef.current !== k) { vocabRef.current = k; const s = ref.current; if (s.cur) holdRead("Chord names changed", () => { setOverrides({}); run(s.cur, s.sr, kind); }); } }, [vocab, sixNine]);
+  // …or when the 🎯 chord model is switched on / off
+  const modelSeen = useRef(chordML);
+  useEffect(() => { if (modelSeen.current === chordML) return; modelSeen.current = chordML; const s = ref.current; if (s.cur && kind === "chords" && !linkFile) holdRead("Chord model switched " + (chordML ? "on" : "off"), () => { setOverrides({}); run(s.cur, s.sr, kind); }); }, [chordML]);
   // …and when the song key, how it is used, or the chord-change length changes (a key choice
   // re-reads the chords IN that key — the chart, the review list and every export follow)
   const readSeen = useRef("");
@@ -6754,6 +6790,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
         {hasFile && kind !== "drums" && <button onClick={toggleIsolate} disabled={busy} title="isolate the center channel (where vocals usually sit) before analysing — for scoring sung harmony from a full mix"
           style={{ ...chip(C), padding: "5px 10px", borderColor: isolate ? C.green : C.border, color: isolate ? C.green : C.dim }}>{isolate ? "🎤 Vocals isolated ✓" : "🎤 Isolate vocals"}</button>}
         {hasFile && kind === "chords" && <ChordVocabPicker C={C} value={vocab} onChange={(v) => setVocab(v)} sixNine={sixNine} onSixNine={(v) => setSixNine(v)} disabled={busy} />}
+        {hasFile && kind === "chords" && !linkFile && <ChordModelToggle C={C} on={chordML} onToggle={() => setChordML(!chordML)} disabled={busy} />}
         {pendingRead && (
           <div role="alert" data-pending-read style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", margin: "8px 0 12px", padding: "8px 12px", background: C.panel, border: `1px solid ${C.amber}`, borderRadius: 8, fontSize: 12, color: C.dim }}>
             <span>{pendingRead.label}: reading the recording again replaces the chart and removes your {chordEdits} chord edit{chordEdits === 1 ? "" : "s"}.{pendingRead.stale ? " Until then the chart shows the previous reading." : ""}</span>
@@ -6780,7 +6817,8 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
         <br />No file? <b>🖥 Capture a tab</b> records a song playing in another browser tab (desktop Chrome/Edge — tick “Share tab audio”), or <b>🎙 Record</b> from the mic. Have a <b>full mix</b>? <b>✂ Split this mix into stems</b> below charts every instrument.
         <br /><span style={{ color: C.dim }}>Already have real stems? A <b>ListenHub / Mureka</b> <code>listenhub music stem --audio song.mp3</code> split (per-instrument stems) drops straight in here — that separated stem is the cleanest possible input. <b>⚖ A/B clarity</b> tells you whether the separation actually helped before you commit to charting it.</span>
       </HowItWorks>
-      {busy && !(cleanUp && cleanUp.at === "work") && <div style={{ fontSize: 13, color: C.amber, marginBottom: 12 }}>{kind === "drums" ? `⏳ Reading the drums…${drumProg && drumProg.total ? ` ${Math.round((100 * drumProg.done) / drumProg.total)}%` : ""}` : gtrProg ? `⏳ Transcribing guitar… ${gtrProg.total ? `${gtrProg.done}/${gtrProg.total} × 10 s` : "loading the model"}` : mlProg != null ? `⏳ Reading the notes… ${mlProg > 0 ? `${Math.round(100 * mlProg)}%` : "loading the model"}` : "⏳ Analyzing… (FFT over the whole stem)"}{kind === "drums" && drumML ? <JobCancel C={C} model={window.TTP_DRUM_MODEL} stall={jobStall} label="the drum model" /> : gtrProg ? <JobCancel C={C} model={window.TTP_GUITAR_MODEL} stall={jobStall} label="the guitar model" /> : mlProg != null ? <JobCancel C={C} model={window.TTP_NOTE_MODEL} stall={jobStall} label="the note model" /> : null}</div>}
+      {busy && !(cleanUp && cleanUp.at === "work") && <div style={{ fontSize: 13, color: C.amber, marginBottom: 12 }}>{kind === "drums" ? `⏳ Reading the drums…${drumProg && drumProg.total ? ` ${Math.round((100 * drumProg.done) / drumProg.total)}%` : ""}` : gtrProg ? `⏳ Transcribing guitar… ${gtrProg.total ? `${gtrProg.done}/${gtrProg.total} × 10 s` : "loading the model"}` : mlProg != null ? `⏳ Reading the notes… ${mlProg > 0 ? `${Math.round(100 * mlProg)}%` : "loading the model"}` : chordProg ? `⏳ Listening with the chord model… ${chordProg.total ? `${Math.round((100 * chordProg.done) / chordProg.total)}%` : "loading"}` : "⏳ Analyzing… (FFT over the whole stem)"}{kind === "drums" && drumML ? <JobCancel C={C} model={window.TTP_DRUM_MODEL} stall={jobStall} label="the drum model" /> : gtrProg ? <JobCancel C={C} model={window.TTP_GUITAR_MODEL} stall={jobStall} label="the guitar model" /> : mlProg != null ? <JobCancel C={C} model={window.TTP_NOTE_MODEL} stall={jobStall} label="the note model" /> : chordProg ? <JobCancel C={C} model={window.TTP_CHORD_MODEL} stall={jobStall} label="the chord model" verb="Skip" /> : null}</div>}
+      {chordNote && kind === "chords" && !busy && <div role="status" style={{ fontSize: 12, color: C.dim, marginBottom: 12 }}>{chordNote}</div>}
       {err && <div style={{ fontSize: 12, color: C.red, marginBottom: 12 }}>{err}</div>}
 
       <CleanUpCard C={C} state={cleanUp} stall={cleanStall} busy={reading} playing={playing} heard={heard} canCompare={hasBefore}
@@ -6994,7 +7032,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
           </div>
           {beatInfo && beatInfo.fullRecord && (
             <div style={{ fontSize: TYPE.xs, color: C.textDim, border: `1px solid ${C.border}`, borderRadius: 8, padding: "7px 10px", marginBottom: 8, lineHeight: 1.6 }}>
-              <b>Read as a full record</b> (bass and drums in the mix): the parts of the song that repeat were read together, with fewer passing changes. On real records the root is right about two thirds of the time, so check it by ear. Linking a score is the best way to firm up the chords; splitting the mix hardly changes them.
+              <b>Read as a full record</b> (bass and drums in the mix): the parts of the song that repeat were read together, with fewer passing changes. On real records the root is right about {beatInfo.usedModel ? "seven times in ten" : "two thirds of the time"}, so check it by ear. Linking a score is the best way to firm up the chords; splitting the mix hardly changes them.
             </div>
           )}
           {beatInfo && beatInfo.adapted && (
@@ -7238,6 +7276,9 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
   const [tracks, setTracks] = useState(null);           // { sampleRate, list:[{ role, name, L, R }] } at FULL rate
   const [busy, setBusy] = useState(""), [prog, setProg] = useState(null), [err, setErr] = useState("");
   const [res, setRes] = useState(null);                 // chartsFromStems result
+  const [chordML, setChordML] = useChordModel();         // 🎯 the trained chord model (shared with the Audio panel's switch)
+  const heardBy = useRef({ t: null });                  // its evidence for these tracks: { t, model }
+  const [modelBusy, setModelBusy] = useState(false), [bandNote, setBandNote] = useState("");
   const [tab, setTab] = useState("band");
   // Low-memory mode: the compact SCNet (2.8 s window). One full-size run needs ~1.3 GB, which iOS
   // won't give a Safari tab — it kills and reloads the page a few % in. Default ON on iPhone/iPad
@@ -7348,7 +7389,21 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
         if (role === "drums") drumsFull = mono;
         byRole[role] = await resampleOffThread(mono, sr, asr, { transfer: role !== "drums" });
       }
-      const r = await chartsFromStemsOffThread(byRole, asr, { useSharp, vocabulary: vocab, sixNine, ...(readRefS.current || {}), kit: fullKit ? "full" : undefined, fullRate: drumsFull ? { drums: drumsFull, sampleRate: sr } : undefined }, { transfer: true });
+      // 🎯 the Full band chart is read with the chord model too: it listens to the whole record (the tracks added back up), once per split
+      let chordModel = null;
+      if (chordML && ["guitar", "piano", "other", "bass"].some((r) => byRole[r])) {
+        if (heardBy.current.t === t) chordModel = heardBy.current.model;
+        else {
+          const all = Object.values(byRole), mix = new Float32Array(Math.max(...all.map((a) => a.length)));
+          for (const a of all) for (let i = 0; i < a.length; i++) mix[i] += a[i];
+          setBusy("🎯 Listening with the chord model…"); setModelBusy(true);
+          const got = await readChordEvidence(mix, asr, { transfer: true, onProgress: (done, total) => setBusy(`🎯 Listening with the chord model… ${Math.round((100 * done) / total)}%`) });
+          setModelBusy(false); setBandNote(got.note);
+          chordModel = got.model; heardBy.current = chordModel ? { t, model: chordModel } : { t: null };
+          setBusy("Charting every instrument…");
+        }
+      }
+      const r = await chartsFromStemsOffThread(byRole, asr, { useSharp, vocabulary: vocab, sixNine, ...(readRefS.current || {}), kit: fullKit ? "full" : undefined, fullRate: drumsFull ? { drums: drumsFull, sampleRate: sr } : undefined, ...(chordModel ? { chordModel } : {}) }, { transfer: true });
       charted = r; setRes(r); setOvr({});
       // a NEW split/import starts from the detected grid; re-charting the same stems (a chord-
       // vocabulary change) keeps the user's Tempo & bars corrections
@@ -7376,8 +7431,8 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
   const readRefS = useRef(reading);
   readRefS.current = reading;
   const readKey = JSON.stringify(reading || {});
-  const vocabSeen = useRef(vocab + "|" + sixNine + "|" + fullKit + "|" + drumML + "|" + readKey);
-  useEffect(() => { const k = vocab + "|" + sixNine + "|" + fullKit + "|" + drumML + "|" + readKey; if (vocabSeen.current !== k) { vocabSeen.current = k; if (tracks && res && !busy) analyse(tracks); } }, [vocab, sixNine, fullKit, drumML, readKey]);
+  const vocabSeen = useRef(vocab + "|" + sixNine + "|" + fullKit + "|" + drumML + "|" + chordML + "|" + readKey);
+  useEffect(() => { const k = vocab + "|" + sixNine + "|" + fullKit + "|" + drumML + "|" + chordML + "|" + readKey; if (vocabSeen.current !== k) { vocabSeen.current = k; if (tracks && res && !busy) analyse(tracks); } }, [vocab, sixNine, fullKit, drumML, chordML, readKey]);
 
   const cancelSplit = () => { try { if (window.TTP_STEM_CANCEL) window.TTP_STEM_CANCEL(); } catch (_) {} };
   const parseClock = (t) => { const m = String(t || "").trim().match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/); return m ? (+(m[1] || 0)) * 60 + +m[2] : 0; };
@@ -7703,6 +7758,7 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
         <button onClick={() => setFast(!fast)} disabled={!!busy} title="Overlap the model's windows 25 % instead of 50 %: about a third less time for slightly less separation (~0.5–0.9 dB). On by default on older iPhones/iPads." style={{ ...chip(C), padding: "5px 12px", color: fast ? C.green || C.cyan : C.dim, borderColor: fast ? C.green || C.cyan : C.border }}>⚡ Faster {fast ? "on" : "off"}</button>
         {busy && <span style={{ fontSize: TYPE.xs, color: C.cyan }}>{busy}{stage && !(prog && prog.done) ? ` · ${STEM_STAGE_TEXT[stage] || stage}` : ""}{prog && prog.total ? ` ${Math.round((100 * prog.done) / prog.total)}%` : ""}{prog && prog.total ? (() => { const eta = progressEta(prog, Date.now()); return eta == null ? " · estimating time left…" : eta < 60 ? " · under a minute left" : ` · ~${Math.round(eta / 60)} min left`; })() : ""}</span>}
         {busy && stage && <button onClick={cancelSplit} title={saving && saving.ok ? "Stops here and keeps what is finished; Resume goes on from there" : undefined} style={{ ...chip(C), padding: "3px 10px", color: C.red || C.amber }}>{saving && saving.ok ? "Pause" : "✕ Cancel"}</button>}
+        {modelBusy && <JobCancel C={C} model={window.TTP_CHORD_MODEL} stall={0} label="the chord model" verb="Skip" />}
       </div>
       {busy && saving && <div data-split-saving={saving.ok ? "yes" : "no"} style={{ fontSize: TYPE.xs, color: saving.ok ? C.dim : C.amber, marginBottom: 8, lineHeight: 1.5 }}>{saving.ok
         ? <>{saving.restarted ? "The app was updated since this split started, so it starts over from the saved song. " : ""}Each finished part is saved on this device. If the phone locks or the page closes, you can go on from there.</>
@@ -7776,6 +7832,7 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
               <button key={c.role} onClick={() => setTab(c.role)} title={partsFor(c.role) ? `score part: ${partsFor(c.role)}` : undefined} style={{ ...chip(C), padding: "4px 10px", borderColor: tab === c.role ? C.cyan : C.border, color: tab === c.role ? C.cyan : C.dim }}>{c.name}{partsFor(c.role) ? <span style={{ color: C.dim }}> · {partsFor(c.role).length > 22 ? partsFor(c.role).slice(0, 20) + "…" : partsFor(c.role)}</span> : null}</button>
             ))}
             {setVocab && <ChordVocabPicker C={C} value={vocab} onChange={setVocab} sixNine={sixNine} onSixNine={setSixNine} disabled={!!busy} />}
+            <ChordModelToggle C={C} on={chordML} onToggle={() => setChordML(!chordML)} disabled={!!busy} />
             <button onClick={saveAllParts} disabled={!!busy} title="every chart as files in one zip: MusicXML + MIDI + CSMPN per part, AlphaTex tab for guitar and bass, a full score and a multi-track MIDI" style={{ ...chip(C), padding: "4px 12px", color: C.green }}>⬇ All parts (zip)</button>
             <button onClick={sendPartsToPro} disabled={!!busy} title="open the band chart in Chord Sheet Maker Pro and file every instrument's chart in its song library" style={{ ...chip(C), padding: "4px 12px", color: C.cyan }}>→ Chord Sheet Maker Pro (all parts)</button>
           </div>
@@ -7787,6 +7844,7 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
             chart.notes.length ? <StaffView events={chart.notes.map((n) => ({ label: n.note, midi: n.midi, startSec: n.startSec, durSec: n.durSec }))} activeIdx={-1} C={C} useSharp={useSharp} />
               : <div style={{ fontSize: TYPE.xs, color: C.dim }}>No clear notes in this stem.</div>
           )}
+          {bandNote && chart && chart.role === "band" && <div role="status" style={{ fontSize: 12, color: C.dim, marginBottom: 8 }}>{bandNote}</div>}
           {chartScore && (
             <ChartPanel score={chartScore} vocabPicker={false} title={`${base} — ${chart.name}`} meta={`${chartScore.bars.length} bars · ♩=${bg.grid.follow ? "~" + Math.round(bpm) : +bpm.toFixed(1)} · ${chart.name}`}
               C={C} useSharp={useSharp} overrides={ovr[chart.role] || {}} setOverrides={(f) => setOvr((o) => ({ ...o, [chart.role]: typeof f === "function" ? f(o[chart.role] || {}) : f }))} selKey="" onPick={() => {}} />

@@ -54,6 +54,12 @@ if (eng.analyzeAudioChordsV2) {
   VARIANTS.v2rep = (x, sr) => eng.analyzeAudioChordsV2(x, sr, { repetition: true });
   for (const v of ["chart", "basic", "full"]) VARIANTS["v2" + v] = (x, sr) => eng.analyzeAudioChordsV2(x, sr, { vocabulary: v });
   // ad-hoc: --opts '{"vocabulary":"chart","inversionPenalty":0.06}'
+  // the chord network's evidence added (models/chord-net), with --opts '{…}'
+  let netRun = null;
+  VARIANTS.v2net = async (x, sr) => {
+    netRun = netRun || await L.chordNetRunner(); const fr = eng.nnlsChromagram(x, sr, {});
+    return eng.analyzeAudioChordsV2(x, sr, { vocabulary: "chart", _frames: fr, chordModel: await eng.chordModelFromAudio(x, sr, netRun, { tuningCents: fr.tuning }), ...JSON.parse(args.opts || "{}") });
+  };
   VARIANTS.v2x = (x, sr) => eng.analyzeAudioChordsV2(x, sr, JSON.parse(args.opts || "{}"));
 }
 /* Baselines (music-eval rule 4 — every table carries them; they need no audio):
@@ -113,7 +119,7 @@ for (const cond of CONDS) {
         const runs = await BASELINES[v](it, total), sc = runs.map((ev) => L.score(gt, ev, eng.QUALITIES, total));
         s = Object.fromEntries(Object.keys(sc[0]).map((k) => [k, sc.reduce((a, x) => a + x[k], 0) / sc.length]));
       } else {
-        const r = VARIANTS[v](ds.audio, ds.sr);
+        const r = await VARIANTS[v](ds.audio, ds.sr);
         s = L.score(gt, r.events || [], eng.QUALITIES, total);
       }
       const ms = Date.now() - t;
