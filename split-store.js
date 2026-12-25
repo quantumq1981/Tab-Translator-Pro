@@ -243,11 +243,13 @@ export async function loadSplit({ root }) {
   return { sampleRate: l.m.sampleRate, stems, name: l.m.source.name, offsetSec: l.m.source.offsetSec || 0, compact: !!l.m.options.compact, fast: l.m.options.step === 0.75 };
 }
 
-export async function removeSplit({ root, locks = null }) {
-  const release = await lockSplit(locks, 0);
+/* `only`: the createdAt of the split to delete — a newer one is left alone. waitMs: a split that just ended lets go a moment later. */
+export async function removeSplit({ root, locks = null, only = null, waitMs = 1500 }) {
+  const release = await lockSplit(locks, waitMs);
   if (!release) throw new Error("This split is running in another tab. Stop it there first.");
   try {
     const top = await openRoot(root);
+    if (only != null) { const dir = await folder(top), l = dir ? await look(dir) : null; if (l && l.m && l.m.createdAt !== only) return; }
     try { await top.removeEntry(SPLIT_DIR, { recursive: true }); } catch (e) { if (!e || e.name !== "NotFoundError") throw e; }
   } finally { release(); }
 }

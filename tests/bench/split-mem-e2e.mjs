@@ -8,6 +8,8 @@
  * clarity, beat = 🥁 Find bar 1 (ML)), then presses ✂ Split and samples the PSS of every Chromium
  * process every 250 ms until the stem charts are on screen. Chromium runs workers inside the page's
  * renderer process, as Safari does, so the largest process is the number iOS judges.
+ * --fake 1 replaces the AI runtime by a fast mask (offline-sized run): the model's own heap (the same before and after a
+ * change) is then missing, what the page and the worker hold for the song and the tracks is not.
  * Writes mem.json ({ t, totalMB, maxProcMB, phase }[]) and prints the peak per phase.
  */
 import fs from "node:fs"; import path from "node:path"; import http from "node:http"; import os from "node:os";
@@ -48,6 +50,8 @@ const flush = setInterval(() => { try { fs.writeFileSync(path.join(OUT, "mem.jso
 const browser = await chromium.launch({ executablePath: arg("chromium", undefined), args: ["--enable-features=SharedArrayBuffer", "--js-flags=--expose-gc"] });
 const ctx = await browser.newContext({ ...(arg("ua") ? { userAgent: arg("ua") } : {}) });
 const off = await routeOffline(ctx, { deps: DEPS });  // offline.mjs: Babel local, fonts stubbed, all else refused
+if (arg("fake") === "1") await ctx.route(/ort\.wasm\.min\.mjs/, (r) => r.fulfill({ contentType: "text/javascript", body: `class Tensor { constructor(type, data, dims) { Object.assign(this, { type, data, dims }); } }
+export default { env: { wasm: {} }, Tensor, InferenceSession: { create: async () => ({ inputNames: ["mix_spec"], outputNames: ["stems_spec"], release() {}, async run(f) { const x = f.mix_spec.data, n = x.length, y = new Float32Array(4 * n); for (let s = 0; s < 4; s++) for (let i = 0; i < n; i++) y[s * n + i] = x[i] * 0.25; return { stems_spec: { data: y, dims: [1, 16, 2049, n / 8196], type: "float32" } }; } }) } };` }));
 if (arg("compact", null) !== null) await ctx.addInitScript(() => { try { localStorage.setItem("ttp:stems:compact", "1"); } catch (_) {} });
 if (arg("fast", null) !== null) await ctx.addInitScript(() => { try { localStorage.setItem("ttp:stems:fast", "1"); } catch (_) {} });
 const page = await ctx.newPage();

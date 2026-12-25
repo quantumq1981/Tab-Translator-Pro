@@ -162,9 +162,11 @@ const ref = await (async () => { const st = mockStorage(); const s = await begin
 }
 {
   const st = mockStorage(); await fakeRun(await begin(st)); st.dirs["device-run"] = { "run.json": new Uint8Array(3) }; const locks = mockLocks();
-  locks.hold(S.SPLIT_LOCK); const e = await throws(() => S.removeSplit({ root: st.root, locks })); expect(e && /another tab/i.test(e.message) && (await scan(st)).state === "complete", "Delete refuses while another tab is splitting");
+  locks.hold(S.SPLIT_LOCK); const e = await throws(() => S.removeSplit({ root: st.root, locks, waitMs: 20 })); expect(e && /another tab/i.test(e.message) && (await scan(st)).state === "complete", "Delete refuses while another tab is splitting");
   locks.free(S.SPLIT_LOCK); await S.removeSplit({ root: st.root, locks }); expect((await scan(st)).state === "none" && st.dirs["device-run"], "Delete removes the saved split and nothing else");
   expect((await throws(() => S.removeSplit({ root: st.root, locks }))) === null, "deleting twice is fine");
+  await fakeRun(await begin(st, { createdAt: 7 })); await S.removeSplit({ root: st.root, locks, only: 6 }); expect((await scan(st)).state === "complete", "a delete that was on its way (Undo runs for some seconds) never removes a split made since");
+  await S.removeSplit({ root: st.root, locks, only: 7 }); expect((await scan(st)).state === "none", "…only the one it was asked for");
   expect(/isn't there|not finished|incomplete/i.test((await throws(() => S.loadSplit({ root: st.root }))).message), "opening a split that isn't there says so");
 }
 {
@@ -188,5 +190,14 @@ const ref = await (async () => { const st = mockStorage(); const s = await begin
   expect(why({ closed: true }) === "closed" && why({ hidden: true }) === "background" && why({}) === "killed" && why({ hidden: true, closed: true }) === "closed", "why the last split stopped: page closed, in the background, or killed while in front (memory)");
 }
 
+// ---- the time left on a resumed split -----------------------------------------------------------------------------------------
+{
+  const eng = await (await import("./bench/lib.mjs")).loadEngine(), E = eng.progressEta;
+  expect(E({ done: 6, total: 10, from: 4, t0: 0, tAt: 60000 }, 60000) === 120, "2 blocks a minute, 4 to go → 2 minutes: the part saved last time doesn't count as speed");
+  expect(E({ done: 4, total: 10, from: 4, t0: 0, tAt: 60000 }, 60000) === null, "no estimate before this run has finished anything");
+}
+// ---- shipped, and stamped like the separator that imports it ------------------------------------------------------------------
+expect(/cp split-store\.js _site\//.test(rd(".github/workflows/pages.yml")), "Pages ships split-store.js");
+expect(/"\.\/split-store\.js" \+ new URL\(import\.meta\.url\)\.search/.test(rd("stem-worker.js")) && /"\.\/split-store\.js" \+ BUILD_QS/.test(rd("stem-model.js")), "…and both importers pass their build stamp on, so a phone never mixes a cached copy with a new separator");
 console.log(`split-survive: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

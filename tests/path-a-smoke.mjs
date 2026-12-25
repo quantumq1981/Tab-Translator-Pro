@@ -3186,7 +3186,7 @@ expect(!/hopSec: 0\.12, smoothSec: 0\.5, recoverGaps: true/.test(uiSrc), "the ch
       const smSrc2 = fs.readFileSync(path.join(repo, "stem-model.js"), "utf8"), wk2 = fs.readFileSync(path.join(repo, "stem-worker.js"), "utf8");
       expect(!/\/worker\|module\|import\/i\.test/.test(smSrc2) && (smSrc2.match(/onMainThread\(/g) || []).length === 2, "a worker failure is NOT retried on the main thread (minutes of WASM there froze the page) — only a missing Worker falls back");
       expect(/err\.cancelled = true/.test(smSrc2) && /w\.terminate\(\)/.test(smSrc2) && /TTP_STEM_CANCEL = cancelStems/.test(smSrc2) && /TTP_STEM_FAST_DEFAULT = isLegacyIOS\(\)/.test(smSrc2), "cancel ends the worker and rejects with err.cancelled; the page learns cancel + the Faster default");
-      expect(/type: "stage", stage/.test(wk2) && /m\.type === "stage"/.test(smSrc2) && /onStage: opts\.onStage/.test(smSrc2), "stages flow core → worker → page");
+      expect(/type: "stage", stage/.test(wk2) && /m\.type === "stage"/.test(smSrc2) && /tell\("onStage", x\)/.test(smSrc2), "stages flow core → worker → page");
       const uiS = fs.readFileSync(path.join(repo, "TabDecoderPro.tsx"), "utf8");
       expect(/navigator\.wakeLock/.test(uiS) && /wl\.request\("screen"\)/.test(uiS) && /addEventListener\("visibilitychange"/.test(uiS) && /st\.lock\.release\(\)/.test(uiS) && /holdAwake\(\);/.test(uiS) && (uiS.match(/releaseAwake\(\)/g) || []).length >= 3, "the screen is kept awake for the split (re-requested when the page returns) and released after");
       expect(/Safari was in the background or the screen locked during the split/.test(uiS), "a failure after the page was hidden says the split pauses in the background");
@@ -3205,7 +3205,7 @@ expect(!/hopSec: 0\.12, smoothSec: 0\.5, recoverGaps: true/.test(uiSrc), "the ch
     expect(!A({ userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", platform: "MacIntel", maxTouchPoints: 0 }) && !A({ userAgent: "Mozilla/5.0 (X11; Linux x86_64)", platform: "Linux x86_64", maxTouchPoints: 0 }) && !A(null), "a Mac / Linux desktop keeps the full model");
     const smSrc = fs.readFileSync(path.join(repo, "stem-model.js"), "utf8");
     expect(/compact: opts\.compact != null \? !!opts\.compact : isAppleMobile\(\)/.test(smSrc) && /compact: opts\.compact, output: opts\.output \}/.test(smSrc), "stem-model.js defaults compact from the device and forwards it (and the 16-bit output) to the worker");
-    expect(/const L = toInt16\(left\), R = right && right !== left \? toInt16\(right\) : L;/.test(smSrc) && /R === L \? \[L\.buffer\] : \[L\.buffer, R\.buffer\]/.test(smSrc) && /output: opts\.output \|\| "int16"/.test(smSrc), "the worker gets the song as 16-bit (a mono song once) and returns 16-bit stems");
+    expect(/toInt16\(left\), R = !resume && right && right !== left \? toInt16\(right\) : L;/.test(smSrc) && /R === L \? \[L\.buffer\] : \[L\.buffer, R\.buffer\]/.test(smSrc) && /output: opts\.output \|\| "int16"/.test(smSrc), "the worker gets the song as 16-bit (a mono song once) and returns 16-bit stems");
     const t16 = sm.toInt16(Float32Array.from([0, 0.5, -1, 1, 2, -2, NaN]));
     expect(t16 instanceof Int16Array && [...t16].join() === "0,16384,-32768,32767,32767,-32768,0", "toInt16 rounds like encodeWav16 and clips (NaN → 0)");
     expect(/TTP_STEM_COMPACT_DEFAULT = isAppleMobile\(\)/.test(smSrc), "the page learns the device default (for the UI toggle)");
@@ -3218,8 +3218,8 @@ expect(!/hopSec: 0\.12, smoothSec: 0\.5, recoverGaps: true/.test(uiSrc), "the ch
     expect(/BUILD="\$\{GITHUB_SHA::7\}"/.test(pagesSrc2) && /sed -i "s#src=\\"\.\/stem-model\.js\\"#src=\\"\.\/stem-model\.js\?v=\$\{BUILD\}\\"#" _site\/index\.html/.test(pagesSrc2) && /grep -q "src=\\"\.\/stem-model\.js\?v=\$\{BUILD\}\\"" _site\/index\.html/.test(pagesSrc2), "Pages stamps stem-model.js with the commit and fails the deploy if the stamp didn't land");
   }
   const ui = fs.readFileSync(path.join(repo, "TabDecoderPro.tsx"), "utf8");
-  expect(/TTP_STEM_MODEL\(L, R, src\.sampleRate, \{\s*compact, step: fast \? 0\.75 : undefined/.test(ui), "the UI passes Low-memory mode and ⚡ Faster (FAST_STEP 0.75) to the separator");
-  expect(/localStorage\.setItem\("ttp:stems:inflight"/.test(ui) && (ui.match(/localStorage\.removeItem\("ttp:stems:inflight"\)/g) || []).length >= 3, "a split marks itself in flight and clears the mark on success and failure");
+  expect(/runSplit\(\{ L, R, sr: sr0, opts: \{\s*compact, step: fast \? 0\.75 : undefined/.test(ui) && /TTP_STEM_MODEL\(args\.L, args\.R, args\.sr, \{ \.\.\.args\.opts/.test(ui), "the UI passes Low-memory mode and ⚡ Faster (FAST_STEP 0.75) to the separator");
+  expect(/const SPLIT_MARK = "ttp:stems:inflight"/.test(ui) && /localStorage\.setItem\(SPLIT_MARK, JSON\.stringify\(\{ t: Date\.now\(\)/.test(ui) && /const over = \(\) => \{[^\n]*localStorage\.removeItem\(SPLIT_MARK\)/.test(ui) && (ui.match(/if \(!over\(\)\) return;/g) || []).length === 2, "a split marks itself in flight and clears the mark on success and failure");
   expect(/ran out of memory and reloaded the page\. Low-memory mode is now on/.test(ui) && /if \(!last\.compact\) \{\s*setCompact\(true\)/.test(ui), "after iOS kills the tab mid-split, the next load says so and turns Low-memory mode on");
   expect(/allocat\(\?!ion_planner\)/.test(ui) && /Can't create a session/.test(ui), "an ONNX Runtime graph error isn't blamed on memory");
   expect(/const engineBug = \/Could not find OrtValue\|node_index_info\|Failed to find args for kernel\/i\.test\(raw\)/.test(ui) && /const hint = engineBug\s*\? " That is Safari's WebAssembly engine/.test(ui), "the WebKit engine signature ('Could not find OrtValue …') gets its own honest hint, not a memory one");

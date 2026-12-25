@@ -8461,11 +8461,12 @@ function drumLikeness(samples, sampleRate, opts = {}) {
  * of freezing until the next event (a single SCNet chunk is over a minute on WASM).
  * Returns seconds ≥ 0, or null until a unit has finished (no rate to extrapolate). Pure. */
 function progressEta(prog, now) {
-  if (!prog || !(prog.total > 0) || !(prog.done > 0) || prog.t0 == null) return null;
+  const from = (prog && prog.from) || 0;                  // a resumed job starts here: that part took no time in this run
+  if (!prog || !(prog.total > 0) || !(prog.done > from) || prog.t0 == null) return null;
   const tAt = prog.tAt != null ? prog.tAt : now;
   if (!(tAt > prog.t0)) return null;
   const done = Math.min(prog.done, prog.total);
-  const remaining = ((tAt - prog.t0) / done) * (prog.total - done) - (now - tAt);
+  const remaining = ((tAt - prog.t0) / (done - from)) * (prog.total - done) - (now - tAt);
   return Math.max(0, remaining / 1000);
 }
 
