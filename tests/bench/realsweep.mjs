@@ -1,5 +1,8 @@
 /* Tune the audio-chord decoder on the DEV half of the real recordings (realpairs.mjs — needs its links and private folder).
  *   node bench/realsweep.mjs --dir <private folder> --sets '{"base":{},"cp":{"changePenalty":0.2}}' [--front '{...nnls opts}'] [--per 1]
+ *   --src other | other+bass | other|bass | both   read split stems instead of the mix: <dir>/stems/<i>-<stem>.f32 (16 kHz mono, split-file.mjs);
+ *   --src app = the app's own chartsFromStems (a set may name { "role": "other" }; default the band chart).
+ *   "+" mixes them, "other|bass" takes the chord tones from `other` and the bass note from `bass`. Beats stay the mix's.
  * Every set is analyzeAudioChords options on top of { vocabulary: "chart" }. The front end (NNLS chroma) and the beats are cached
  * per --front, so a set costs only the decode. Prints the mean per song, the paired difference to the first set with its
  * standard error over songs, how many songs got better / worse, and chord changes a minute against the truth's.
@@ -8,7 +11,7 @@ import fs from "node:fs"; import path from "node:path"; import crypto from "node
 import * as L from "./lib.mjs";
 const arg = (k, d) => { const i = process.argv.indexOf("--" + k); return i < 0 ? d : process.argv[i + 1]; };
 const DIR = arg("dir"), CACHE = path.join(DIR, "cache"), PAIRS = JSON.parse(fs.readFileSync(path.join(L.here, "realpairs.json"), "utf8")), SPLIT = L.songSplits(PAIRS.map((p) => p.song));
-const sets = JSON.parse(arg("sets", '{"base":{}}')), front = arg("front", "{}"), tag = front === "{}" ? "" : "-" + crypto.createHash("sha1").update(front).digest("hex").slice(0, 8);
+const sets = JSON.parse(arg("sets", '{"base":{}}')), front = arg("front", "{}"), src = arg("src", "mix"), tag = (src === "mix" || src === "app" ? "" : "-" + src.replace("+", "_plus_").replace("|", "_over_")) + (front === "{}" ? "" : "-" + crypto.createHash("sha1").update(front).digest("hex").slice(0, 8));
 const links = PAIRS.map((_, i) => JSON.parse(fs.readFileSync(path.join(CACHE, `link-${i}.json`), "utf8"))), M = ["root", "majmin", "sevenths", "pcs", "bass", "seg"];
 const use = PAIRS.map((_, i) => i).filter((i) => SPLIT[i] === "dev" && links[i].ok && links[i].match >= 0.6 && links[i].match - (links[i].other || 0) >= 0.06);
 const cutSegs = (segs, a, b) => segs.map((s) => ({ ...s, t0: Math.max(0, s.t0 - a), t1: Math.min(b, s.t1) - a })).filter((s) => s.t1 > s.t0);
@@ -28,14 +31,26 @@ if (arg("worker") !== undefined) {
     if (fs.existsSync(f)) c = JSON.parse(fs.readFileSync(f, "utf8"));
     else {
       const raw = execFileSync("ffmpeg", ["-v", "error", "-i", path.join(DIR, "audio", PAIRS[i].audio), "-ac", "1", "-ar", "16000", "-f", "f32le", "-"], { maxBuffer: 1 << 30 });
-      const pcm = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength)), fr = E.nnlsChromagram(pcm, 16000, JSON.parse(front)), bt = E.detectBeats(pcm, 16000), r6 = (v) => Array.from(v, (x) => +x.toPrecision(5));
+      const pcm = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength)), stem = (k) => { const b = fs.readFileSync(path.join(DIR, "stems", `${i}-${k}.f32`)); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); }, read = (x) => E.nnlsChromagram(x, 16000, JSON.parse(front));
+      let fr;
+      const norm = (v) => { let m = 1e-9; for (const x of v) m = Math.max(m, x); return Array.from(v, (x) => x / m); };
+      if (src === "mix") fr = read(pcm);
+      else if (src === "both") {                                        // the mix's evidence and the stems' (other|bass), half and half
+        const m = read(pcm), a = read(stem("other")), b = read(stem("bass")), add = (x, y) => { const p = norm(x), q = norm(y); return p.map((v, k) => v + q[k]); };
+        fr = { ...m, frames: m.frames.map((f, j) => (a.frames[j] ? { ...f, chroma: add(f.chroma, a.frames[j].chroma), bass: add(f.bass, (b.frames[j] || f).bass) } : f)) };
+      }
+      else if (src.includes("|")) { const [a, b] = src.split("|").map((k) => read(stem(k))); fr = { ...a, frames: a.frames.map((f, j) => ({ ...f, bass: (b.frames[j] || f).bass })) }; }
+      else { const xs = src.split("+").map(stem), y = new Float32Array(xs[0].length); for (const x of xs) for (let j = 0; j < y.length; j++) y[j] += x[j] || 0; fr = read(y); }
+      const bt = E.detectBeats(pcm, 16000), r6 = (v) => Array.from(v, (x) => +x.toPrecision(5));
       c = { fr: { ...fr, frames: fr.frames.map((x) => ({ t: x.t, chroma: r6(x.chroma), bass: r6(x.bass), level: x.level, energy: x.energy })) }, beats: Array.from(bt.beats), bpm: bt.bpm };
       fs.writeFileSync(f, JSON.stringify(c));
     }
     const l = links[i], a = l.cov.audioFrom, b = Math.min(l.cov.audioTo, l.truth[l.truth.length - 1].t1), gt = cutSegs(l.truth, a, b);
     out[i] = {};
     for (const [name, o] of Object.entries(sets)) {
-      const ev = E.analyzeAudioChords(new Float32Array(16), 16000, { vocabulary: "chart", ...o, beats: c.beats, bpm: c.bpm, _frames: c.fr }).events;
+      const st = (k) => { const b = fs.readFileSync(path.join(DIR, "stems", `${i}-${k}.f32`)); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
+      const ev = src === "app" ? E.chartsFromStems({ other: st("other"), bass: st("bass"), vocals: st("vocals") }, 16000, { vocabulary: "chart", ...o, beats: c.beats, bpm: c.bpm }).charts.find((x) => x.role === (o.role || "band")).events
+        : E.analyzeAudioChords(new Float32Array(16), 16000, { vocabulary: "chart", ...o, beats: c.beats, bpm: c.bpm, _frames: c.fr }).events;
       const est = cutSegs(ev.map((e) => ({ t0: e.startSec, t1: e.startSec + e.durSec, symbol: e.symbol })), a, b).map((s) => ({ symbol: s.symbol, startSec: s.t0, durSec: s.t1 - s.t0 }));
       out[i][name] = { ...L.score(gt, est, E.QUALITIES, b - a), rate: est.length / (b - a) * 60, ...calOf(ev, l.truth, a, b), truthRate: gt.length / (b - a) * 60 };
     }

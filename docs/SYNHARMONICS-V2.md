@@ -397,4 +397,27 @@ top (nothing), 2–4 × longer repetition context or more matches (±0.5), per-f
 floor (−2…−6), smoothing over beats (−1), NNLS-only treble (−11), longer HPSS (−1), a stronger or repeated song prior (less).
 
 **Limits.** Sunday Morning (~21 root) is still probably a bad link. Sevenths stay low, partly because charts write Dm7 where the
-record plays Dm. Not measured: a song split into stems first, which §8 found to be the bigger lever on a full mix.
+record plays Dm. Splitting the song first: §12.
+
+## 12. Splitting a real record first: use the mix AND the stems (2026-12-25)
+
+The dev recordings were split with the app's own low-memory SCNet (`tests/bench/split-file.mjs`), then read with `realsweep.mjs --src …`
+(Pro names, mean per song, 24 songs):
+
+| read from | settings | root | majmin | sevenths |
+|---|---|---|---|---|
+| the mix | full record (§11) | 67.9 | 61.8 | 47.7 |
+| guitar / keys stem alone | isolated stem | 57.4 | 51.7 | 36.3 |
+| guitar / keys stem alone | full record | 62.7 | 58.7 | 43.2 |
+| guitar / keys + bass stems, summed | full record | 67.5 | 62.6 | 47.5 |
+| chord from guitar / keys, bass note from bass | full record | 66.0 | 63.1 | 49.8 |
+| **mix and stems blended** | full record | **67.9** | **63.0** | **52.2** |
+
+- **Stems instead of the mix gain nothing on real records** (§8's gain was on synthetic mixes); the guitar / keys stem alone is worse.
+- `chartsFromStems` now treats a **split record** (a harmonic stem, bass, and vocals or drums, ≥ 90 s) that way: every chord chart gets the
+  full-record settings, and the **Full band** chart reads the mix and its stems together (`_blendFrames`: each reading scaled to its own
+  peak, then added). The app's own band chart on dev: root 57.4 → **67.2**, majmin 51.7 → **62.6**, sevenths 36.3 → **50.5**, chord changes
+  42 → 24 a minute (truth 21); majmin better on 19 songs, worse on 4. Shown confidence 82 % vs 69 % right.
+- `fullRecord: false`, shorter splits and splits without bass read as before. An isolated upload keeps the bass gate of §11: on 240 s rendered
+  stems the full-record settings cost 83.2 → 78.6 majmin.
+- **Dev numbers only**: these songs chose the blend. The held-out read is not done yet.

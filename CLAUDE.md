@@ -4895,5 +4895,7 @@ below B2. Real recordings, held-out songs: root 60.7 → **66.6**, majmin 48.8 �
   `changePenalty` are byte-identical to before (tested). `fullRecord: true|false` overrides.
 - Any new full-record setting: tune with `tests/bench/realsweep.mjs` (dev only; shows calibration too), then one `realpairs.mjs` test read,
   labelled seen.
-- UI: "Read as a full record" note in the Audio panel (points at the stem split). Tests: `tests/chord-reading.mjs`.
-- Next lever, not measured on these records: splitting them first (SCNet), then the Guitar / keys chart.
+- UI: "Read as a full record" note in the Audio panel (points at the split's Full band chart). Tests: `tests/chord-reading.mjs`.
+- **Split records (§12, 2026-12-25):** stems INSTEAD of the mix gain nothing on real records (guitar / keys alone is worse). `chartsFromStems` on a
+  split ≥ 90 s with bass and vocals or drums uses the full-record settings, and the **Full band** chart blends mix + stems (`_blendFrames`). Dev:
+  root 57.4 → 67.2, majmin 51.7 → 62.6, sevenths 36.3 → 50.5; held-out read not done yet.

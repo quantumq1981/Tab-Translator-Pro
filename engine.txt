@@ -8452,9 +8452,25 @@ function _sumStems(list) {
 }
 const _HARMONIC_ROLES = ["guitar", "piano", "other"];
 
+/* Two or more NNLS readings of the same moment as one: each frame's chroma (and bass) scaled to its own peak and added, so
+ * no reading outweighs another by loudness. `basses` may come from other readings than the chroma. */
+function _blendFrames(base, chromas, basses) {
+  const peak = (v) => { let m = 1e-9; for (let p = 0; p < 12; p++) if (v[p] > m) m = v[p]; return m; };
+  const sum = (list, j, key) => {
+    const out = new Float64Array(12);
+    for (const f of list) { const v = f.frames[j] && f.frames[j][key]; if (!v) continue; const m = peak(v); for (let p = 0; p < 12; p++) out[p] += v[p] / m; }
+    return out;
+  };
+  return { ...base, frames: base.frames.map((f, j) => ({ ...f, chroma: sum(chromas, j, "chroma"), bass: sum(basses, j, "bass") })) };
+}
+
 /* stems: { vocals?, drums?, bass?, guitar?, piano?, other?, mix? } — mono Float32Arrays at
  * `sampleRate`, sample-aligned (as a separator or a stem export delivers them). Returns
- * { bpm, beats, key, tuning, charts:[{ role, name, kind:"chords"|"notes"|"drums", … }] }. */
+ * { bpm, beats, key, tuning, charts:[{ role, name, kind:"chords"|"notes"|"drums", … }] }.
+ *
+ * A SPLIT RECORD (harmonic + bass + vocals or drums, ≥ 90 s) is read with the full-record settings (FULL_RECORD), and its band
+ * chart from the record AND its stems together: on real records the stems alone were no better than the mix (docs
+ * SYNHARMONICS-V2 §12), the two together were. */
 function chartsFromStems(stems, sampleRate, opts = {}) {
   const S = stems || {};
   const has = (r) => S[r] && S[r].length > 0;
@@ -8469,10 +8485,17 @@ function chartsFromStems(stems, sampleRate, opts = {}) {
   const charts = [];
   let key = null, tuning = 0;
   const harmonic = _HARMONIC_ROLES.filter(has);
+  const splitRecord = opts.fullRecord !== false && harmonic.length > 0 && has("bass") && (has("vocals") || has("drums")) &&
+    Math.max(...harmonic.map((r) => S[r].length)) >= FULL_RECORD.minSec * sampleRate;
+  if (splitRecord) shared.fullRecord = true;
   // the full band: harmonic stems for the chord, the bass stem for the bass note
   if (harmonic.length || has("bass")) {
     const treble = harmonic.length ? _sumStems(harmonic.map((r) => S[r])) : S.bass;
-    const fr = nnlsChromagram(treble, sampleRate, opts);
+    let fr = nnlsChromagram(treble, sampleRate, opts);
+    if (splitRecord) {
+      const mix = nnlsChromagram(S.mix || _sumStems(Object.keys(S).map((k) => S[k])), sampleRate, opts), low = nnlsChromagram(S.bass, sampleRate, opts);
+      fr = _blendFrames(mix, [mix, fr], [mix, low]);
+    } else
     /* Bass-stem fusion is OPT-IN: on the stems benchmark it was within ±1 point of no fusion
      * with perfect stems and cost 2–3 points with realistically leaky ones (a walking bass's
      * passing notes pull roots off). The harmonic stems' own lowest notes stay the default. */
@@ -16681,7 +16704,7 @@ export {
   sameChordName, CHORD_GRAMMAR,
   synthVoice, synthVoiceGain, synthBus,
   sniffFile, classifyPdfText,
-  FULL_RECORD, isFullRecord,
+  FULL_RECORD, isFullRecord, _blendFrames,
   readChord, SECTION_KINDS, sectionKind, waveformPeaks,
   chordOcrSplitRead,
   PDF_TEXT, pdfPageVectors, pdfScoreLayout, pdfChordPages, _pdfBoxed, _pdfShapeGlyph, _pdfRepairChordWords, _pdfJazzChordFont, _pdfJazzSplitFonts, _pdfJazzChordWords, _PDF_JAZZ_QUAL, _pdfMeasureAt,

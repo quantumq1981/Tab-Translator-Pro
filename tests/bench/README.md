@@ -380,3 +380,5 @@ node bench/realpairs.mjs --dir <private folder> --split dev|test --variants v1,f
 ```
 node bench/realsweep.mjs --dir <private folder> --sets '{"base":{},"cp":{"changePenalty":0.6}}' [--front '{"trebleBlend":1}'] [--per 1]
 ```
+`--src mix | other | other+bass | other|bass | both | app` reads the record's separated stems instead (`stems/<i>-<role>.f32`, 16 kHz mono, made with
+`split-file.mjs`); `both` = mix and stems blended, `app` = the band chart `chartsFromStems` returns (docs §12).
