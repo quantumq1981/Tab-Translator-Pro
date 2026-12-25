@@ -23,7 +23,7 @@ const stemCore = () => _stemCore || (_stemCore = import(/* @vite-ignore */ STEM_
  * reads those pages best but costs a little on engraved ones — it can take a bar number for a letter).
  * The page asks for one with opts.style; only the one used is downloaded. See models/chord-ocr/NOTICE. */
 export const CHORD_OCR_MODELS = {
-  printed: { url: new URL("./models/chord-ocr/chord-ocr.onnx", import.meta.url).href, sha256: "88aed1b39da2630984ff3fb8da1728b52b3006674c774ae5c3949e93b3a723a7" },
+  printed: { url: new URL("./models/chord-ocr/chord-ocr.onnx", import.meta.url).href, sha256: "0b1c881fa1be50cbd24aa3be5a0f508ccbbd812233d44b66820e9e2bacaa523b" },
   hand: { url: new URL("./models/chord-ocr/chord-ocr-hand.onnx", import.meta.url).href, sha256: "bf03c7f1d94de7d80b99fd0d86e61009c3da1f22dc6f44261ab6384efd2951e7" },
 };
 export const CHORD_OCR_MODEL = CHORD_OCR_MODELS.printed;

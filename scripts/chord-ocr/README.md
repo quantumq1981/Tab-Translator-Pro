@@ -63,6 +63,7 @@ python synth_extra.py                                                           
 ## Real pages with hand-read truth
 
 ```sh
+node bench_labels.mjs truth/printed-books-crops.json dev <pages dir> chord-ocr.onnx   # printed books: the printed reader's gate
 node bench_page.mjs truth/berklee-if-i-aint-got-you.json chord-ocr.onnx <dir with p-1.png p-2.png>
 node bench_page.mjs truth/hal-leonard-pvg-gone-till-november.json chord-ocr.onnx <dir with h-01.png … h-04.png>
 node bench_page.mjs truth/hal-leonard-guitar-allman-brothers.json chord-ocr.onnx <dir with p-03.png p-05.png p-20.png>

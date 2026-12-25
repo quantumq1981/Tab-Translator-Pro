@@ -308,3 +308,36 @@ hand-copied `D-7` read as `C-7`, printed `Bb7` → `B7` and `Ab7` → `A7`, the 
 - **Trap:** `render.py` with `HARM_FONT=Kalam` silently draws the normal font unless the font is installed for fontconfig (`~/.fonts`); three page sets
   with identical scores is the sign.
 - **Next:** what is left on Django is boxes the layout doesn't cut (~5 %), not reading.
+
+### Printed reader retrained and shipped (2026-12-25)
+
+- **A real printed check, at last:** `truth/printed-books-crops.json` — boxes of six printed books (Beatles, Disney, Dixieland, Cuban, Jazz Fakebook,
+  Bill Evans), every dev and test box checked by eye. `bench_labels.mjs` scores a reader on it. It is the "ordinary printed charts must not get
+  worse" gate for `chord-ocr.onnx`. Its train part is other pages of the same books, so test = unseen pages, not unseen books.
+- **Run p3** (`finetune_real.py 2500` from the 2026-11-15 printed weights): `REAL=0.4 DISTILL=1.0 WEIGHTS=1,2,5,5,3,4,3` over Berklee pp. 120-141 /
+  172-245 / 246-485, Pop Vol. II train blocks, Django train blocks, printed books (agreed), printed books (checked by eye; here the last two are one
+  `train` list). Step 2000 chosen on dev, SHA-256 `0b1c881f…523b`. Test pages read once for it.
+
+| test pages, chord right / precision | before | **now** |
+|---|---|---|
+| **printed books** (39 pages, 1,285 chords) | 94.2 / 92.4 % | **97.3 / 95.9 %** |
+| Real Pop Vol. II, printed reader | 74.1 / 76.2 % | **96.1 / 96.1 %** |
+| Django Fakebook, printed reader | 82.4 / 89.1 % | **91.9 / 95.6 %** |
+| Berklee pp. 40-99, printed reader | 53.4 / 55.3 % | **89.0 / 88.7 %** |
+| Real Pop Vol. II, Auto | 95.7 / 97.4 % | 96.3 / **96.1 %** |
+| Django, Auto | 90.0 / 94.3 % | 91.7 / 95.2 % |
+| Berklee, Auto | 90.9 / 89.9 % | **89.0 / 88.7 %** |
+| rendered printed pages, printed reader, P / R | 97.7 / 97.7 | 97.9 / 97.9 |
+| rendered Kalam / Schoolbell, Auto, P / R | 96.4 / 97.9 · 96.7 / 96.8 | 96.8 / 97.9 · 97.3 / 97.3 |
+| held-out fonts, crops | 96.7 % | 96.7 % |
+
+  (Auto on the books is scored one page at a time, except Berklee: its ten pages as one document.)
+- **The drop: Auto on Berklee, 7 chords of 363.** The printed reader is now sure there, so Auto keeps it instead of asking the hand-copied one
+  (90.9 %). Raising `CHORD_READER_AUTO.minShare` (0.85 → 0.95 or always asking) was tried on dev: ±2 chords everywhere, so the rule stays. The
+  Hand-copied style is still the best one for that book.
+- **Trap 1 — printed style is forgotten first where the print is poor.** Hand-copied boxes alone took the low-resolution Disney scan from 98 to 92 of
+  106 chords after 250 steps while the printed total stood still. Printed boxes in the mix fixed it (106 of 106).
+- **Trap 2 — bar numbers.** A lone number is "not a chord" in the box labels but its digits in the synthetic images. With those crops in, the reader
+  dropped from 92 to 76 % of bar numbers in 500 steps, and the app re-anchors bars on them. `finetune_real.py` now leaves them out by itself. The
+  shipped hand-copied reader was checked: not affected (91.0 → 92.0 %).
+- **Next:** Bill Evans-style type (a small raised suffix, `+7(#9)`, tall diagonal slashes) is the weakest printed book, 221 of 245.
