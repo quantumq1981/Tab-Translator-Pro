@@ -16419,8 +16419,8 @@ function _pdfJazzChordWords(vec, words, f) {
     const near = (x) => acc.filter((g) => !(g.s === "#" && sharpless(x)) && !used.has(g.i) && Math.abs(g.y - w.y) < 0.9 * w.size && g.x > x - 0.15 * w.size && g.x < x + 0.45 * w.size).sort((p, q) => p.x - q.x)[0];
     const take = (g) => { used.add(g.i); mine.push(g); return g.s === "b" ? "b" : "#"; };
     const root = w.parts[0], rs = root.s.match(/^([a-gA-G])(?:\/([a-gA-G]))?$/);
-    // a slash chord in one item ("g/b"): no accidental can be told apart between root and bass, so none is joined
-    let txt = rs[2] ? rs[1].toUpperCase() + "/" + rs[2].toUpperCase() : (() => { const a1 = near(root.x + root.w); return rs[1].toUpperCase() + (a1 ? take(a1) : ""); })();
+    // a slash chord in one item ("d/f"): the accidental printed right after it is the bass's (one on the root would have cut the item in two)
+    let txt = rs[2] ? (() => { const a2 = near(root.x + root.w); return rs[1].toUpperCase() + "/" + rs[2].toUpperCase() + (a2 ? take(a2) : ""); })() : (() => { const a1 = near(root.x + root.w); return rs[1].toUpperCase() + (a1 ? take(a1) : ""); })();
     for (const part of w.parts.slice(1)) {
       const m = part.s.match(/^(.*?)\/([a-g])(.*)$/);
       if (m) { const a2 = near(part.x + part.w); txt += m[1] + "/" + m[2].toUpperCase() + (a2 ? take(a2) : "") + m[3]; continue; }
