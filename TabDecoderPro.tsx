@@ -6007,6 +6007,36 @@ function GuitarTabPanel({ C, useSharp, gtrNotes, gtrOnset, bg, bpb, sections, na
   );
 }
 
+/* Clean up (clean-audio.js → clean-core.js): what was found, the progress, and — once done — compare / undo / save.
+ * Presentational; AudioImport owns the state machine: null · offer · work · clean (nothing to fix) · done. */
+function CleanUpCard({ C, state, stall, playing, heard, canCompare, onClean, onCancel, onDismiss, onHear, onUndo, onSave }) {
+  if (!state) return null;
+  const btn = (on, colour) => ({ ...chip(C), padding: "5px 12px", ...(on ? { borderColor: colour || C.amber, color: colour || C.amber } : { borderColor: C.border, color: C.text }) });
+  const list = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+  const box = (colour, children) => <div data-clean-up={state.at} role={state.at === "work" ? undefined : "status" /* not every percent aloud */} style={{ fontSize: 12, color: C.dim, marginBottom: 12, padding: "8px 12px", background: C.raised, border: `1px solid ${colour}`, borderRadius: 8, lineHeight: 1.6 }}>{children}</div>;
+  const row = { display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 };
+  if (state.at === "offer") return box(C.amber, <>
+    <span><b style={{ color: C.text }}>This recording has {list(state.faults.map((f) => f.text))}.</b> That makes chords and notes harder to read. Cleaning up fixes it and reads the recording again; you can compare and undo.</span>
+    <div style={row}><button onClick={onClean} style={btn(true)}>Clean up</button><button onClick={onDismiss} style={btn(false)}>Not now</button></div>
+  </>);
+  if (state.at === "work") return box(C.amber, <>
+    <span style={{ color: C.amber }}>Cleaning up… {Math.round(100 * (state.p || 0))} %</span>{stall ? <span> · quiet for {stall} s, it may be stuck</span> : null}
+    <div style={row}><button onClick={onCancel} style={btn(false)}>Cancel</button></div>
+  </>);
+  if (state.at === "clean") return box(C.border, <>
+    <span>Nothing to clean up: no mains hum, strong steady noise or clipped peaks found.</span>
+    <div style={row}><button onClick={onDismiss} style={btn(false)}>OK</button></div>
+  </>);
+  return box(C.green, <>
+    <span><b style={{ color: C.green }}>Cleaned up</b> — {list(state.done)}. {state.unread ? "The chart still shows the reading from before." : "Everything here now reads the cleaned recording."}{state.later ? " The tab and voices below were read before; run them again to use it." : ""}</span>
+    <div style={row}>
+      {canCompare && [["clean", "Cleaned"], ["orig", "Original"]].map(([k, lbl]) => { const on = playing && heard === k; return <button key={k} aria-pressed={on} onClick={() => onHear(k)} style={btn(on, C.green)}>{on ? "■" : "▶"} {lbl}</button>; })}
+      <button onClick={onUndo} style={btn(false)}>Use the original</button>
+      <button onClick={onSave} style={btn(false)}>⬇ Cleaned WAV</button>
+    </div>
+  </>);
+}
+
 function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, scanLinkAsk, stemsAsk, onLoaded }) {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -6080,6 +6110,14 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
   // a scanned sheet's chords arrive "reviewed" (they are the sheet's), but they are not edits: only a pick that changed one is —
   // counting them held every Sheet re-link (Chords follow, the ◀ beat ▶ nudge) behind "removes your 35 chord edits"
   const chordEdits = Object.keys(overrides || {}).length + raw.filter((e) => e && e.reviewed && !(e.fromSheet && e.symbol === e.sheetSymbol)).length + cuts;
+  /* Clean up: the cleaned recording REPLACES the loaded one (ref.audioBuf) for everything that reads or plays it; the original
+   * stays in ref.before for Compare / Use the original. On a phone that copy is dropped when a split starts (memory) and
+   * decoded again from ref.file if it is asked for. */
+  const [cleanUp, setCleanUp] = useState(null);        // null | { at: "offer"|"work"|"clean"|"done", faults, done, p, later }
+  const [cleanStall, setCleanStall] = useState(0);
+  const [heard, setHeard] = useState("clean");         // which version ▶ plays: "clean" (= the recording in use) | "orig"
+  const [hasBefore, setHasBefore] = useState(false);
+  const cleanSeen = useRef(null);                      // the buffer already checked (or produced) — never offered twice
   const guardRead = (label, go) => { if (!chordEdits) { go(); return; } setPendingRead({ label, go, stale: false }); };
   const holdRead = (label, go) => { if (!chordEdits) { go(); return; } setPendingRead({ label, go, stale: true }); };
   const [dur, setDur] = useState(0);
@@ -6117,6 +6155,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
   };
   const run = (ds, sr, k) => {
     setPendingRead(null); setCuts(0);
+    setCleanUp((c) => (c && c.unread ? { ...c, unread: false } : c));
     if (k === "drums") { runDrums(); return; }
     setBusy(true); setErr("");
     // recoverGaps: re-read the spans the main pass left unlabelled at a lower threshold
@@ -6167,7 +6206,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
   };
 
   const loadSeq = useRef(0); // m7: each new file/capture supersedes any decode still in flight
-  const resetFor = (label) => { ++loadSeq.current; setErr(""); setName(label); setLinkRes(null); setSongKey(""); readRef.current = { ...readRef.current, songKey: "" }; setBusy(true); setRaw([]); setTracked(null); bg.reset(); setOverrides({}); setAb(null); setMlNotes(null); setGtrNotes(null); setDrumRes(null); setDrumLike(null); setVoiceIdx(0); setSections([]); ref.current.mlRaw = null; stopPlay(); };
+  const resetFor = (label) => { ++loadSeq.current; cancelCleanUp(); setCleanUp(null); setHasBefore(false); setHeard("clean"); setErr(""); setName(label); setLinkRes(null); setSongKey(""); readRef.current = { ...readRef.current, songKey: "" }; setBusy(true); setRaw([]); setTracked(null); bg.reset(); setOverrides({}); setAb(null); setMlNotes(null); setGtrNotes(null); setDrumRes(null); setDrumLike(null); setVoiceIdx(0); setSections([]); ref.current.mlRaw = null; stopPlay(); };
   const onFile = async (e) => {
     const f = e.target.files && e.target.files[0]; if (!f) return;
     resetFor(f.name);
@@ -6183,7 +6222,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
       // a file named like a drum stem ("Song - Drums.mp3", Demucs' "drums.wav") opens in 🥁 Drums
       const asDrums = stemRoleFromName(f.name) === "drums";
       if (asDrums) setKind("drums");
-      await loadBuffer(audioBuf, asDrums ? "drums" : null, seq);
+      await loadBuffer(audioBuf, asDrums ? "drums" : null, seq, f);
     } catch (_) { if (seq === loadSeq.current) { setErr("Couldn't decode audio from that file — try an audio file, or a video that has an audio track."); setBusy(false); } }
   };
   // a library project (WO-6) handed in: the same path as a picked file
@@ -6194,7 +6233,12 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
     const seq = loadSeq.current;
     try { await loadBuffer(audioBuf, null, seq); } catch (_) { if (seq === loadSeq.current) { setErr("Couldn't analyse that recording."); setBusy(false); } }
   };
-  const loadBuffer = async (audioBuf, kOverride, seq) => {
+  const loadBuffer = async (audioBuf, kOverride, seq, file) => {
+    if (!(await installBuffer(audioBuf, seq, { file: file || null }))) return;
+    prepare(isolate, kOverride || kind);
+  };
+  /* Make `audioBuf` the recording everything reads and plays → true, or false when a newer load took over meanwhile. */
+  const installBuffer = async (audioBuf, seq, extra) => {
     const chs = audioBuf.numberOfChannels;
     const factor = Math.max(1, Math.floor(audioBuf.sampleRate / TARGET));
     const sr = audioBuf.sampleRate / factor;
@@ -6204,25 +6248,104 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
     const l = audioBuf.getChannelData(0);
     const L16 = await resampleOffThread(l, audioBuf.sampleRate, sr);
     const R16 = chs >= 2 ? await resampleOffThread(audioBuf.getChannelData(1), audioBuf.sampleRate, sr) : L16;
-    if (seq != null && seq !== loadSeq.current) return;
+    if (seq != null && seq !== loadSeq.current) return false;
     const mono = new Float32Array(L16.length);
     for (let i = 0; i < L16.length; i++) mono[i] = (L16[i] + R16[i]) / 2;
-    ref.current = { audioBuf, L16, R16, mono, sr, stereo: chs >= 2 };
+    stopPlay();
+    ref.current = { audioBuf, L16, R16, mono, cur: mono, sr, stereo: chs >= 2, ...extra };
     setDur(audioBuf.duration);
     setPeaks(waveformPeaks(mono, 200));
-    prepare(isolate, kOverride || kind);
+    return true;
+  };
+
+  /* ---- CLEAN UP (hum, steady noise, clipped peaks, channel faults) ----
+   * After a recording was read, a quick look at its 16 kHz copy; only faults that cost reading accuracy are offered. */
+  const cleanApi = () => (typeof window !== "undefined" && window.TTP_CLEAN) || null;
+  const cancelCleanUp = () => { try { const a = cleanApi(); if (a) a.cancel(); } catch (_) {} };
+  useEffect(() => () => cancelCleanUp(), []);
+  useEffect(() => {
+    const s = ref.current, a = cleanApi();
+    if (busy || !a || !s.audioBuf || !s.cur || kind === "drums" || cleanSeen.current === s.audioBuf) return;
+    const buf = s.audioBuf; cleanSeen.current = buf;
+    a.check(s.stereo ? [s.L16, s.R16] : [s.L16], s.sr)
+      .then((r) => { if (ref.current.audioBuf === buf && r.offer) setCleanUp((c) => c || { at: "offer", faults: r.faults.filter((f) => f.reading) }); })
+      .catch(() => { /* a check is a convenience: no offer */ });
+  }, [busy, kind]);
+  /* The recording changed under the chart: read it again, or — with chord edits on the chart — ask first (holdRead). Through
+   * a ref: a cleanup finishes many renders after the tap, and must see the settings and edits as they are then. */
+  const rereadRef = useRef(null);
+  rereadRef.current = (label) => {
+    if (chordEdits) { setCleanUp((c) => (c && c.at === "done" ? { ...c, unread: true } : c)); setCur(isolate, kind).then(() => setBusy(false)); }
+    holdRead(label, () => { setOverrides({}); prepare(isolate, kind); });
+  };
+  const runCleanUp = async () => {
+    const s = ref.current, a = cleanApi(); if (!s.audioBuf) return;
+    if (!a) { setErr("Clean up isn't loaded yet — try again in a moment."); return; }
+    const seq = loadSeq.current, buf = s.audioBuf, chs = Math.min(2, buf.numberOfChannels);
+    setErr(""); setCleanStall(0); setBusy(true); setCleanUp({ at: "work", p: 0 });
+    let read = null;
+    try {
+      _releaseEngineWorker();                          // its heap isn't held while the cleanup runs
+      const r = await a.clean(Array.from({ length: chs }, (_, c) => buf.getChannelData(c)), buf.sampleRate, { onProgress: (p) => { if (seq === loadSeq.current) setCleanUp((c) => (c && c.at === "work" ? { at: "work", p } : c)); }, onStall: setCleanStall });
+      if (seq !== loadSeq.current) return;
+      if (!r.changed) setCleanUp({ at: "clean" });
+      else {
+        const out = new AudioBuffer({ length: buf.length, numberOfChannels: chs, sampleRate: buf.sampleRate });
+        for (let i = 0; i < chs; i++) { out.copyToChannel(r.channels[i], i); r.channels[i] = null; }   // let each go as it is copied: 20 MB a minute of stereo
+        cleanSeen.current = out;
+        if (!(await installBuffer(out, seq, { file: s.file, before: buf, beats: s.beats, beatBpm: s.beatBpm, mlRaw: s.mlRaw }))) return;
+        setHasBefore(true); setHeard("clean"); setAb(null);
+        setCleanUp({ at: "done", done: r.done, later: !!(gtrNotes || mlNotes) });
+        read = "The recording was cleaned up";
+      }
+    } catch (e) {
+      if (seq !== loadSeq.current) return;
+      setCleanUp(null); if (!isCancelled(e)) setErr("Cleaning up failed: " + ((e && e.message) || e) + ". The recording is unchanged.");
+    }
+    setCleanStall(0); setBusy(false);
+    if (read) rereadRef.current(read);
+  };
+  const undoCleanUp = async () => {
+    const s = ref.current, seq = loadSeq.current; setErr(""); setBusy(true);
+    try {
+      const orig = s.before || (s.file ? await decodeAudioBytes(await s.file.arrayBuffer()) : null);
+      if (seq !== loadSeq.current) return;
+      if (!orig) throw new Error("the original is no longer here");
+      cleanSeen.current = orig;                        // undone on purpose: don't offer it again
+      if (!(await installBuffer(orig, seq, { file: s.file, beats: s.beats, beatBpm: s.beatBpm, mlRaw: s.mlRaw }))) return;
+      setHasBefore(false); setHeard("clean"); setAb(null); setCleanUp(null); setBusy(false);
+      rereadRef.current("The original recording is back");
+    } catch (e) { if (seq === loadSeq.current) { setBusy(false); setErr("Couldn't bring the original back: " + ((e && e.message) || e) + ". Open the file again."); } }
+  };
+  /* what a split reads; on a phone the kept original makes room for it (it can be decoded again from the file) */
+  const sourceForSplit = () => {
+    const s = ref.current;
+    if (s.before && s.file && typeof window !== "undefined" && window.TTP_STEM_COMPACT_DEFAULT) { if (heard === "orig") stopPlay(); s.before = null; setHasBefore(false); setHeard("clean"); }
+    return s.audioBuf || null;
+  };
+  const saveCleaned = () => {
+    const b = ref.current.audioBuf; if (!b) return;
+    try {
+      const url = URL.createObjectURL(new Blob([encodeWav16(Array.from({ length: b.numberOfChannels }, (_, c) => b.getChannelData(c)), b.sampleRate)], { type: "audio/wav" })), el = document.createElement("a");
+      el.href = url; el.download = `${(name || "recording").replace(/\.[^.]+$/, "").replace(/[^\w.-]+/g, "_")}-cleaned.wav`;
+      document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+    } catch (e) { setErr("Saving failed: " + ((e && e.message) || e)); }
   };
 
   // Build the analysis buffer (center-extracted vocals when isolate is on + the file is
   // stereo, else the plain mono downmix), cache it, then run the recogniser on it.
-  const prepare = async (iso, k) => {
+  const setCur = async (iso, k) => {
     const s = ref.current; if (!s.mono) return;
     if (iso && s.stereo && k !== "drums") {
       setBusy(true); setErr("");
       try { s.cur = await extractCenterOffThread(s.L16, s.R16, s.sr, { minFreq: 100 }); }
       catch (_) { s.cur = s.mono; }
     } else s.cur = s.mono;
-    run(s.cur, s.sr, k);
+  };
+  const prepare = async (iso, k) => {
+    const s = ref.current; if (!s.mono) return;
+    await setCur(iso, k);
+    if (ref.current === s) run(s.cur, s.sr, k);     // (a newer recording is read by its own load)
   };
   /* 📎 Link / unlink a score. Choosing one before the recording is fine — the analysis picks it up. */
   const relink = () => { const s = ref.current; setOverrides({}); if (s.cur && kind === "chords") run(s.cur, s.sr, kind); };
@@ -6460,21 +6583,26 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
    * stem at that second, so checking "is this really where the chorus starts" is one
    * tap instead of scrubbing. A BufferSource can't seek, so a seek is a fresh source
    * started at the offset, with the clock rebased by it. */
-  const play = (offset) => {
+  const play = (offset, version = "clean") => {
     const s = ref.current; if (!s.audioBuf) return;
+    const buf = version === "orig" && s.before ? s.before : s.audioBuf;   // same length, sample-aligned
+    setHeard(version);
     const seeking = typeof offset === "number";
     if (playing && !seeking) { stopPlay(); return; }
     if (playing) stopPlay();
-    const at = Math.max(0, Math.min(s.audioBuf.duration - 0.05, seeking ? offset : 0));
+    const at = Math.max(0, Math.min(buf.duration - 0.05, seeking ? offset : 0));
     try {
       const ctx = openPlaybackContext(); if (!ctx) return;
-      const src = ctx.createBufferSource(); src.buffer = s.audioBuf; src.connect(ctx.destination);
+      const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
       src.onended = () => { if (ref.current.src === src) stopPlay(); };
       src.start(0, at); s.ctx = ctx; s.src = src; s.startedAt = ctx.currentTime - at; setPlaying(true); setPos(at);
-      const loop = () => { const t = ctx.currentTime - s.startedAt; setPos(t); if (t <= s.audioBuf.duration) s.raf = requestAnimationFrame(loop); };
+      const loop = () => { const t = ctx.currentTime - s.startedAt; setPos(t); if (t <= buf.duration) s.raf = requestAnimationFrame(loop); };
       s.raf = requestAnimationFrame(loop);
     } catch (_) { setErr("Playback failed."); stopPlay(); }
   };
+
+  /* Compare: ▶ Cleaned / ▶ Original from the same spot; tapping the one that plays stops it. */
+  const hearVersion = (v) => { if (playing && heard === v) { stopPlay(); return; } play(pos < dur - 0.5 ? pos : 0, v); };
 
   /* ---- SONG STRUCTURE (sections) ------------------------------------------
    * Detected from the audio (engine `detectSections`: beat-sync chroma + timbre →
@@ -6602,16 +6730,21 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
           style={{ ...chip(C), padding: "5px 10px", borderColor: gtrNotes && gtrNotes.length ? C.green : C.border, color: gtrNotes && gtrNotes.length ? C.green : C.dim }}>🎸 Guitar → Tab (ML)</button>}
         {ref.current.stereo && kind !== "drums" && <button onClick={runAB} disabled={busy || ab === "busy"} title="does isolating the center actually clean up THIS file's harmony? compares chroma clarity of the mix vs. the isolated center"
           style={{ ...chip(C), padding: "5px 10px", borderColor: C.border, color: C.dim }}>{ab === "busy" ? "measuring…" : "⚖ A/B clarity"}</button>}
+        {hasFile && !(cleanUp && cleanUp.at !== "offer") && <button onClick={runCleanUp} disabled={busy} title="remove mains hum, strong steady noise, clipped peaks and channel faults, then read the recording again — tone and level stay as they are, and you can compare and undo"
+          style={{ ...chip(C), padding: "5px 10px", borderColor: C.border, color: C.dim }}>Clean up</button>}
         {name && <span style={{ fontSize: TYPE.xs, color: C.dim, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 180 }}>{name}{dur ? ` · ${fmt(dur)}` : ""}</span>}
       </div>
 
       <HowItWorks C={C} folded>
-        Upload a <b>clean, isolated instrument stem</b> (one guitar / piano / bass) — an <b>audio file</b> (MP3/M4A/WAV) <b>or a video</b> (MP4/MOV; the audio track is extracted). Decoded + analysed entirely on your device; nothing is uploaded. Chordal stems → a chord chart (export / send to Pro); a single-note stem (bass/lead) → notes; a <b>drum</b> recording → <b>🥁 Drums</b> (a groove chart + drum MIDI / notation — no chords). For a <b>full stereo mix</b>, tap <b>🎤 Isolate vocals</b> to center-extract the vocal (where lead + backing harmony usually sit) before charting — the zero-download karaoke trick.
+        Upload a <b>clean, isolated instrument stem</b> (one guitar / piano / bass) — an <b>audio file</b> (MP3/M4A/WAV) <b>or a video</b> (MP4/MOV; the audio track is extracted). Decoded + analysed entirely on your device; nothing is uploaded. <b>Clean up</b> removes mains hum, strong steady noise and clipped peaks first (offered by itself when hum is loud enough to spoil the reading). Chordal stems → a chord chart (export / send to Pro); a single-note stem (bass/lead) → notes; a <b>drum</b> recording → <b>🥁 Drums</b> (a groove chart + drum MIDI / notation — no chords). For a <b>full stereo mix</b>, tap <b>🎤 Isolate vocals</b> to center-extract the vocal (where lead + backing harmony usually sit) before charting — the zero-download karaoke trick.
         <br />No file? <b>🖥 Capture a tab</b> records a song playing in another browser tab (desktop Chrome/Edge — tick “Share tab audio”), or <b>🎙 Record</b> from the mic. Have a <b>full mix</b>? <b>✂ Split this mix into stems</b> below charts every instrument.
         <br /><span style={{ color: C.dim }}>Already have real stems? A <b>ListenHub / Mureka</b> <code>listenhub music stem --audio song.mp3</code> split (per-instrument stems) drops straight in here — that separated stem is the cleanest possible input. <b>⚖ A/B clarity</b> tells you whether the separation actually helped before you commit to charting it.</span>
       </HowItWorks>
-      {busy && <div style={{ fontSize: 13, color: C.amber, marginBottom: 12 }}>{kind === "drums" ? `⏳ Reading the drums…${drumProg && drumProg.total ? ` ${Math.round((100 * drumProg.done) / drumProg.total)}%` : ""}` : gtrProg ? `⏳ Transcribing guitar… ${gtrProg.total ? `${gtrProg.done}/${gtrProg.total} × 10 s` : "loading the model"}` : mlProg != null ? `⏳ Reading the notes… ${mlProg > 0 ? `${Math.round(100 * mlProg)}%` : "loading the model"}` : "⏳ Analyzing… (FFT over the whole stem)"}{kind === "drums" && drumML ? <JobCancel C={C} model={window.TTP_DRUM_MODEL} stall={jobStall} label="the drum model" /> : gtrProg ? <JobCancel C={C} model={window.TTP_GUITAR_MODEL} stall={jobStall} label="the guitar model" /> : mlProg != null ? <JobCancel C={C} model={window.TTP_NOTE_MODEL} stall={jobStall} label="the note model" /> : null}</div>}
+      {busy && !(cleanUp && cleanUp.at === "work") && <div style={{ fontSize: 13, color: C.amber, marginBottom: 12 }}>{kind === "drums" ? `⏳ Reading the drums…${drumProg && drumProg.total ? ` ${Math.round((100 * drumProg.done) / drumProg.total)}%` : ""}` : gtrProg ? `⏳ Transcribing guitar… ${gtrProg.total ? `${gtrProg.done}/${gtrProg.total} × 10 s` : "loading the model"}` : mlProg != null ? `⏳ Reading the notes… ${mlProg > 0 ? `${Math.round(100 * mlProg)}%` : "loading the model"}` : "⏳ Analyzing… (FFT over the whole stem)"}{kind === "drums" && drumML ? <JobCancel C={C} model={window.TTP_DRUM_MODEL} stall={jobStall} label="the drum model" /> : gtrProg ? <JobCancel C={C} model={window.TTP_GUITAR_MODEL} stall={jobStall} label="the guitar model" /> : mlProg != null ? <JobCancel C={C} model={window.TTP_NOTE_MODEL} stall={jobStall} label="the note model" /> : null}</div>}
       {err && <div style={{ fontSize: 12, color: C.red, marginBottom: 12 }}>{err}</div>}
+
+      <CleanUpCard C={C} state={cleanUp} stall={cleanStall} playing={playing} heard={heard} canCompare={hasBefore}
+        onClean={runCleanUp} onCancel={cancelCleanUp} onDismiss={() => setCleanUp(null)} onHear={hearVersion} onUndo={undoCleanUp} onSave={saveCleaned} />
 
       {/* 🥁 the recording sounds like drums: offer the drum reader (the chord decoder names drums' pitch as chords) */}
       {kind === "chords" && !busy && drumLike != null && drumLike >= 0.6 && (
@@ -6794,7 +6927,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
         getAudio={() => (ref.current.mono ? { samples: ref.current.mono, sr: ref.current.sr } : null)} getBuffer={() => ref.current.audioBuf || null} />
 
       {/* STEMS → split a full mix (or import stems) → a chart per instrument */}
-      <StemsPanel C={C} useSharp={useSharp} vocab={vocab} setVocab={setVocab} sixNine={sixNine} setSixNine={setSixNine} reading={chordReadingOpts(songKey, keyUse, changes)} getSource={() => ref.current.audioBuf || null} sourceName={name} fmt={fmt} loading={busy}
+      <StemsPanel C={C} useSharp={useSharp} vocab={vocab} setVocab={setVocab} sixNine={sixNine} setSixNine={setSixNine} reading={chordReadingOpts(songKey, keyUse, changes)} getSource={sourceForSplit} sourceName={name} fmt={fmt} loading={busy}
         link={linked} linkParts={linkFile ? linkFile.parts : null} linkName={linkFile ? linkFile.name : ""} onVocals={setStemVocals} linkFollow={linkFollow} setLinkFollow={setLinkFollow} onSeek={(t) => play(Math.max(0, t - 0.5))} stemsAsk={stemsAsk} />
 
       {/* SONG STRUCTURE → detected + editable, applied to the chart below */}

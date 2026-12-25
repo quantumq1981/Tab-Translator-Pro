@@ -110,9 +110,10 @@ Each step ships alone. Steps 1–4 use no Demucs weights in TTP.
    mentions it until decision 1 below is made. No envelope is needed: the files are the contract, pinned by `tests/app-stems.mjs` here
    and `apps/web/test/tab-translator-contract.test.ts` there. On iOS an app on the Home Screen has its own storage, so both must be
    opened in Safari.
-3. **Clean up before reading.** Bundle the Extractor's `enhance` engine (pure TypeScript, no dependencies, the owner's code) as a
-   pinned vendor file. The Audio panel shows a finding ("Mains hum found · Clean up") and an A/B. Only the light plan; never automatic
-   until checked on real recordings. Mastering stays in the Extractor, one link away. *Medium.*
+3. **Clean up before reading.** ✅ Built 2026-12-25: `docs/CLEAN-UP.md`. The Extractor's `enhance` engine is vendored (light plan only) behind a
+   **Clean up** button in the Audio panel; the page offers it by itself for loud hum, loud steady noise or cancelling channels, with compare
+   and undo, and never cleans without a tap. The engine's hum detector was rebuilt on the way (it heard hum in clean guitars), and noise is now
+   measured without quiet gaps. Mastering stays in the Extractor.
 4. **Splits that survive.** Save the song and each finished block to disk, resume after a lock, a call or a killed tab, and keep the
    last split between visits. Port `resume.ts`, `stem-wav-sink.ts` and `disk-run.ts` around SCNet. Needs iPhone and old-iPad checks
    (Safari < 26 can only write these files from a worker). *Large; the biggest reliability gain.*

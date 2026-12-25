@@ -1,0 +1,38 @@
+Cleanup engine (hum, noise, clipping, rumble, channel faults) of the Stem Splitter app
+https://github.com/quantumq1981/Guitar-Piano-Audio-Stem-Extract · packages/core/src · commit 4091f4752f5ca6bf72ea842939f85cc7de7c58a5
+Written by scripts/vendor_enhance.mjs: TypeScript annotations stripped, nothing else changed. Do not edit here — change it
+there, commit, and run the script again. No model is involved, and no part of that app's separation model is used.
+SHA-256 (checked by npm test):
+  index.js               131de7595fd0c7d581aeadb8d1ccf1c231060f0395aba0f89007f64904510477
+  enhance/analyze.js     b478ed9d5fca922c0d8d661347c8248ebd48639c15f2b970b2e9a838f895f0ed
+  enhance/biquad.js      39f0a3ab57fb721d31e0d9b601b070515eb39a3d060b89dc4e0edd8326b14ee8
+  enhance/declip.js      9f758d2623ecb9eff6f494e0863e8f6fccf81bb581b5871164f387a90b68753a
+  enhance/deess.js       b06cc025805419b4c8f770039d92d87684a11e0ccd07479c906bc4fede6b9151
+  enhance/hum.js         1274c70e86841dc47f4d2aa1e47581c6ad3853e1ce43aaea5905b8f6d37188b4
+  enhance/plan.js        451170bbd6b86752b183398438c40aa3425f41f60d478c05a6bc1fd2173a8a9e
+  enhance/render.js      7ee40d0e674085e5aa7471f8ecd0783253e45fac6b3d4793c19e67f9b2e71f83
+  dsp/fft.js             fa21bb6ad10eb13b449dea3788d6daa8cb8528e422f2a5f73b9950a7531eccef
+  dsp/loudness.js        3458ee01add8193a34f9b1404a666ddbf720e9140e84d0cc2bb19e0491f84490
+  dsp/true-peak.js       ebef5b24f96bbd6e1b0c27aabdca55eee6d42c65b51a2476b16088ec59621ff1
+
+MIT License
+
+Copyright (c) 2026 ZembaMusic Co
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

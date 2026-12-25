@@ -24,7 +24,8 @@ export const repo = path.resolve(here, "../..");
 export async function loadEngine(srcPath = path.join(repo, "engine.tsx")) {
   if (!globalThis.DOMParser) globalThis.DOMParser = (await import("@xmldom/xmldom")).DOMParser;
   const tmp = path.join(here, `.engine-${path.basename(srcPath, ".tsx")}.mjs`);
-  fs.writeFileSync(tmp, fs.readFileSync(srcPath, "utf8"));
+  // written aside and renamed: benches run several processes at once, and one must never import another's half-written copy
+  fs.writeFileSync(`${tmp}.${process.pid}`, fs.readFileSync(srcPath, "utf8")); fs.renameSync(`${tmp}.${process.pid}`, tmp);
   return import(tmp + "?t=" + Date.now());
 }
 

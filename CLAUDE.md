@@ -4922,7 +4922,7 @@ Read `docs/STEM-SPLITTER-COMPARISON-2026-12-25.md` before touching the splitter;
 
 ## Guitar → Tab from a separated track + the Stem Splitter app's tracks (2026-12-25)
 
-Steps 1 and 2 of that plan (owner's go-ahead 2026-12-25). Steps 3 (light cleanup before reading) and 4 (splits that survive) are next, not built.
+Steps 1 and 2 of that plan (owner's go-ahead 2026-12-25). Step 3 is built ("Clean up", below); step 4 (splits that survive) is next, not built.
 - **`GuitarTabPanel`** (TabDecoderPro.tsx) = the ONE tab chart: tuning, capo, techniques, linked score, Check by ear. Used by the Audio panel
   (loaded file) and `StemsPanel` (a track). It renders outside the stems' charts block so a re-chart can't drop its edits; `hidden` keeps its state.
 - **Which track:** `guitarTabSource(stems)` (engine, pure): the guitar track alone when it holds ≥ 55 % of guitar + piano + other energy, else that
@@ -4939,3 +4939,18 @@ Steps 1 and 2 of that plan (owner's go-ahead 2026-12-25). Steps 3 (light cleanup
   `bench/deployed-e2e.mjs` repaired (its menu clicks predated the four places).
 - **`tab-view.js` draws one score at a time** (`createTexQueue`): alphaTab matches a finished drawing's bar positions to the score held THEN, so a shorter tab
   loaded mid-drawing threw "undefined (reading 'voices')". A new tab waits for `postRenderFinished`; only the newest waits.
+
+## Clean up — hum, noise and damage removed before reading (2026-12-25)
+
+Step 3 of the splitter plan (owner's go-ahead 2026-12-25). Tables, method, limits: **`docs/CLEAN-UP.md`**. Audio panel only.
+- **`clean-core.js`** (pure) decides what is found, offered and fixed; `clean-worker.js` / `clean-audio.js` (`window.TTP_CLEAN`) run it; the engine is the Stem
+  Splitter app's, vendored in `vendor/stemsplit-enhance-<id>/`. **Never edit the vendored files**: change them there, commit, run `node scripts/vendor_enhance.mjs`.
+- **Offered by itself only for faults that cost accuracy** (hum or steady noise within 15 dB of the music, cancelling channels); never cleaned without a tap. 0 false
+  offers on 81 unseen clean recordings. Held-out reading: hum 6 dB under, chords 45.6 → 62.0 majmin; loud room noise, guitar notes 75.2 → 81.8; clean ones unchanged.
+- **`steadyNoise` works without quiet gaps** (percentiles over time per frequency). Two conditions, both needed: spread ≤ 6 dB (music moves) AND roughness ≤ 5 dB
+  below 400 Hz (a held organ chord or pad is steady too, but peaky). Don't drop either; don't raise the noise estimate back to P20 (it eats music).
+- **The cleaned AudioBuffer replaces `ref.current.audioBuf`** through `installBuffer`, so every reader and player uses it; the original waits in `ref.current.before`
+  (dropped on a phone when a split starts, decoded again from `ref.current.file`). A finished cleanup calls `rereadRef`: with chord edits on the chart it asks first.
+- Test signals must not be perfectly periodic (a repeating pattern is a comb of exact lines, 50 / 60 Hz among them).
+- Memory: a 4-minute song peaks at 723 MB while cleaning, under its own first reading (775; dev page, headless Chromium). No real phone and no real hummy home recording tested yet.
+- Tests: `tests/clean-audio.mjs` (in `npm test`), `bench/cleanup-e2e.mjs`, `bench/cleanup/`. `loadEngine` in the benches now writes its copy atomically (parallel runs read half files).
