@@ -1,5 +1,5 @@
 /* Score ↔ recording link benchmark.
- *   node bench/scorelink.mjs [--split dev|test] [--conds clean,noise,bleed] [--sec 60] [--weights 0.3,1,2] [--form 0] [--quick 1]
+ *   node bench/scorelink.mjs [--split dev|test] [--conds clean,noise,bleed] [--sec 60] [--weights 0.3,1,2] [--form 0] [--quick 1] [--net 1 = with the chord model's evidence]
  *
  * Each corpus comp part is rendered (lib.renderPart) with a TEMPO WARP the score does not know
  * about (±6 % sine over 12 bars, one bar 20 % slower — rubato), as a 60 s excerpt starting at the
@@ -20,6 +20,7 @@ const cacheDir = path.join(L.here, ".cache-link"); fs.mkdirSync(cacheDir, { recu
 const CONDS = (args.conds || "clean,noise,bleed").split(",");
 const SEC = +(args.sec || 60);
 const WEIGHTS = (args.weights || "0.3").split(",").map(Number);   // 0.3 = Balanced, the app default (docs quote this)
+const netRun = args.net ? await L.chordNetRunner() : null;
 const SONGS = L.CORPUS.map((c, i) => [...c, i]).filter(([, , , i]) => !args.split || args.split === "all" || L.splitOf(i) === args.split).slice(0, +(args.songs || 99));
 
 function warped(score) {
@@ -103,7 +104,7 @@ for (const cond of CONDS) for (const [file, part, inst, ci] of SONGS) {
   const fullScore = it.score;
   it.score = sub(it.score);
   const fr = eng.nnlsChromagram(ds, sr0, {});
-  const base = { vocabulary: "chart", _frames: fr, tempo: it.score.tempo, unroll: false, ...(args.form === "0" ? { form: false } : {}) };   // the renderer plays bars as written
+  const base = { vocabulary: "chart", _frames: fr, tempo: it.score.tempo, unroll: false, ...(netRun ? { chordModel: await eng.chordModelFromAudio(ds, sr0, netRun) } : {}), ...(args.form === "0" ? { form: false } : {}) };   // the renderer plays bars as written
   const run = (k, f) => { const r = f(); add(`${k}|${cond}`, L.score(gt, r.events || [], eng.QUALITIES, total)); return r; };
   run("audio", () => eng.analyzeAudioChordsV2(ds, sr0, base));
   const bars = (lk) => {           // alignment error at bar lines inside the excerpt (bar index = written order; corpus parts have repeats unrolled? use sourceBar)
@@ -172,7 +173,7 @@ for (const cond of CONDS) for (const [file, part, inst, ci] of SONGS) {
   process.stderr.write(`${cond} ${file} [${part}] link ${tp.link && tp.link.ok ? tp.link.transpose : "x"}\n`);
 }
 const pct = (x) => (100 * x).toFixed(1).padStart(5);
-console.log(`\nsplit=${args.split || "all"} songs=${SONGS.length} conds=${CONDS.join(",")}`);
+console.log(`\n${args.net ? "with" : "without"} the chord model · split=${args.split || "all"} songs=${SONGS.length} conds=${CONDS.join(",")}`);
 console.log("variant".padEnd(22) + metrics.map((m) => m.padStart(9)).join(""));
 const keys = Object.keys(agg);
 const variants = [...new Set(keys.map((k) => k.split("|")[0]))];

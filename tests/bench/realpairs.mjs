@@ -16,7 +16,7 @@
  *  - only the stretch of the recording the link covers is scored.
  * The gate (match, margin over the best wrong key) is applied to link numbers alone, before any decoder score is read.
  * Split by song (songSplits). Audio decoded with ffmpeg. */
-import fs from "node:fs"; import path from "node:path"; import { execFileSync, spawn } from "node:child_process"; import { createRequire } from "node:module";
+import fs from "node:fs"; import path from "node:path"; import { execFileSync, spawn } from "node:child_process";
 import * as L from "./lib.mjs";
 const arg = (k, d) => { const i = process.argv.indexOf("--" + k); return i < 0 ? d : process.argv[i + 1] && !process.argv[i + 1].startsWith("--") ? process.argv[i + 1] : true; };
 const DIR = arg("dir"); if (!DIR) { console.error("--dir <folder with audio/ and charts/> is required"); process.exit(2); }
@@ -32,21 +32,8 @@ const linkFile = (i) => path.join(CACHE, `link-${i}.json`), decFile = (i, v) => 
 if (arg("worker") !== undefined) {
   const [k, n] = String(arg("worker")).split("/").map(Number), own = path.join(CACHE, `w${k}.tsx`);   // loadEngine writes one file per source name: a copy per worker, or they race
   fs.copyFileSync(path.join(L.repo, "engine.tsx"), own); const E = await L.loadEngine(own); fs.unlinkSync(path.join(L.here, `.engine-w${k}.mjs`)); fs.unlinkSync(own);
-  const pdfjs = createRequire(path.join(L.here, "../package.json"))("pdfjs-dist/legacy/build/pdf.js");
   const pcmOf = (f) => { const raw = execFileSync("ffmpeg", ["-v", "error", "-i", f, "-ac", "1", "-ar", "16000", "-f", "f32le", "-"], { maxBuffer: 1 << 30 }); return new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength)); };
-  const readChart = async (f) => {
-    const doc = await pdfjs.getDocument({ data: new Uint8Array(fs.readFileSync(f)), verbosity: 0 }).promise, vecs = [];
-    for (let p = 1; p <= doc.numPages; p++) { const g = await doc.getPage(p); vecs.push(E.pdfPageVectors(await g.getTextContent(), g.getViewport({ scale: 1 }), await g.getOperatorList(), pdfjs.OPS)); }
-    const r = E.pdfChordPages(vecs); if (!r.ok) return null;
-    return { score: E.chordPageScore(r.pages, { title: r.title, tempo: r.tempo }), tempo: r.tempo, chords: r.pages.reduce((a, p) => a + p.reads.filter(Boolean).length, 0) };
-  };
-  const vocabName = (sym) => {                                          // a written chord → its Pro-vocabulary name
-    if (!sym || sym === "—") return null;
-    const w = E.chordFromWritten(sym); if (!w || !w.parsed) return null;
-    const p = w.parsed, pcs = [...new Set([...p.formula.tones.map((t) => (p.rootPc + t.semi) % 12), ...(p.bassPc != null ? [p.bassPc] : [])])].sort((a, b) => a - b);
-    const r = E.recognise(pcs, E.makeMask(pcs), p.bassPc != null ? p.bassPc : p.rootPc, { vocabulary: "chart" });
-    return r && r.best ? L.relabelForVocabulary(E, E.NOTE_SHARP[r.best.root] + r.best.quality.suffix + (r.isSlash ? "/" + E.NOTE_SHARP[p.bassPc != null ? p.bassPc : p.rootPc] : ""), "chart") : null;
-  };
+  const readChart = (f) => L.bandChart(E, f), vocabName = (sym) => L.chartVocabName(E, sym);
   for (let i = k; i < PAIRS.length; i += n) {
     const P = PAIRS[i], needLink = !fs.existsSync(linkFile(i)), need = arg("links") ? [] : names.filter((v) => !fs.existsSync(decFile(i, v)) && (!v.startsWith("split") || fs.existsSync(stemFile(i, "vocals"))));
     if (!needLink && !need.length) continue;
