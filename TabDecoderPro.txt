@@ -6789,13 +6789,13 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
           </div>
           {beatInfo && beatInfo.fullRecord && (
             <div style={{ fontSize: TYPE.xs, color: C.textDim, border: `1px solid ${C.border}`, borderRadius: 8, padding: "7px 10px", marginBottom: 8, lineHeight: 1.6 }}>
-              <b>Read as a full record</b> (bass and drums in the mix): the parts of the song that repeat were read together, with fewer passing changes. On real records the root is right about two thirds of the time, so check it by ear. For better sevenths, <button onClick={() => { const el = document.getElementById("ttp-stems"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }} style={{ ...chip(C), padding: "1px 8px" }}>✂ split the mix</button> and use the <b>Full band</b> chart (it reads the record and its parts together; slow on a phone), or link a score.
+              <b>Read as a full record</b> (bass and drums in the mix): the parts of the song that repeat were read together, with fewer passing changes. On real records the root is right about two thirds of the time, so check it by ear. Linking a score is the best way to firm up the chords; splitting the mix hardly changes them.
             </div>
           )}
           {beatInfo && beatInfo.adapted && (
             <div style={{ fontSize: TYPE.xs, color: C.amber, background: `${C.amber}12`, border: `1px solid ${C.amber}55`, borderRadius: 8, padding: "7px 10px", marginBottom: 8, lineHeight: 1.6 }}>
               ⚠ <b>Weak chord evidence</b> ({Math.round(100 * (beatInfo.evidence || 0))}% average confidence) — this sounds like a <b>full mix</b> (vocals, drums, bass and horns over the chords), so the chords were read more steadily: at least a beat each, fewer changes.
-              {" "}On rendered full mixes this decoder is right about the root ~55% of the time, against ~77% on a clean guitar/keys stem — for a chart you can rely on, <button onClick={() => { const el = document.getElementById("ttp-stems"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }} style={{ ...chip(C), padding: "1px 8px", borderColor: C.amber, color: C.amber }}>✂ split the mix</button> and use the <b>Full band</b> chart.
+              {" "}Check it by ear, or link a score. ✂ Splitting the mix (below) gives you each instrument's part, but on real records the chords come out about the same.
               {songKey ? null : <> Knowing the key? Pick <b>Song key</b> above — the chords are re-read in it.</>}
             </div>
           )}

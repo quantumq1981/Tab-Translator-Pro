@@ -251,7 +251,7 @@ section("UI contract");
   expect(/onRemove=\{removeChords\} onMergeShort=\{mergeShort\}/.test(uiSrc) && /removeChordEvents\(evs, idx\)/.test(uiSrc) && /mergeShortChords\(evs,/.test(uiSrc), "the review list can delete chords and merge the short ones");
   expect(/✕ Delete selected/.test(uiSrc) && /aria-label=\{`delete chord at/.test(uiSrc), "per-row ✕ and a batch delete in the review list");
   expect(/reading=\{chordReadingOpts\(songKey, keyUse, changes\)\}/.test(uiSrc) && /\.\.\.\(readRefS\.current \|\| \{\}\)/.test(uiSrc) && /readKey\]\);/.test(uiSrc), "the stem charts use (and re-chart on) the same chord reading");
-  expect(/beatInfo\.adapted/.test(uiSrc) && /id="ttp-stems"/.test(uiSrc), "a weak-evidence (full mix) decode says so and points to the stem split");
+  expect(/beatInfo\.adapted/.test(uiSrc) && !/better sevenths|you can rely on, <button/.test(uiSrc), "a weak-evidence (full mix) decode says so, and no note promises better chords from a split");
   const src = fs.readFileSync(path.join(repo, "engine.tsx"), "utf8");
   expect(/^\s+minDurationChordPath,$/m.test(src) && /^\s+keyLockPenalties,$/m.test(src) && /^\s+removeChordEvents,$/m.test(src) && /^\s+mergeShortChords,$/m.test(src), "the new engine functions are exported");
 }
