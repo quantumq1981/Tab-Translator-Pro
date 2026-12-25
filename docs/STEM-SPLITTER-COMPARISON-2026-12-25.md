@@ -114,9 +114,8 @@ Each step ships alone. Steps 1–4 use no Demucs weights in TTP.
    **Clean up** button in the Audio panel; the page offers it by itself for loud hum, loud steady noise or cancelling channels, with compare
    and undo, and never cleans without a tap. The engine's hum detector was rebuilt on the way (it heard hum in clean guitars), and noise is now
    measured without quiet gaps. Mastering stays in the Extractor.
-4. **Splits that survive.** Save the song and each finished block to disk, resume after a lock, a call or a killed tab, and keep the
-   last split between visits. Port `resume.ts`, `stem-wav-sink.ts` and `disk-run.ts` around SCNet. Needs iPhone and old-iPad checks
-   (Safari < 26 can only write these files from a worker). *Large; the biggest reliability gain.*
+4. **Splits that survive.** ✅ Built 2026-12-25: `docs/SPLITS-SURVIVE.md`. The song and every finished block are saved on the device, a killed page resumes
+   bit for bit, and the last split is kept between visits. Written for SCNet's blocks (the Extractor's rules, not its files). iPhone and old-iPad checks remain.
 5. **Our own guitar / keys split.** A small model that only divides SCNet's "other" stem, trained on openly licensed data (Slakh2100 and
    GuitarSet are both CC BY 4.0), so TTP gets six stems with no Demucs. Gate before shipping, on songs not used in training: guitar
    note F1 ≥ 75 on the band mix **and** no worse than "other" (36) on Slakh. *A research project with a real chance of failing; needs GPU time.*

@@ -133,7 +133,8 @@ function makeStore(dir, m, at, carry, sleep, extra = {}) {
       for (const c of m.mono ? ["L"] : CH) {
         const f = await fileOf(dir, `song-${c}.i16`), x = f ? new Int16Array(await f.slice(a * 2, b * 2).arrayBuffer()) : [];
         if (x.length !== b - a) throw new Error("the saved song is incomplete");
-        out.push(Float32Array.from(x, (v) => v / 32768));
+        const y = new Float32Array(x.length); for (let i = 0; i < y.length; i++) y[i] = x[i] / 32768;
+        out.push(y);
       }
       return m.mono ? [out[0], out[0]] : out;
     },
@@ -180,14 +181,17 @@ export async function startSplit({ root, estimate, left, right, sampleRate, reci
   let had = null, old = await folder(top);
   if (old) had = await look(old);
   if (had && had.m && had.m.song === song && sameRecipe(had.m.recipe, recipe) && had.at.state !== "damaged") return openStore(old, had, sleep);
-  const est = estimate ? await estimate().catch(() => null) : null, need = splitBytes(frames, mono ? 1 : 2, recipe, stems.length);
+  let est = null; try { est = estimate ? await estimate() : null; } catch (_) { /* Safari < 17 can't say: find out by writing */ }
+  const need = splitBytes(frames, mono ? 1 : 2, recipe, stems.length);
   if (est && est.quota > 0 && est.quota - est.usage + (had ? had.bytes : 0) < need) throw fault("space", `there isn't room to save it (needs about ${Math.ceil(need / 1e6)} MB)`);
   if (old) await top.removeEntry(SPLIT_DIR, { recursive: true });
   const dir = await folder(top, true);
   const m = { v: MANIFEST_VERSION, frames, sampleRate, mono, song, recipe, options: options || {}, stems, source: { ...source, name: String((source && source.name) || "") }, createdAt };
-  await writeWhole(dir, "song-L.i16", sleep, [left.subarray(0, frames)]);
-  if (!mono) await writeWhole(dir, "song-R.i16", sleep, [right.subarray(0, frames)]);
-  await writeWhole(dir, MANIFEST, sleep, [new TextEncoder().encode(JSON.stringify(m))]);
+  try {
+    await writeWhole(dir, "song-L.i16", sleep, [left.subarray(0, frames)]);
+    if (!mono) await writeWhole(dir, "song-R.i16", sleep, [right.subarray(0, frames)]);
+    await writeWhole(dir, MANIFEST, sleep, [new TextEncoder().encode(JSON.stringify(m))]);
+  } catch (e) { try { await top.removeEntry(SPLIT_DIR, { recursive: true }); } catch (_) { /* the next split clears it */ } throw e; }
   return makeStore(dir, m, { state: "unfinished", next: 0 }, null, sleep);
 }
 async function openStore(dir, l, sleep, extra) {

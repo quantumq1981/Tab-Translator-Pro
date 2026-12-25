@@ -32,7 +32,7 @@ async function visitor(tag, { delay = 70, before = null, crashAt = 0 } = {}) {
   await ctx.addInitScript(() => { try { localStorage.setItem("ttp:stems:compact", "1"); localStorage.setItem("ttp:drumModel", "0"); } catch (_) {} });
   if (before) await before(ctx);
   const v = { ctx, page: null };
-  v.open = async () => { const p = await ctx.newPage(); p.setDefaultTimeout(60000); p.on("console", (m) => { if (m.type() === "error" && !/net::|ERR_|\[BABEL\] Note/.test(m.text())) errs.push(`${tag}: ${m.text()}`); }); p.on("pageerror", (e) => errs.push(`${tag}: ${e.message}`)); await p.goto(origin + "/"); return p; };
+  v.open = async () => { const p = await ctx.newPage(); p.setDefaultTimeout(60000); p.on("console", (m) => { if (m.type() === "error" && !/net::|ERR_|\[BABEL\] Note|W:onnxruntime/.test(m.text())) errs.push(`${tag}: ${m.text()}`); }); p.on("pageerror", (e) => errs.push(`${tag}: ${e.message}`)); await p.goto(origin + "/"); return p; };
   v.go = async (dest, mode, p = v.page) => { await p.locator(`.tdp-nav button[data-dest="${dest}"]`).click(); if (mode) await p.getByRole("tab", { name: mode, exact: true }).first().click(); };
   v.audio = (p) => v.go("open", "Audio", p);
   v.text = (p = v.page) => p.locator("#ttp-stems").innerText();
@@ -97,6 +97,8 @@ async function straight() {
   await v.btn("Delete", v.card("complete")).click(); await v.btn("Undo", v.toast("deleted")).click();
   ok("Delete can be undone", !!(await v.until("the card again", async () => (await v.card("complete").count()) === 1, 10000)) && Object.keys(await v.print()).length === 9);
   await v.load(); await v.split(); await v.page.waitForTimeout(200); ok("splitting the same song again just opens it", !!(await v.until("the saved tracks", async () => /Charting/.test(await v.text()) || (await v.btn("▶ Play stems").count()) > 0, 6000))); await v.tracksUp();
+  await v.btn("Delete", v.card("complete")).click(); await v.split(); await v.tracksUp(); await v.page.waitForTimeout(9000);
+  ok("a split started right after Delete is not deleted by it", (await v.card("complete").count()) === 1 && Object.keys(await v.print()).length === 9 && !/another tab/.test(await v.page.locator("body").innerText()));
   await v.btn("Delete", v.card("complete")).click();
   ok("…and Delete deletes when it isn't undone", !!(await v.until("the files to go", () => v.page.evaluate(async () => { try { await (await navigator.storage.getDirectory()).getDirectoryHandle("ttp-split"); return false; } catch (e) { return e.name === "NotFoundError"; } }), 15000)));
   await v.ctx.close(); return p;

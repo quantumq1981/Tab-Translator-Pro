@@ -139,6 +139,8 @@ const ref = await (async () => { const st = mockStorage(); const s = await begin
   const e2 = await throws(() => begin(mockStorage({ rootError: "UnknownError" }))); expect(e2 && e2.code === "unsupported", "Private Browsing (storage refuses to open) → the same");
   const st = mockStorage({ asyncHandles: true }); await fakeRun(await begin(st), { blocks: 2 }); await fakeRun(await again(st));
   expect(same(await S.loadSplit({ root: st.root }), ref.res), "Safari 16's promise-returning file handles work");
+  const oldPad = await throws(async () => fakeRun(await begin(mockStorage(), { estimate: () => { throw new TypeError("navigator.storage.estimate is not a function"); } }))); expect(oldPad === null, "Safari 16 can't say how much room there is: the split is saved anyway" + (oldPad ? " — " + oldPad.message : ""));
+  const full = mockStorage({ quota: 9000 }), e3 = await throws(() => begin(full, { estimate: null })); expect(e3 && /Quota/.test(e3.name) && !full.dirs[S.SPLIT_DIR], "a song that doesn't fit after all leaves nothing half-written behind");
   const lk = mockStorage(); await fakeRun(await begin(lk), { blocks: 1 }); lk.faults.locked = { "vocals-L.i16": 3 }; let waits = 0;
   await fakeRun(await again(lk, { sleep: async () => { waits++; } })); expect(waits >= 3 && same(await S.loadSplit({ root: lk.root }), ref.res), "a file the closed page still holds is waited for");
 }

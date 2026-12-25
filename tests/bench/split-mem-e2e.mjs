@@ -94,6 +94,8 @@ if (arg("no-split", null) !== null) {
   console.log(JSON.stringify({ largestProcessMB: pk, out: OUT, lastLogs: logs.slice(-6) }, null, 1));
   process.exit(0);
 }
+// start from the same place every time: what the song's analysis left uncollected differs by > 100 MB between runs
+phase = "idle"; for (let i = 0; i < 3; i++) { await page.evaluate(() => { if (window.gc) window.gc(); }); await page.waitForTimeout(1200); }
 phase = "separating"; const tSplit = Date.now();
 await page.getByRole("button", { name: "✂ Split this mix into stems" }).click();
 const end = Date.now() + TIMEOUT_MIN * 60000; let err = "";

@@ -7180,7 +7180,7 @@ let _stemsAskSeen = 0;                                    // the Audio panel rem
 /* A split outlives the panel that started it (stem-model.js keeps the job), so what watches over it is not the panel's:
  * the screen wake lock, and the mark that says how a split ended when the page didn't get to say it. */
 const SPLIT_MARK = "ttp:stems:inflight";
-const _splitWatch = { lock: null, hidden: false, onVis: null, onHide: null, owner: 0 };
+const _splitWatch = { lock: null, hidden: false, onVis: null, onHide: null, owner: 0, del: 0 };
 function markSplit(patch) {
   try { const m = JSON.parse(localStorage.getItem(SPLIT_MARK) || "null"); if (m) localStorage.setItem(SPLIT_MARK, JSON.stringify({ ...m, ...patch })); } catch (_) { /* private mode */ }
 }
@@ -7369,6 +7369,7 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
     setBusy(""); setProg(null);
     return charted;
   };
+  const latest = useRef({}); latest.current.analyse = analyse;        // a split ends minutes later: chart it with the settings of that moment
   // a new chord vocabulary re-charts the stems already split (seconds), never re-runs the separator
   // …and so does a new song key / key use / chord-change length (the panel's "chord reading")
   const readRefS = useRef(reading);
@@ -7403,7 +7404,7 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
       if (!over()) return;
       if (!live.current) { showToast({ text: `The tracks${song ? ` of “${song}”` : ""} are ready.`, ms: 20000, action: { label: "Open", fn: () => onSplit && onSplit("open") } }); return; }
       setStage(""); setSaving(null);
-      const t = splitTracks(out, song); takeTracks(t); look(); await analyse(t);
+      const t = splitTracks(out, song); takeTracks(t); look(); await latest.current.analyse(t);
     } catch (e) {
       if (!over()) return;
       if (!live.current) { if (!(e && e.cancelled)) showToast({ text: `The split${song ? ` of “${song}”` : ""} stopped: ${(e && e.message) || e}`, ms: 20000, action: { label: "Show", fn: () => onSplit && onSplit("look") } }); return; }
@@ -7443,7 +7444,7 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
   };
   /* Start the job and follow it. `info.sec` = the audio's length, for the message after a crash. */
   const runSplit = (args, info) => {
-    _releaseEngineWorker();
+    _releaseEngineWorker(); _splitWatch.del++;               // a delete still waiting for its Undo is off: the split may go on from it
     stop(); setErr(""); setRecovered(""); setRes(null); setStage(""); setSaving(null); setReplaceAsk(false); lookSeq.current++; setSaved(null);
     setProg({ done: 0, total: 1, t0: Date.now(), tAt: Date.now() });
     try { localStorage.setItem(SPLIT_MARK, JSON.stringify({ t: Date.now(), compact: info.compact, sec: info.sec, saved: false })); } catch (_) {}
@@ -7481,15 +7482,15 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
     const seq = takeSeq.current;
     try {
       const out = await splitApi().open();
-      if (live.current && seq === takeSeq.current) { setRes(null); const t = splitTracks(out, out.name); takeTracks(t); await analyse(t); }
+      if (live.current && seq === takeSeq.current) { setRes(null); const t = splitTracks(out, out.name); takeTracks(t); await latest.current.analyse(t); }
     } catch (e) { setErr(`Couldn't open the saved tracks: ${(e && e.message) || e}.`); look(); }
     setBusy("");
   };
   const deleteSaved = () => {
-    const gone = saved; if (!gone) return;
+    const gone = saved, mine = ++_splitWatch.del; if (!gone) return;
     lookSeq.current++; setSaved(null);
     showToast({ text: gone.name ? `Saved split of “${gone.name}” deleted.` : "Saved split deleted.", action: { label: "Undo", fn: () => { if (live.current) look(); } },
-      onCommit: async () => { try { await splitApi().remove(gone.createdAt == null ? null : gone.createdAt); } catch (e) { showToast({ text: (e && e.message) || "Couldn't delete the saved split.", tone: "error" }); } if (live.current) look(); } });
+      onCommit: async () => { if (mine !== _splitWatch.del) return; try { await splitApi().remove(gone.createdAt == null ? null : gone.createdAt); } catch (e) { showToast({ text: (e && e.message) || "Couldn't delete the saved split.", tone: "error" }); } if (live.current) look(); } });
   };
   // sent here by a toast ("Resume", "Open", "Show"): act once the saved split has been looked up
   useEffect(() => {
