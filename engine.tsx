@@ -15390,10 +15390,12 @@ function chordFromWritten(raw) {
   if (q.startsWith("m(maj7)") && q !== "m(maj7)") return null;
   q = q.replace(/^\(([#b]5)\)$/, (_, a) => (a === "#5" ? "aug" : "(b5)"));
   q = q.replace(/^(?:mi|min|-)(?=$|[\d(]|maj|Ma|MA|M|Δ|add|6)/, "m")
-    .replace(/^m\(ma7\)|^m\(Ma7\)|^mMaj7|^mMA7|^mM7|^mΔ7?|^m\(Δ7?\)/, "m(maj7)")
+    .replace(/^m\([Mm]aj?7\)|^mMaj7|^mMA7|^mM7|^mΔ7?|^m\(Δ7?\)/, "m(maj7)")
     .replace(/^(?:MA|Ma|ma|Maj|M)(?=\d)/, "maj").replace(/^Δ(?=\d)/, "maj").replace(/^Δ$/, "maj7").replace(/^Δ(?=\()/, "maj7")
     .replace(/^ø7?/, "m7b5").replace(/^(?:°|o)7/, "dim7").replace(/^(?:°|o)$/, "dim")
-    .replace(/^\+7$|^7\+$/, "7#5").replace(/^\+$/, "aug")
+    .replace(/^MA[Jj](?=$|[\d(])/, "maj")                                                                 // small-capital charts: "AMAJ7"
+    .replace(/^sus(7|9|13)$/, "$1sus4")                                                                    // printed books: "Asus7" = A7sus4
+    .replace(/^7\+$/, "7#5").replace(/^\+(7|9)(?=$|[(#b])/, "$1#5").replace(/^\+$/, "aug")                  // "G+7", "Bb+7(#9)"
     .replace(/^69$|^6\(9\)$/, "6/9").replace(/^\(add9\)$|^add2$/, "add9")
     .replace(/^alt$/, "7alt").replace(/sus$/, "sus4").replace(/sus\(4\)$/, "sus4").replace(/^7\(sus4\)$/, "7sus4");
   // parenthesised alterations fold into the name: 7(b9) → 7b9, 7(b9,b13) → 7b9b13, m7(b5) → m7b5
