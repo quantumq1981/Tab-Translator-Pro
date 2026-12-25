@@ -30,6 +30,8 @@ const LOCK_RETRY_MS = [50, 100, 200, 400, 800, 1600, 3200];
 
 const fault = (code, message) => Object.assign(new Error(message), { code });
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+/* Out of room is the one storage failure a player can act on: say it in words. */
+const plain = (e) => (e && e.name === "QuotaExceededError" ? fault("space", "there is no room left on this device") : e);
 const isInt = (v) => Number.isSafeInteger(v) && v > 0;
 
 /* Frames that are final after each block — the same arithmetic as separateOn's `fe` (commit() checks it does agree). */
@@ -143,11 +145,13 @@ function makeStore(dir, m, at, carry, sleep, extra = {}) {
       const len = seg[m.stems[0]][0].length;
       if (bi !== store.next || from !== (bi ? ends[bi - 1] : 0) || from + len !== ends[bi]) throw new Error(`split block ${bi} doesn't line up with its file (${from}+${len}, expected ${ends[bi]})`);
       const last = bi === ends.length - 1;
-      if (!last) {
-        const parts = [tail.w, ...m.stems.flatMap((k) => tail.acc[k])];
-        await writeWhole(dir, `tail-${(bi + 1) % 2}.f32`, sleep, [Uint32Array.of(TAIL_MAGIC, bi + 1, tail.w.length, parts.length), ...parts]);
-      }
-      for (const k of m.stems) for (let c = 0; c < 2; c++) await withHandle(dir, `${k}-${CH[c]}.i16`, sleep, async (h) => put(h, seg[k][c], from * 2));
+      try {
+        if (!last) {
+          const parts = [tail.w, ...m.stems.flatMap((k) => tail.acc[k])];
+          await writeWhole(dir, `tail-${(bi + 1) % 2}.f32`, sleep, [Uint32Array.of(TAIL_MAGIC, bi + 1, tail.w.length, parts.length), ...parts]);
+        }
+        for (const k of m.stems) for (let c = 0; c < 2; c++) await withHandle(dir, `${k}-${CH[c]}.i16`, sleep, async (h) => put(h, seg[k][c], from * 2));
+      } catch (e) { throw plain(e); }
       store.next = bi + 1; store.carry = last ? null : tail;
       if (last) { store.complete = true; for (const f of ["song-L.i16", "song-R.i16", "tail-0.f32", "tail-1.f32"]) try { await dir.removeEntry(f); } catch (_) { /* mono, one block, or in use: only space */ } }
     },
@@ -174,13 +178,15 @@ async function songId(left, right, sampleRate) {
 
 /* Begin a split: `left` / `right` are 16-bit (the same array twice for mono). The same song with the same settings
  * continues (or, finished, just opens) the saved one; anything else replaces it. Throws { code: "unsupported" | "space" }
- * before touching what is saved when this split can't be saved; the caller then runs it in memory. */
-export async function startSplit({ root, estimate, left, right, sampleRate, recipe, options, source, stems = ["vocals", "drums", "bass", "other"], sleep = nap, createdAt = 0 }) {
+ * before touching what is saved when this split can't be saved; the caller then runs it in memory. Throws
+ * { code: "replace" } when an unfinished split would be lost and `replace` isn't set. The audio's own hash decides, not its name. */
+export async function startSplit({ root, estimate, left, right, sampleRate, recipe, options, source, replace = false, stems = ["vocals", "drums", "bass", "other"], sleep = nap, createdAt = 0 }) {
   const top = await openRoot(root), frames = Math.min(left.length, right.length), mono = right === left;
   const song = await songId(left, right, sampleRate);
   let had = null, old = await folder(top);
   if (old) had = await look(old);
   if (had && had.m && had.m.song === song && sameRecipe(had.m.recipe, recipe) && had.at.state !== "damaged") return openStore(old, had, sleep);
+  if (!replace && had && had.at && had.at.state === "unfinished" && had.at.next > 0) throw fault("replace", "an unfinished split of something else is saved");
   let est = null; try { est = estimate ? await estimate() : null; } catch (_) { /* Safari < 17 can't say: find out by writing */ }
   const need = splitBytes(frames, mono ? 1 : 2, recipe, stems.length);
   if (est && est.quota > 0 && est.quota - est.usage + (had ? had.bytes : 0) < need) throw fault("space", `there isn't room to save it (needs about ${Math.ceil(need / 1e6)} MB)`);
@@ -191,7 +197,7 @@ export async function startSplit({ root, estimate, left, right, sampleRate, reci
     await writeWhole(dir, "song-L.i16", sleep, [left.subarray(0, frames)]);
     if (!mono) await writeWhole(dir, "song-R.i16", sleep, [right.subarray(0, frames)]);
     await writeWhole(dir, MANIFEST, sleep, [new TextEncoder().encode(JSON.stringify(m))]);
-  } catch (e) { try { await top.removeEntry(SPLIT_DIR, { recursive: true }); } catch (_) { /* the next split clears it */ } throw e; }
+  } catch (e) { try { await top.removeEntry(SPLIT_DIR, { recursive: true }); } catch (_) { /* the next split clears it */ } throw plain(e); }
   return makeStore(dir, m, { state: "unfinished", next: 0 }, null, sleep);
 }
 async function openStore(dir, l, sleep, extra) {

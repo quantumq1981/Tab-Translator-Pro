@@ -102,11 +102,15 @@ const ref = await (async () => { const st = mockStorage(); const s = await begin
   expect(s.complete && st.ops === ops, "splitting the same song with the same settings opens the saved split: nothing is written, nothing is computed");
   const half = mockStorage(); await fakeRun(await begin(half), { blocks: 2 });
   expect((await begin(half)).next === 2, "splitting the same song again continues where it stopped");
-  const other = await begin(half, { left: song(N, 9) });
-  expect(other.next === 0 && !other.complete, "another song starts from the beginning");
+  const writes = half.ops, no = await throws(() => begin(half, { left: song(N, 9) }));
+  expect(no && no.code === "replace" && half.ops === writes && (await scan(half)).next === 2, "another song — even one with the same name and length, like a cleaned-up copy — never replaces an unfinished split without being told to");
+  const other = await begin(half, { left: song(N, 9), replace: true });
+  expect(other.next === 0 && !other.complete, "told to, it starts from the beginning");
   await fakeRun(other); expect(!same(await S.loadSplit({ root: half.root }), ref.res), "…and replaces the old tracks");
   const st3 = mockStorage(); await fakeRun(await begin(st3), { blocks: 2 });
-  expect((await begin(st3, { recipe: { ...RECIPE, step: 0.75 } })).next === 0, "the same song with another setting starts from the beginning: two settings are never joined in one track");
+  expect((await throws(() => begin(st3, { recipe: { ...RECIPE, step: 0.75 } }))).code === "replace", "other settings would lose the finished part too: asked as well");
+  const st4 = mockStorage(); await begin(st4); expect((await begin(st4, { left: song(N, 9) })).next === 0, "nothing finished yet, or everything: no question"); expect((await throws(() => begin(st, { left: song(N, 9) }))) === null, "…a finished split makes room for the next one");
+  expect((await begin(st3, { recipe: { ...RECIPE, step: 0.75 }, replace: true })).next === 0, "the same song with another setting starts from the beginning: two settings are never joined in one track");
 }
 {
   // the app was updated between the stop and the resume: the song is on the device, so it is split again from there
@@ -140,7 +144,7 @@ const ref = await (async () => { const st = mockStorage(); const s = await begin
   const st = mockStorage({ asyncHandles: true }); await fakeRun(await begin(st), { blocks: 2 }); await fakeRun(await again(st));
   expect(same(await S.loadSplit({ root: st.root }), ref.res), "Safari 16's promise-returning file handles work");
   const oldPad = await throws(async () => fakeRun(await begin(mockStorage(), { estimate: () => { throw new TypeError("navigator.storage.estimate is not a function"); } }))); expect(oldPad === null, "Safari 16 can't say how much room there is: the split is saved anyway" + (oldPad ? " — " + oldPad.message : ""));
-  const full = mockStorage({ quota: 9000 }), e3 = await throws(() => begin(full, { estimate: null })); expect(e3 && /Quota/.test(e3.name) && !full.dirs[S.SPLIT_DIR], "a song that doesn't fit after all leaves nothing half-written behind");
+  const full = mockStorage({ quota: 9000 }), e3 = await throws(() => begin(full, { estimate: null })); expect(e3 && e3.code === "space" && /room/.test(e3.message) && !full.dirs[S.SPLIT_DIR], "a song that doesn't fit after all leaves nothing half-written behind");
   const lk = mockStorage(); await fakeRun(await begin(lk), { blocks: 1 }); lk.faults.locked = { "vocals-L.i16": 3 }; let waits = 0;
   await fakeRun(await again(lk, { sleep: async () => { waits++; } })); expect(waits >= 3 && same(await S.loadSplit({ root: lk.root }), ref.res), "a file the closed page still holds is waited for");
 }

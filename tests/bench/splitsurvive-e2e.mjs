@@ -107,9 +107,9 @@ async function straight() {
 async function unsaved() {
   const NO = `navigator.storage.getDirectory = () => Promise.reject(new DOMException("no", "UnknownError"));\n`;
   const v = await visitor("unsaved", { delay: 5, before: async (c) => { await c.route(/stem-worker\.js/, async (r) => r.fulfill({ contentType: "text/javascript", body: NO + (await (await r.fetch()).text()) })); await c.addInitScript(NO); } });
-  await v.audio(); await v.load(); await v.split(); await v.saving("no");
+  await v.audio(); await v.load(); await v.btn("30 s").click(); await v.page.locator('#ttp-stems input[inputmode="decimal"]').fill("0:40"); await v.split(); await v.saving("no");
   ok("a browser that can't save says so, and to keep the page open", /isn't being saved.*Private Browsing.*Keep this page open/s.test(await v.page.locator('[data-split-saving="no"]').innerText())); await v.shot("6-private");
-  await v.tracksUp(); ok("…and the split still finishes", (await v.wavs()) === 4 && (await v.page.locator("[data-saved-split]").count()) === 0); await v.ctx.close();
+  await v.tracksUp(); ok("a section keeps its place in the song, saved or not", /section from 0:40/.test(await v.text())); ok("…and the split still finishes", (await v.wavs()) === 4 && (await v.page.locator("[data-saved-split]").count()) === 0); await v.ctx.close();
 }
 /* runs out of memory half-way; then another song would replace what was saved */
 async function replaced() {

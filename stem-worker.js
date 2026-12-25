@@ -11,14 +11,16 @@
  *
  * Message in : { id, left, right, sampleRate, opts:{ device, step, blockSec, compact, output }, save?, resume? }
  *               (left/right: Int16Array from stem-model.js — the same array twice for a mono song)
- *               save { name, offsetSec, section }: keep the song and every finished block on the device (split-store.js)
+ *               save { name, offsetSec, section, replace }: keep the song and every finished block on the device (split-store.js)
  *               resume: true — continue the saved split; no song needed, and its own settings are used
  * (stage = "library" | "model" | "runtime" | "separating", so a slow device can say what it is doing)
- * Messages out: { id, type:"saving", ok, why?, next, total, restarted } when asked to save, then
+ * Messages out: { id, type:"saving", ok, why?, next, total, restarted } when asked to save (again with ok: false if the device
+ *               fills up half-way), then
  *               { id, type:"stage", stage } / { id, type:"progress", done, total } … then
  *               { id, type:"result", sampleRate, stems:{ vocals:[L,R], drums, bass, other } }
  *               or, saved: { id, type:"result", sampleRate, stored:true } — the page loads the tracks from the device
- *               or { id, type:"error", message }
+ *               or { id, type:"error", message, code } — code "replace": an unfinished split of something else would be lost;
+ *               ask, then send it again with save.replace
  * A split that can't be saved (Private Browsing, no room, another tab) runs in memory exactly as before.
  * ========================================================================== */
 const CORE_URL = new URL("./stem-model-core.js" + new URL(import.meta.url).search, import.meta.url).href;
@@ -40,6 +42,7 @@ self.onmessage = async (ev) => {
       ...(opts || {}),
       onProgress: (done, total) => say({ type: "progress", done, total }),
       onStage: (stage) => say({ type: "stage", stage }),
+      onSaveError: (why) => say({ type: "saving", ok: false, why }),
     };
     if (save || resume) {
       try {
@@ -47,11 +50,12 @@ self.onmessage = async (ev) => {
         release = await S.lockSplit(navigator.locks, LOCK_WAIT_MS);
         if (!release) throw new Error("another tab is splitting a song");
         store = resume ? await S.resumeSplit({ root, recipeFor }) : await S.startSplit({
-          root, estimate: () => navigator.storage.estimate(), left, right, sampleRate, source: save, createdAt: Date.now(),
+          root, estimate: () => navigator.storage.estimate(), left, right, sampleRate, createdAt: Date.now(),
+          source: { name: save.name, offsetSec: save.offsetSec, section: save.section }, replace: !!save.replace,
           recipe: await recipeFor(run, sampleRate), options: { compact: !!run.compact, step: run.step, blockSec: run.blockSec },
         });
       } catch (e) {
-        if (resume) throw e;
+        if (resume || (e && e.code === "replace")) throw e;
         if (release) { release(); release = null; }
         say({ type: "saving", ok: false, why: messageOf(e) });
       }
@@ -69,6 +73,6 @@ self.onmessage = async (ev) => {
     say({ type: "result", sampleRate: res.sampleRate, stems: res.stems, stored: res.stored, saveError: res.saveError, device: res.device, compact: res.compact }, transfer);
   } catch (err) {
     if (release) release();
-    say({ type: "error", message: messageOf(err) });
+    say({ type: "error", message: messageOf(err), code: err && err.code });
   }
 };

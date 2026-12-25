@@ -18,8 +18,9 @@
  *    rely on that alignment for their shared beat grid)
  *
  * Splits that survive (split-store.js, docs/SPLITS-SURVIVE.md):
- *   opts.save { name, offsetSec, section } — keep the song and every finished block on the device; opts.onSaving({ ok, why,
- *     next, total, restarted }) says whether it could. opts.resume: true (left / right null) continues the saved split.
+ *   opts.save { name, offsetSec, section, replace } — keep the song and every finished block on the device; opts.onSaving({ ok,
+ *     why, next, total, restarted }) says whether it could, and again with ok: false if the device fills up later. Rejects with
+ *     code "replace" when an unfinished split of something else would be lost and `replace` isn't set. opts.resume: true (left / right null) continues the saved split.
  *     The promise then resolves with saved: true and the tracks loaded from the device after the worker is gone; stems
  *     is null when opts.wanted() says nobody is looking (the tracks stay on the device).
  *   window.TTP_SPLIT — { scan, open, remove, attach, stopReason }: what is saved, and the split this page is running.
@@ -66,7 +67,7 @@ function getWorker() {
       // reads the weights from the Cache API.
       if (!_pending.size) { try { w.terminate(); } catch (_) {} if (_worker === w) _worker = null; }
       if (m.type === "result") p.resolve({ sampleRate: m.sampleRate, stems: m.stems, device: m.device, compact: m.compact, stored: !!m.stored, saveError: m.saveError || "" });
-      else p.reject(new Error(m.message || "stem separation failed"));
+      else p.reject(Object.assign(new Error(m.message || "stem separation failed"), m.code ? { code: m.code } : {}));
     };
     w.onerror = (e) => {
       const err = new Error((e && e.message) || "stem worker crashed");
@@ -134,7 +135,7 @@ async function separateStems(left, right, sampleRate, opts = {}) {
   if (!w) { if (resume) throw new Error("this browser can't continue a saved split"); return onMainThread(L, R, sampleRate, opts); }
   // The callbacks belong to the job, not to this call: the panel that started the split may be gone when the next
   // message comes, and a new one may have taken over (attach).
-  const job = { cb: opts, info: { name: opts.name || "", compact: opts.compact, ...(opts.save || {}), resume }, snap: { stage: "", done: 0, total: 0, from: 0, t0: Date.now(), tAt: Date.now(), n: 0, saving: null }, promise: null };
+  const job = { cb: opts, info: { name: opts.name || "", compact: opts.compact, fast: opts.step === 0.75, ...(opts.save || {}), resume }, snap: { stage: "", done: 0, total: 0, from: 0, t0: Date.now(), tAt: Date.now(), n: 0, saving: null }, promise: null };
   const tell = (k, ...a) => { try { if (job.cb && job.cb[k]) job.cb[k](...a); } catch (_) { /* a callback must not end the split */ } };
   _job = job;
   // No main-thread retry once the worker exists: a split is minutes of WebAssembly, and running it on the page's
@@ -146,7 +147,7 @@ async function separateStems(left, right, sampleRate, opts = {}) {
       resolve, reject,
       onProgress: (d, t) => { Object.assign(job.snap, { done: d, total: t, tAt: Date.now(), n: job.snap.n + 1 }); tell("onProgress", d, t); },
       onStage: (x) => { Object.assign(job.snap, { stage: x, tAt: Date.now() }); tell("onStage", x); },
-      onSaving: (x) => { Object.assign(job.snap, { saving: x, from: x.next, done: x.next, total: x.total, tAt: Date.now() }); tell("onSaving", x); },
+      onSaving: (x) => { Object.assign(job.snap, { saving: x, tAt: Date.now() }, x.ok ? { from: x.next, done: x.next, total: x.total } : {}); tell("onSaving", x); },
     });
     w.postMessage({ id, left: L, right: R, sampleRate, save: opts.save, resume, opts: { device: opts.device, blockSec: opts.blockSec, step: opts.step, compact: opts.compact, output: opts.output } }, resume ? [] : R === L ? [L.buffer] : [L.buffer, R.buffer]);
   });

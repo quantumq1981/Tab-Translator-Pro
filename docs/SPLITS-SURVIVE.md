@@ -41,6 +41,9 @@ from the saved song instead of joining two versions in one track.
 - No file is held open between writes, and the overlap is written before the tracks. A failed save never ends a split.
 - Another tab's running split (the lock) is not offered for resuming, and its `ttp:stems:inflight` mark is left alone.
 - `Delete` passes the split's `createdAt`, so a delete waiting for its Undo can't remove a newer split.
+- Whether a split may replace a saved one is decided by the audio's hash and the settings (`startSplit` → code "replace"), not by the song's name.
+- When the device fills up mid-split the panel stops promising that stopping is safe at once (`onSaveError`).
+- The screen lock is shared by jobs (`holdAwake("split" | "tab")`): it goes when the last one ends.
 - Anything that changes the stems' samples belongs in `recipeFor` (core).
 - A phone that only suspends the page needs none of this: the worker goes on when the page is shown again. TTP does not stop a split when the page is hidden.
 

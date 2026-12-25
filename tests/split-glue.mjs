@@ -52,6 +52,12 @@ const SR = 44100, n = SR * 2, L = Int16Array.from({ length: n }, (_, i) => 12000
   const g = await go({ left: L2, right: L2, save, opts: { blockSec: 10, step: 0.75 } }); hook = null;
   expect(g.last.type === "result" && g.last.stems && g.last.stems.vocals[0].length === long && g.last.saveError, `a device that fills up half-way still ends with the tracks (${g.last.type} ${g.last.message || ""})`);
   expect((await S.scanSplit({ root: st.root, locks })).state === "none", "…and leaves no half split behind");
+  const told = g.all.filter((m) => m.type === "saving"), when = g.all.indexOf(told[1]); expect(told.length === 2 && told[0].ok && told[1].ok === false && /room/.test(told[1].why) && g.all.slice(when).some((m) => m.type === "progress"), "…and says so at once, not at the end: until then the page promises that Pause is safe");
+  // another song would replace an unfinished split
+  fresh(); quit = 0; hook = () => { if (++quit === 15) throw new Error("stopped"); }; await go({ left: L2, right: L2, save, opts: { blockSec: 10, step: 0.75 } }); hook = null;
+  const ask = await go({ left: L, right: R, save }); expect(ask.last.type === "error" && ask.last.code === "replace" && !ask.runs && !locks.held.size, "a split that would replace an unfinished one stops and asks, before any work");
+  const yes = await go({ left: L, right: R, save: { ...save, replace: true } }), kept = JSON.parse(new TextDecoder().decode(st.dirs[S.SPLIT_DIR][S.MANIFEST])).source;
+  expect(yes.last.stored && JSON.stringify(kept) === JSON.stringify({ name: "Song.mp3", offsetSec: 30, section: true }), "…and goes ahead when told to");
   delete globalThis.self;
 }
 
@@ -72,6 +78,7 @@ const SR = 44100, n = SR * 2, L = Int16Array.from({ length: n }, (_, i) => 12000
   // the user looks at another part of the app: the panel is gone, the split isn't; a new panel picks it up
   const j = W.TTP_SPLIT.attach(cb("b"));
   expect(j && j.info.name === "Song.mp3" && j.snap.done === 1.5 && j.snap.total === 5 && j.snap.stage === "separating" && j.snap.saving.ok, "a new panel sees the running split and how far it is");
+  { const again = W.TTP_SPLIT.attach(cb("b")); w.say({ type: "saving", ok: false, why: "no room" }); const now = W.TTP_SPLIT.attach(cb("b")).snap; expect(seen.at(-1).join() === "b,s,false" && now.saving.ok === false && now.done === 1.5 && now.total === 5 && again.info.offsetSec === 0, "a split that can't be saved any more says so without losing its progress"); }
   w.say({ type: "progress", done: 2, total: 5 }); expect(seen.at(-1).join() === "b,p,2,5", "…and gets its progress from then on");
   expect((await W.TTP_SPLIT.scan({ isCurrent: () => true, onResult: () => {} })).state === "mine", "a split running in this page is not offered for resuming");
   w.say({ type: "result", stored: true, sampleRate: SR, device: "wasm", compact: true });
@@ -90,9 +97,29 @@ const SR = 44100, n = SR * 2, L = Int16Array.from({ length: n }, (_, i) => 12000
     locks.hold(S.SPLIT_LOCK); const got = []; const t = setTimeout(() => locks.free(S.SPLIT_LOCK), 300);
     const end = await W.TTP_SPLIT.scan({ isCurrent: () => true, onResult: (r) => got.push(r.state) }); clearTimeout(t); expect(end.state === "complete" && got.join() === "complete", `right after Pause the panel never says another tab is splitting (${got})`);
   }
+  const pr = W.TTP_STEM_MODEL(fl, fl, SR, cb("r")); await tick(); made.at(-1).say({ type: "error", message: "x", code: "replace" }); expect((await throws(() => pr)).code === "replace", "the page gets the question as such");
   const p5 = W.TTP_STEM_MODEL(fl, fl, SR, cb("k")); await tick(); made.at(-1).onerror({ message: "boom" }); expect(/boom/.test((await throws(() => p5)).message) && W.TTP_SPLIT.attach(cb("l")) === null, "a crashed worker ends the job with its message");
   expect(/no audio/.test((await throws(() => W.TTP_STEM_MODEL(null, null, SR, {}))).message), "no song and nothing to resume is still refused");
   const o = await W.TTP_SPLIT.open(); expect(o.name === "Song.mp3" && o.stems.other[1][7] === R[7], "a saved split opens without its song"); await W.TTP_SPLIT.remove(); expect((await W.TTP_SPLIT.scan({ isCurrent: () => true, onResult: () => {} })).state === "none", "…and can be deleted");
+}
+
+// ---- what watches over a split in the page (TabDecoderPro.tsx, module level): the screen lock and the mark ---------------------
+{
+  const src = (await import("node:fs")).readFileSync(path.join(repo, "TabDecoderPro.tsx"), "utf8"), a = src.indexOf("const SPLIT_MARK ="), b = src.indexOf("const splitPct =");
+  const on = {}, tgt = { addEventListener: (k, f) => { (on[k] = on[k] || new Set()).add(f); }, removeEventListener: (k, f) => { on[k] && on[k].delete(f); } }, fire = (k) => [...(on[k] || [])].forEach((f) => f());
+  const doc = { ...tgt, visibilityState: "visible" }, ls = {}, given = new Set(); let screens = 0;
+  const N2 = { wakeLock: { request: async () => { const l = { release: async () => { given.delete(l); screens = given.size; } }; given.add(l); screens = given.size; return l; } } };
+  const hide = () => { doc.visibilityState = "hidden"; given.clear(); screens = 0; fire("visibilitychange"); };      // the browser takes every screen lock back
+  const M = new Function("document", "window", "navigator", "localStorage", src.slice(a, b) + "; return { holdAwake, releaseAwake, SPLIT_MARK };")(doc, tgt, N2, { getItem: (k) => (k in ls ? ls[k] : null), setItem: (k, v) => { ls[k] = v; } });
+  const mark = () => JSON.parse(ls[M.SPLIT_MARK]); ls[M.SPLIT_MARK] = JSON.stringify({ t: 1, compact: true });
+  M.holdAwake("tab"); await tick(); M.holdAwake("split"); await tick(); M.releaseAwake("tab"); await tick();
+  expect(screens === 1 && on.visibilitychange.size === 1, "a guitar tab that ends during a split leaves the screen lock and the marks to the split");
+  hide(); expect(S.stopReason(mark()) === "background", "a phone that locks: 'in the background'");
+  doc.visibilityState = "visible"; fire("visibilitychange"); expect(S.stopReason(mark()) === "killed", "…and back in front");
+  fire("pagehide"); hide(); expect(S.stopReason(mark()) === "closed", "closing the page (pagehide, THEN hidden) is 'closed', not 'in the background'");
+  doc.visibilityState = "visible"; fire("visibilitychange"); expect(S.stopReason(mark()) === "killed", "a page brought back from the back button is not closed any more");
+  M.holdAwake("split"); M.releaseAwake("split"); await tick(); expect(screens === 0 && !on.visibilitychange.size && !on.pagehide.size, "after the last job the screen may lock again");
+  M.holdAwake("tab"); M.releaseAwake("tab"); await tick(); expect(screens === 0, "a job that is over before the browser grants the lock gives it back");
 }
 console.log(`split-glue: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

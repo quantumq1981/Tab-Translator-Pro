@@ -7180,25 +7180,26 @@ let _stemsAskSeen = 0;                                    // the Audio panel rem
 /* A split outlives the panel that started it (stem-model.js keeps the job), so what watches over it is not the panel's:
  * the screen wake lock, and the mark that says how a split ended when the page didn't get to say it. */
 const SPLIT_MARK = "ttp:stems:inflight";
-const _splitWatch = { lock: null, hidden: false, onVis: null, onHide: null, owner: 0, del: 0 };
+const _splitWatch = { jobs: new Set(), lock: null, hidden: false, onVis: null, onHide: null, owner: 0, del: 0 };
 function markSplit(patch) {
   try { const m = JSON.parse(localStorage.getItem(SPLIT_MARK) || "null"); if (m) localStorage.setItem(SPLIT_MARK, JSON.stringify({ ...m, ...patch })); } catch (_) { /* private mode */ }
 }
 /* Keep the screen on for the length of a split. iOS suspends a Safari tab when the screen auto-locks (or Safari
  * goes to the background) — on a slow device a split outlasts the auto-lock and pauses, and a saved one may have to be
  * continued by hand. Screen Wake Lock is Safari 16.4+ (so iPadOS 16.7 has it); a lock is dropped whenever the page is
- * hidden, so it is re-requested when the page comes back. Everything is feature-detected; nothing depends on it. */
-function holdAwake() {
-  const st = _splitWatch; if (st.onVis) return;
-  st.hidden = false;
-  const req = () => { try { const wl = typeof navigator !== "undefined" && navigator.wakeLock; if (wl && wl.request) wl.request("screen").then((l) => { st.lock = l; }, () => {}); } catch (_) {} };
-  st.onVis = () => { const away = document.visibilityState === "hidden"; markSplit({ hidden: away, closed: false }); if (away) st.hidden = true; else req(); };
+ * hidden, so it is re-requested when the page comes back. Everything is feature-detected; nothing depends on it.
+ * `job`: who needs it ("split" | "tab") — a guitar tab that ends must not let the screen lock on a split still running. */
+function holdAwake(job) {
+  const st = _splitWatch; if (job === "split" && !st.jobs.has(job)) st.hidden = false;
+  st.jobs.add(job); if (st.onVis) return;
+  const req = () => { try { const wl = typeof navigator !== "undefined" && navigator.wakeLock; if (wl && wl.request) wl.request("screen").then((l) => { if (st.jobs.size) st.lock = l; else l.release().catch(() => {}); }, () => {}); } catch (_) {} };
+  st.onVis = () => { const away = document.visibilityState === "hidden"; markSplit(away ? { hidden: true } : { hidden: false, closed: false }); if (away) st.hidden = true; else req(); };   // a page being closed is hidden AFTER pagehide
   st.onHide = () => markSplit({ closed: true });           // closed or left on purpose; a page the phone ends never gets here
   try { document.addEventListener("visibilitychange", st.onVis); window.addEventListener("pagehide", st.onHide); } catch (_) {}
   req();
 }
-function releaseAwake() {
-  const st = _splitWatch;
+function releaseAwake(job) {
+  const st = _splitWatch; st.jobs.delete(job); if (st.jobs.size) return;
   try { if (st.onVis) document.removeEventListener("visibilitychange", st.onVis); if (st.onHide) window.removeEventListener("pagehide", st.onHide); } catch (_) {}
   try { if (st.lock) st.lock.release().catch(() => {}); } catch (_) {}
   st.lock = null; st.onVis = null; st.onHide = null;
@@ -7221,7 +7222,7 @@ function SavedSplitCard({ C, saved, busy, isOpen, replaceWith, onResume, onOpen,
     </div>
   );
   const del = <button onClick={onDelete} disabled={busy} style={btn(false)}>Delete</button>;
-  if (replaceWith && at === "unfinished") return box(true, <>{name} is {splitPct(saved)} % split. Splitting {replaceWith} replaces it.</>, <>
+  if (replaceWith && at === "unfinished") return box(true, <>{name} is {splitPct(saved)} % split. {replaceWith === saved.name ? "Its settings or its sound have changed since, so splitting it now starts over." : `Splitting ${replaceWith} replaces it.`}</>, <>
     <button onClick={onReplace} disabled={busy} style={btn(true)}>Replace it</button><button onClick={onKeep} disabled={busy} style={btn(false)}>Keep it</button></>);
   if (at === "unfinished") return box(true, saved.next ? <>{name} is {splitPct(saved)} % split, and that part is saved.</> : <>The split of {name} stopped before its first part was finished. The song is saved.</>, <>
     <button onClick={onResume} disabled={busy} style={btn(true)}>Resume</button>{del}</>);
@@ -7386,7 +7387,7 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
     const w = { ok: false, cb: {
       wanted: () => live.current,
       onStage: (x) => { setStage(x); setProg((p) => ({ ...(p || { t0: Date.now() }), tAt: Date.now() })); },
-      onSaving: (x) => { w.ok = x.ok; setSaving(x); if (x.ok) { markSplit({ saved: true }); setProg((p) => ({ ...(p || {}), done: x.next, from: x.next, total: x.total || 1, t0: Date.now(), tAt: Date.now(), n: 0 })); } },
+      onSaving: (x) => { w.ok = x.ok; setSaving(x); markSplit({ saved: x.ok }); if (x.ok) { setProg((p) => ({ ...(p || {}), done: x.next, from: x.next, total: x.total || 1, t0: Date.now(), tAt: Date.now(), n: 0 })); } },
       onProgress: (done, total) => setProg((p) => ({ ...(p || { t0: Date.now() }), done, total, tAt: Date.now(), n: ((p && p.n) || 0) + 1 })),
     } };
     return w;
@@ -7397,23 +7398,25 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
     const me = ++_splitWatch.owner, song = info.name || "";
     if (snap) { setSaving(snap.saving); setStage(snap.stage); setProg({ ...snap, total: snap.total || 1 }); }
     setBusy(`Separating stems${info.what || ""}`);
-    holdAwake();
-    const over = () => { if (me !== _splitWatch.owner) return false; releaseAwake(); try { localStorage.removeItem(SPLIT_MARK); } catch (_) {} return true; };
+    holdAwake("split");
+    const over = () => { if (me !== _splitWatch.owner) return false; releaseAwake("split"); try { localStorage.removeItem(SPLIT_MARK); } catch (_) {} return true; };
     try {
       const out = await promise;
       if (!over()) return;
       if (!live.current) { showToast({ text: `The tracks${song ? ` of “${song}”` : ""} are ready.`, ms: 20000, action: { label: "Open", fn: () => onSplit && onSplit("open") } }); return; }
       setStage(""); setSaving(null);
-      const t = splitTracks(out, song); takeTracks(t); look(); await latest.current.analyse(t);
+      const t = splitTracks(out, info); takeTracks(t); look(); await latest.current.analyse(t);
     } catch (e) {
       if (!over()) return;
       if (!live.current) { if (!(e && e.cancelled)) showToast({ text: `The split${song ? ` of “${song}”` : ""} stopped: ${(e && e.message) || e}`, ms: 20000, action: { label: "Show", fn: () => onSplit && onSplit("look") } }); return; }
-      setStage(""); splitFailed(e, info);
+      setStage("");
+      if (e && e.code === "replace") setReplaceAsk(true); else splitFailed(e, info);      // only one split is kept: ask before an unfinished one goes
       setBusy(""); setProg(null); setSaving(null); look();
     }
   };
-  const splitTracks = (out, song) => ({
-    sampleRate: out.sampleRate, device: out.device, compact: !!out.compact, fast: out.fast, offsetSec: out.offsetSec || 0, songName: out.name || song, saved: !!out.saved,
+  /* `info` = what was asked for: tracks that couldn't be saved come back without their place in the song */
+  const splitTracks = (out, info) => ({
+    sampleRate: out.sampleRate, device: out.device, compact: !!out.compact, fast: out.fast != null ? out.fast : !!info.fast, offsetSec: (out.offsetSec != null ? out.offsetSec : info.offsetSec) || 0, songName: out.name || info.name || "", saved: !!out.saved,
     list: ["vocals", "drums", "bass", "other"].filter((k) => out.stems[k]).map((k) => ({ role: k, name: STEM_ROLE_NAMES[k], L: out.stems[k][0], R: out.stems[k][1] })),
   });
   const splitFailed = (e, info) => {
@@ -7462,15 +7465,12 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
     const total = src.length, sr0 = src.sampleRate;
     const a = sectionSec ? Math.min(Math.max(0, Math.round(parseClock(sectionFrom) * sr0)), Math.max(0, total - sr0)) : 0;
     const b = sectionSec ? Math.min(total, a + Math.round(sectionSec * sr0)) : total, sec = (b - a) / sr0;
-    // only one split is kept: an unfinished one of something else goes only when the player says so (the same song simply goes on)
-    if (replace !== true && saved && saved.state === "unfinished" && saved.next > 0
-      && (saved.name !== (sourceName || "") || Math.abs(saved.sec - sec) > 0.5 || Math.abs((saved.offsetSec || 0) - a / sr0) > 0.5 || !!saved.compact !== !!compact || !!saved.fast !== !!fast)) { setReplaceAsk(true); return; }
     const L0 = src.getChannelData(0), R0 = src.numberOfChannels > 1 ? src.getChannelData(1) : L0;
     const L = a || b < total ? L0.subarray(a, b) : L0, R = R0 === L0 ? L : a || b < total ? R0.subarray(a, b) : R0;
     await runSplit({ L, R, sr: sr0, opts: {
       compact, step: fast ? 0.75 : undefined,                   // 0.75 = FAST_STEP in stem-model-core.js
-      save: { name: sourceName || "", offsetSec: a / sr0, section: !!sectionSec },
-    } }, { name: sourceName || "", compact, sec, what: `${compact ? " (low-memory)" : ""}${fast ? " · faster" : ""}${sectionSec ? ` · ${fmt(a / sr0)}–${fmt(b / sr0)}` : ""}` });
+      save: { name: sourceName || "", offsetSec: a / sr0, section: !!sectionSec, replace: replace === true },
+    } }, { name: sourceName || "", compact, fast, offsetSec: a / sr0, sec, what: `${compact ? " (low-memory)" : ""}${fast ? " · faster" : ""}${sectionSec ? ` · ${fmt(a / sr0)}–${fmt(b / sr0)}` : ""}` });
   };
   /* Continue the saved split: it needs neither its song nor this panel's settings (it goes on with its own). */
   const resumeSplit = async (s) => {
@@ -7482,7 +7482,7 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
     const seq = takeSeq.current;
     try {
       const out = await splitApi().open();
-      if (live.current && seq === takeSeq.current) { setRes(null); const t = splitTracks(out, out.name); takeTracks(t); await latest.current.analyse(t); }
+      if (live.current && seq === takeSeq.current) { setRes(null); const t = splitTracks(out, out); takeTracks(t); await latest.current.analyse(t); }
     } catch (e) { setErr(`Couldn't open the saved tracks: ${(e && e.message) || e}.`); look(); }
     setBusy("");
   };
@@ -7567,7 +7567,7 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
     stop(); setErr("");
     if (!res && !(await analyse(tracks))) return;         // the tab's bars come from the stems' shared beat grid
     const pick = tabPick, sr = tracks.sampleRate, seq = takeSeq.current;
-    holdAwake(); setBusy(`🎸 Writing the tab from ${pick.label}…`); setGtabProg({ done: 0, total: 0 }); setGtabStall(0);
+    holdAwake("tab"); setBusy(`🎸 Writing the tab from ${pick.label}…`); setGtabProg({ done: 0, total: 0 }); setGtabStall(0);
     try {
       const pcm = await resampleOffThread(stemMono(pick.tracks), sr, 16000, { transfer: true });
       _releaseEngineWorker();                             // its heap isn't held while the guitar model runs
@@ -7576,7 +7576,7 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
       else if (notes && notes.length) { setGtab({ notes, onset: onset || null, pcm, label: pick.label, tracks: pick.tracks, sampleRate: sr }); setTab("gtab"); }
       else setErr(`The guitar model found no notes in ${pick.label}. Try another track.`);
     } catch (e) { setErr(isCancelled(e) ? "Cancelled." : "Guitar transcription failed: " + ((e && e.message) || e)); }
-    releaseAwake(); setBusy(""); setGtabProg(null); setGtabStall(0);
+    releaseAwake("tab"); setBusy(""); setGtabProg(null); setGtabStall(0);
   };
   // the tab's source as one mono AudioBuffer (Check by ear, practice loop) — built on first use
   const gtabBuffer = () => {

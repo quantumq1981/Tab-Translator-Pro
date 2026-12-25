@@ -394,6 +394,7 @@ async function separateOn(device, left, right, sampleRate, opts) {
         saveError = String((e && e.message) || e);
         out = inMemory();
         await store.fill(out, a);
+        if (opts.onSaveError) opts.onSaveError(saveError);          // now, not at the end: the page has promised that stopping is safe
       }
       if (out) for (const k of STEM_NAMES) for (let c = 0; c < 2; c++) out[k][c].set(done[k][c], a);
       if (opts.onProgress) opts.onProgress(bi + 1, starts.length);
