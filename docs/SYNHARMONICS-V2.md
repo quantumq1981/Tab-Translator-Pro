@@ -420,4 +420,18 @@ The dev recordings were split with the app's own low-memory SCNet (`tests/bench/
   42 → 24 a minute (truth 21); majmin better on 19 songs, worse on 4. Shown confidence 82 % vs 69 % right.
 - `fullRecord: false`, shorter splits and splits without bass read as before. An isolated upload keeps the bass gate of §11: on 240 s rendered
   stems the full-record settings cost 83.2 → 78.6 majmin.
-- **Dev numbers only**: these songs chose the blend. The held-out read is not done yet.
+
+**Held-out songs, read once** (`realpairs.mjs --split test --variants chartOld,chart,splitOld,split`, 26 recordings; the mix rows are the
+§11 numbers again):
+
+| test | root | majmin | sevenths | exact notes | bass | seg |
+|---|---|---|---|---|---|---|
+| chance | 8.2 | 2.7 | 1.0 | 0.6 | 8.4 | 20.5 |
+| majority (Dm7) | 8.9 | 5.1 | 5.1 | 4.9 | 10.1 | 11.9 |
+| the mix, full record | 66.6 | 56.8 | **37.4** | 35.2 | 67.4 | 67.8 |
+| Full band chart, before | 56.6 | 48.4 | 28.8 | 28.0 | 52.5 | 61.7 |
+| **Full band chart, now** | **67.6** | **58.2** | 35.7 | 34.3 | 66.9 | 66.9 |
+
+The repair of the split charts holds (+11 root, +10 majmin, +7 sevenths). **The dev gain over the unsplit record does not**: ±1–2 points either
+way, and sevenths are lower, not higher. Splitting is for getting the parts, not for better chords; the Audio panel no longer says otherwise.
+(The bench passes the record as `mix`; the app sums the four stems.)

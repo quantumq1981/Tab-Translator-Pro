@@ -6789,7 +6789,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
           </div>
           {beatInfo && beatInfo.fullRecord && (
             <div style={{ fontSize: TYPE.xs, color: C.textDim, border: `1px solid ${C.border}`, borderRadius: 8, padding: "7px 10px", marginBottom: 8, lineHeight: 1.6 }}>
-              <b>Read as a full record</b> (bass and drums in the mix): the parts of the song that repeat were read together, with fewer passing changes. On real records the root is right about two thirds of the time, so check it by ear. For better sevenths, <button onClick={() => { const el = document.getElementById("ttp-stems"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }} style={{ ...chip(C), padding: "1px 8px" }}>✂ split the mix</button> and use the <b>Full band</b> chart (it reads the record and its parts together; slow on a phone), or link a score.
+              <b>Read as a full record</b> (bass and drums in the mix): the parts of the song that repeat were read together, with fewer passing changes. On real records the root is right about two thirds of the time, so check it by ear. Linking a score is the best way to firm up the chords; splitting the mix hardly changes them.
             </div>
           )}
           {beatInfo && beatInfo.adapted && (
