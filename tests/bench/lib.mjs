@@ -17,6 +17,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import url from "node:url";
+import { createRequire } from "node:module";
 
 export const here = path.dirname(url.fileURLToPath(import.meta.url));
 export const repo = path.resolve(here, "../..");
@@ -426,4 +427,21 @@ export async function chordNetRunner(modelPath = path.join(repo, "models/chord-n
   ort.env.wasm.wasmPaths = url.pathToFileURL(dir + "/").href; ort.env.wasm.numThreads = 1; ort.env.wasm.wasmBinary = fs.readFileSync(path.join(dir, "ort-wasm-simd-threaded.wasm"));
   const s = await ort.InferenceSession.create(new Uint8Array(fs.readFileSync(modelPath)), { executionProviders: ["wasm"], enableCpuMemArena: false, enableMemPattern: false });
   return async (cqt, frames) => (await s.run({ cqt: new ort.Tensor("float32", Float32Array.from(cqt), [1, frames, 252]) })).logits.data;
+}
+
+/* A band chart PDF read the way the Scan panel reads it (its text layer) → { score, tempo, chords } or null (realpairs, reallink). */
+export async function bandChart(eng, file) {
+  const pdfjs = createRequire(path.join(here, "../package.json"))("pdfjs-dist/legacy/build/pdf.js");
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(fs.readFileSync(file)), verbosity: 0 }).promise, vecs = [];
+  for (let p = 1; p <= doc.numPages; p++) { const g = await doc.getPage(p); vecs.push(eng.pdfPageVectors(await g.getTextContent(), g.getViewport({ scale: 1 }), await g.getOperatorList(), pdfjs.OPS)); }
+  const r = eng.pdfChordPages(vecs); if (!r.ok) return null;
+  return { score: eng.chordPageScore(r.pages, { title: r.title, tempo: r.tempo }), tempo: r.tempo, chords: r.pages.reduce((a, p) => a + p.reads.filter(Boolean).length, 0) };
+}
+/* A written chord → its name in the Pro ("chart") vocabulary, or null. */
+export function chartVocabName(eng, sym) {
+  if (!sym || sym === "—") return null;
+  const w = eng.chordFromWritten(sym); if (!w || !w.parsed) return null;
+  const p = w.parsed, pcs = [...new Set([...p.formula.tones.map((t) => (p.rootPc + t.semi) % 12), ...(p.bassPc != null ? [p.bassPc] : [])])].sort((a, b) => a - b);
+  const r = eng.recognise(pcs, eng.makeMask(pcs), p.bassPc != null ? p.bassPc : p.rootPc, { vocabulary: "chart" });
+  return r && r.best ? relabelForVocabulary(eng, eng.NOTE_SHARP[r.best.root] + r.best.quality.suffix + (r.isSlash ? "/" + eng.NOTE_SHARP[p.bassPc != null ? p.bassPc : p.rootPc] : ""), "chart") : null;
 }

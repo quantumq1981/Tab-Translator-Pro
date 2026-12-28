@@ -249,8 +249,9 @@ node bench/reading-e2e.mjs                                 # the real app on a G
 Notation + audio read together — design and numbers in `docs/SCORE-AUDIO-LINK.md`.
 
 ```sh
-node bench/scorelink.mjs --split dev|test [--weights 0.15,0.3,0.6] [--conds clean,noise,bleed]   # synthetic, tempo-warped, known truth
-node bench/link-real.mjs --score song.gp --audio song.mp3                                        # a real record vs its own score (ffmpeg decode)
+node bench/scorelink.mjs --split dev|test [--weights 0.15,0.3,0.6] [--conds clean,noise,bleed] [--net 1]   # synthetic, tempo-warped, known truth (--net = with the chord model)
+node bench/link-real.mjs --score song.gp --audio song.mp3 [--net 1] [--full 0] [--wrong 0.2]     # a real record vs its own score (ffmpeg decode); with the chord model / without the full-record settings / with that share of the bars moved
+node bench/reallink.mjs --dir <private folder> [--split dev|test] [--follow balanced,sheet] [--wrong 0.2] [--kind shift|misread]   # real records linked to a sheet with mistakes in it: chords, and does the review list catch them
 node bench/link-e2e.mjs --score song.gp --audio song.mp3                           # the real app: Link a recording → linked chart → review → unlink, + intent "link"
 ```
 

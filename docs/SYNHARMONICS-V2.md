@@ -483,5 +483,5 @@ flip between 7 and plain (Chain Of Fools, Moves Like Jagger): don't choose on th
 **Cost.** Node, app runtime, one thread: ~12 s for a 4–5 min song, ~265 MB for the whole process. Headless Chromium: ~6 s for 110 s. **Not tried on a real iPhone.** The evidence is kept per recording, so changing the key, chord names or chord length
 doesn't listen again.
 
-**Not done:** a decode with a linked score still uses our evidence only (it could take the model's too); the score link itself still matches our own chroma.
+**With a linked score** it reads along too since 2026-12-25: `docs/SCORE-AUDIO-LINK.md`, last section. **Not done:** the link itself (which bar is where) still matches our own chroma.
 

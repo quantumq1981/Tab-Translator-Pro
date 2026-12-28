@@ -701,3 +701,60 @@ cost). Every trial now also reports `scoreCov` / `audioCov` (how much of the pag
 **Still open:** a chart honestly written below ♩60 pays a small cost (0.02 at ♩52); the "What Is Hip" page has no text layer
 (Scan reads it by OCR) and no recording of it was supplied, so the owner's other screenshot (first chord at bar 49) is
 presumed the same cause, not checked.
+
+
+## The chord model reads along with a linked score (2026-12-25)
+
+A linked recording was still read with the hand-built evidence alone, and as if it were an isolated instrument. It now gets the trained chord model
+(`docs/SYNHARMONICS-V2.md` §13) and the full-record settings, with two rules that the score makes possible.
+
+**What changed** (`analyzeAudioWithScore`; `opts.chordModel` = the model's evidence, absent = switched off, skipped or failed):
+1. **A whole record is decoded as one.** `isFullRecord` (≥ 90 s with bass and drums) now counts here too: dearer chord changes, repeated parts read together. Clips and
+   isolated instruments keep the old settings and, without the model, the old output byte for byte.
+2. **A change is cheap where the score changes chord** (`_scoreChangePrices`, `SCORE_LINK.changePrice` 0.05; `opts.changePrices` in `hmmChordDecode` and `minDurationChordPath`).
+   A flat dear price ironed out the quick changes of a dense score: Peg against its own Guitar Pro file, Balanced, majmin 92 → 87. A sheet knows *where* chords change even where
+   it names them wrong, so the price is dear only inside what it holds.
+3. **The sheet weighs double while the model listens** (`SCORE_LINK.withModel` 2). The model is a stronger witness than our own reading; at the old weight it talked Balanced out of
+   right chords (an undamaged sheet: majmin 87 → 83).
+
+The app listens once per recording; "Chords follow", the key, the names and another score re-read without listening again. The 🎯 switch stays in reach on a linked chart.
+
+**How it was measured: `tests/bench/reallink.mjs`.** On real records the band's chart is the truth, so linking that same chart only measures copying. The bench damages the chart first: a
+share of its written chords is moved by 2–10 semitones (`shift`), or misread the way a scan misreads (`misread`: the root's ♯ / ♭ lost or gained, minor ↔ major), and that sheet is
+linked from scratch. Where the *record* differs from the band's chart, hearing it counts as an error, so the bench leans toward trusting the sheet. Review list: **caught** = share of the
+time the sheet is wrong that is listed; **true rows** = share of the listed rows where it is wrong.
+
+**Held-out songs** (26 recordings, 25 songs, Pro names; settings frozen on dev, one read; the split was read before for other settings, so **test (seen)**). chance 8.2 / 2.7 / 1.0 and
+majority 8.9 / 5.1 / 5.1 (root / majmin / sevenths); the recording alone with the model 71.5 / 67.7 / 50.3.
+
+| sheet | mode | root | majmin | sevenths | exact notes | bass | seg | caught | true rows | rows a song |
+|---|---|---|---|---|---|---|---|---|---|---|
+| right | Balanced, before | 90.1 | 89.8 | 89.3 | 87.3 | 91.6 | 90.2 | – | – | 15 |
+| right | **Balanced, now** | **93.1** | **93.2** | **93.1** | **91.1** | **93.1** | **93.7** | – | – | **5** |
+| 22 % wrong (shift) | the sheet, copied | 61.9 | 61.2 | 60.8 | 60.8 | 61.0 | 79.3 | – | – | – |
+| | Balanced, before | 70.5 | 67.5 | 63.7 | 62.5 | 71.7 | 77.0 | 36 % | 78 % | 32 |
+| | **Balanced, now** | **74.1** | **73.2** | **68.7** | **67.1** | **75.5** | **80.4** | **40 %** | **92 %** | **16** |
+| | Recording, before → now | 69.6 → 76.2 | 65.3 → 73.1 | 58.7 → 67.0 | 57.0 → 64.1 | 70.5 → 78.6 | 70.7 → 77.3 | 61 → 63 % | 64 → 84 % | 62 → 25 |
+| | Score, before → now | 65.5 → 65.3 | 63.1 → 64.8 | 61.5 → 62.0 | 60.4 → 60.9 | 66.7 → 66.4 | 80.4 → 81.1 | 0 % | – | 0 |
+| | **Sheet (Scan), before → now** | the sheet's own | | | | | | **25 → 48 %** | **86 → 91 %** | 11 → 18 |
+| 22 % wrong (misread) | the sheet, copied | 72.5 | 65.0 | 64.4 | 64.3 | 72.5 | 81.0 | – | – | – |
+| | Balanced, before → now | 76.5 → 79.5 | 68.7 → 72.5 | 64.8 → 68.5 | 63.5 → 67.0 | 78.2 → 81.5 | 77.8 → 80.3 | 33 → 28 % | 74 → 84 % | 31 → 12 |
+| | **Sheet (Scan), before → now** | the sheet's own | | | | | | **20 → 37 %** | **77 → 85 %** | 10 → 14 |
+| 43 % wrong (shift) | Balanced, before → now | 58.4 → 64.0 | 53.4 → 61.5 | 45.9 → 52.3 | 44.5 → 50.0 | 59.5 → 67.0 | 65.9 → 70.6 | 45 → 47 % | 91 → 95 % | 49 → 24 |
+
+Balanced, 22 % wrong: majmin per song +5.7 ± 2.0, 23 songs better, 1 worse. Without the songs the model may have learned from (Brandy, Easy, Make Me Smile) the gains are the same
+(+5.9 / +3.9 / +8.4). Dev, same rows: Balanced 69.4 → 75.8 (shift), 65.4 → 70.3 (misread), 87.3 → 91.0 (right sheet); Sheet catches 20 → 47 %.
+
+**Dense Guitar Pro scores against their own records** (`link-real.mjs --net 1` vs `--full 0`; Balanced, majmin, the score read on the link's clock as the truth; the change price was
+chosen with these four, so they are dev): Peg 92.3 → 95.6 · Ain't Got Nothin' But The Blues 81.0 → 87.6 · Revelation 86.7 → 92.0 · What You Won't Do for Love (a solo-guitar arrangement)
+60.9 → 70.5. With 20 % of the bars moved: 84.6 → 90.6 · 76.6 → 82.6 · 77.5 → 80.9 · 44.0 → 57.7.
+
+**Isolated instruments, 60 s** (`scorelink.mjs --split dev [--net 1]`, all conditions, majmin): exact score 88.2 → 89.2, 20 % wrong 86.1 → 87.0, chord chart 85.5 → 86.1, chord chart 20 % wrong
+84.3 → 84.5; root −0.9…+0.7. The model neither helps nor hurts much there.
+
+**Measured on dev, not kept:** a flat change price (above) · the cheap price one half-beat to either side as well (more spurious rows) · the sheet's bass note at double weight too (majmin −1.5 on a
+damaged sheet) · the doubled weight capped at 1 (Score then argued with a score it was told to trust: What You Won't Do 94 → 82) · model weight 0.05 / 0.08 (sevenths −1…−3) · in Sheet mode, no hint
+from the sheet at all (true rows 81 → 73 %).
+
+**Limits.** Sheet mode still misses about half of the wrong chords: a chord sharing three quarters of its notes with what is heard is not listed on purpose, and a wrong bar the record barely
+states can't be. The link itself still matches our own chroma. Not tried on a real iPhone.

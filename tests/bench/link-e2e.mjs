@@ -13,8 +13,9 @@ const SCORE = arg("score"), AUDIO = arg("audio"), OUT = arg("out", process.cwd()
 if (!SCORE || !AUDIO) { console.error("--score and --audio are required"); process.exit(2); }
 const app = await startApp({ width: +arg("width", 390), height: +arg("height", 844), context: { hasTouch: true } });
 const { page, ok } = app;
-const t0 = Date.now();
-const waitIdle = async () => { await page.waitForTimeout(400); await page.waitForFunction(() => !/Analyzing…|linking…/.test(document.body.innerText), null, { timeout: 300000 }); await page.waitForTimeout(400); };
+const t0 = Date.now(), listens = [], sw = page.getByRole("button", { name: /🎯 Chord model/ }).first(); page.on("request", (r) => { if (/chord-net-worker\.js/.test(r.url())) listens.push(r.url()); });
+const waitIdle = async () => { await page.waitForTimeout(400); const held = page.locator("[data-pending-read] button", { hasText: "Read again" }); if (await held.count()) { await held.first().click(); await page.waitForTimeout(400); }   // a committed chord holds a re-read until it is confirmed
+  await page.waitForFunction(() => !/⏳|linking…/.test(document.body.innerText), null, { timeout: 300000 }); await page.waitForTimeout(400); };
 const text = () => page.locator("body").innerText();
 
 await page.getByRole("tab", { name: "MusicXML / GP" }).click({ timeout: 60000 });
@@ -28,12 +29,15 @@ ok("Audio panel opens with the score attached", (await text()).includes(path.bas
 await page.locator("label", { hasText: "Upload audio" }).locator('input[type="file"]').setInputFiles(AUDIO);
 await page.getByText(/linked — score bars/).waitFor({ timeout: 300000 });
 await waitIdle();
+ok("the recording was listened to once with the chord model, and its switch is on", listens.length === 1 && (await sw.getAttribute("aria-pressed")) === "true", listens.length);
 const body = await text();
+ok("no \"full record\" note beside a linked score", !/Read as a full record/.test(body));
 const readout = (body.match(/linked — score bars[^\n]*/) || [""])[0];
 const agree = +((body.match(/agrees with the score (\d+)%/) || [])[1] || NaN);
 ok("link readout (bars ↔ recording, ♩, key, match)", /♩≈\d+/.test(readout) && /match \d+%/.test(readout), readout);
 ok("agreement reported", agree > 50, agree);
 ok("chart is on the score's bars, following the recording", /bars \(the score's\)/.test(body) && /follows the recording/.test(body));
+const more = page.getByRole("button", { name: /^show all \d+/ }).first(); if (await more.count()) await more.click().catch(() => {});   // the list opens on its first six rows
 const scoreChips = await page.getByRole("button", { name: /📄 score/ }).count();
 ok("disagreements listed in review with the score's chord", scoreChips > 0, scoreChips);
 await page.screenshot({ path: path.join(OUT, "link-e2e-linked.png"), fullPage: false });
@@ -59,6 +63,13 @@ const agree2 = +(((await text()).match(/agrees with the score (\d+)%/) || [])[1]
 ok("Chords follow: Score raises agreement", agree2 >= agree, { balanced: agree, score: agree2 });
 await page.locator('button[title^="the score\'s harmony unless"]').click();
 await waitIdle();
+{
+  const say = async () => (await text()).match(/agrees with the score (\d+)%/) || [], lit = () => page.locator('button[title*="guitar voicings"]').allInnerTexts().then((t) => t.join(" ")), on = await lit();
+  await sw.click(); await waitIdle(); const off = await lit();
+  ok("the switch re-reads the linked chart without the model; the score stays linked", off !== on && (await say()).length > 0 && (await sw.getAttribute("aria-pressed")) === "false");
+  await sw.click(); await waitIdle();
+  ok("on again, and every \"Chords follow\": the same chart, never listening twice", (await lit()) === on && listens.length === 1, listens.length);
+}
 
 // no horizontal page scroll at phone width
 const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
