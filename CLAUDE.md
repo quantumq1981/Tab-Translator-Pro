@@ -4988,7 +4988,17 @@ same gain without the songs it may have trained on; Full band chart of a split 6
 - Engine: `chordNetCqt` (= librosa `hybrid_cqt`, fixture `tests/fixtures/chord-net-cqt.json`), `chordNetWindows` (23 s + 2 s context), `chordNetTuning`, `chordModelLogp`, `_chordModelScore`. A new chord quality needs a row in `CHORD_MODEL.suffix` (the
   test fails without it).
 - UI: 🎯 Chord model switch (`ttp:chordModel`, default on; Audio panel + stems). Kept per recording (`ref.current.chordModel.src === ds`, `heardBy`), so re-reads don't listen again. Skipped or failed → the built-in reading, and it says so.
-  In `chartsFromStems` only the Full band chart takes it. A linked-score decode doesn't use it yet.
+  In `chartsFromStems` only the Full band chart takes it. A linked score: next section.
 - Measured and not kept (§13): five-fold average, transposed averaging, BTC, other weights. Where our reading and the model agree, the band's chart agrees 82 % of the time: much of the rest is the chart or its placement. Don't tune on the sevenths column (two songs swing it ±4).
 - Legacy `.pt` / `.sdict` pickles: read them as data (the export script's `Reader`), never `torch.load(weights_only=False)`.
 - Tests: `tests/chord-net.mjs` (in `npm test`), `bench/chordmodel-e2e.mjs`, `bench/realpairs.mjs --variants chart,net,split,splitNet [--without "Song,…"]`, `bench/realsweep.mjs` sets with `"net":"<name>"`. **Not tested on a real iPhone.**
+
+### … and with a linked score (2026-12-25)
+
+Read `docs/SCORE-AUDIO-LINK.md` (last section) before touching `analyzeAudioWithScore`. Held-out real records against sheets with 22 % wrong chords: Balanced majmin 67.5 → **73.2** (a right sheet 89.8 → **93.2**);
+Scan's Sheet mode lists **48 %** of the wrong-chord time (25 before), 91 % of its rows real mistakes.
+- Three rules: a linked whole record uses the full-record settings (`isFullRecord`); **a chord change is cheap where the score changes chord** (`_scoreChangePrices`, `opts.changePrices`; a flat dear price ironed out
+  dense Guitar Pro scores, Peg 92 → 87); the sheet weighs ×2 while the model listens (`SCORE_LINK.withModel`, no cap: Score must be able to outvote it). No model + a clip or stem → byte-identical to before.
+- UI: `run` listens BEFORE it links; the 🎯 switch shows on linked charts; `fullRecord && !r.link` keeps the "Read as a full record" note off them.
+- Bench `bench/reallink.mjs` (private folder): never link the undamaged chart and call it accuracy — it is the truth. Tune on dev with both `--kind`s AND the `--wrong 0` row, and check `link-real.mjs --net 1` on a dense GP score.
+- Tests: `tests/chord-net.mjs` "with a linked score" (6 deliberate breakages caught), `bench/link-e2e.mjs`, `bench/scanlink-e2e.mjs`.

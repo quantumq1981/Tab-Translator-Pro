@@ -6219,6 +6219,19 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
       try {
         if (k === "notes") { setRaw((await analyzeAudioOffThread(ds, sr, k, opts)) || []); }
         else {
+          let chordModel = null;
+          if (chordMLRef.current) {
+            // the evidence belongs to these samples: a new key, vocabulary, chord length, linked score or "Chords follow" re-reads without listening again
+            const kept = ref.current.chordModel;
+            if (kept && kept.src === ds) chordModel = kept.model;
+            else {
+              setChordProg({ done: 0, total: 0 }); setJobStall(0);
+              const got = await readChordEvidence(ds, sr, { onProgress: live.do((done, total) => setChordProg({ done, total })), onStall: live.do(setJobStall) });
+              if (!live()) return;
+              setChordProg(null); setJobStall(0); setChordNote(got.note);
+              chordModel = got.model; ref.current.chordModel = chordModel ? { src: ds, model: chordModel } : null;
+            }
+          }
           // Beat-synchronous + Viterbi (with a sliding-window fallback inside), and it
           // hands back the DETECTED tempo — so the bpm control is filled in from the
           // audio instead of dialled in by hand. Measured against a time-aligned .gp4:
@@ -6230,7 +6243,8 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
             // a scanned sheet on "Sheet": its own chords on the recording's timing; the decode (with the sheet only as a
             // light hint) is kept as what the recording PLAYS, to list the places it clearly differs
             const sheet = !!(lf.file.chart && lf.follow === "score");
-            const lr = (await analyzeWithScoreOffThread(ds, sr, lf.file.parts, { ...opts, tempo: lf.file.tempo, scoreWeight: (LINK_FOLLOW[sheet ? "recording" : lf.follow] || LINK_FOLLOW.balanced).w, force: !!lf.force })) || {};
+            const lr = (await analyzeWithScoreOffThread(ds, sr, lf.file.parts, { ...opts, ...(chordModel ? { chordModel } : {}), tempo: lf.file.tempo, scoreWeight: (LINK_FOLLOW[sheet ? "recording" : lf.follow] || LINK_FOLLOW.balanced).w, force: !!lf.force })) || {};
+            if (!live()) return;
             if (lr.events && lr.link && lr.link.ok && sheet) {
               const evs = sheetChordsOnLink(lr.link, lf.file.parts[0].score, { heard: lr.events, offsetBeats: lf.offset || 0, useSharp });
               const differ = evs.filter((e) => e.disagree);
@@ -6240,27 +6254,14 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
             } else if (lr.events && lr.link && lr.link.ok) { r = lr; setLinkRes({ link: lr.link, agreement: lr.agreement, disagreements: lr.disagreements || 0 }); }
             else setLinkRes({ link: lr.link || { ok: false, reason: "no result" }, failed: true });
           } else setLinkRes(null);
-          let chordModel = null;
-          if (!r && chordMLRef.current) {
-            // the evidence belongs to these samples: a new key, vocabulary or chord length re-reads without listening again
-            const kept = ref.current.chordModel;
-            if (kept && kept.src === ds) chordModel = kept.model;
-            else {
-              setChordProg({ done: 0, total: 0 }); setJobStall(0);
-              const got = await readChordEvidence(ds, sr, { onProgress: live.do((done, total) => setChordProg({ done, total })), onStall: live.do(setJobStall) });
-              if (!live()) return;
-              setChordProg(null); setJobStall(0); setChordNote(got.note);
-              chordModel = got.model; ref.current.chordModel = chordModel ? { src: ds, model: chordModel } : null;
-            }
-          }
-          if (!r) r = { ...((await analyzeChordsOffThread(ds, sr, chordModel ? { ...opts, chordModel } : opts)) || {}), usedModel: !!chordModel };
+          if (!r) r = (await analyzeChordsOffThread(ds, sr, chordModel ? { ...opts, chordModel } : opts)) || {};
           if (!live()) return;                            // another recording was opened meanwhile
           setRaw(autoPickRef.current ? autoResolveChords(r.events || []) : (r.events || []));
           // does this sound like a drum recording? (suggests 🥁 Drums — the chord decoder names drums' pitch as chords)
           const mono = ref.current.mono;
           if (mono) drumLikenessOffThread(mono, sr).then((d) => setDrumLike(d ? d.percussive : null)).catch(() => {});
           setTracked(r.beats && r.beats.length ? r.beats : null);
-          setBeatInfo(r.bpm || r.tuning != null ? { bpm: r.bpm || 0, method: r.method, tuning: r.tuning, key: r.key, evidence: r.evidence, adapted: r.adapted, fullRecord: r.fullRecord, usedModel: r.usedModel } : null);
+          setBeatInfo(r.bpm || r.tuning != null ? { bpm: r.bpm || 0, method: r.method, tuning: r.tuning, key: r.key, evidence: r.evidence, adapted: r.adapted, fullRecord: r.fullRecord && !r.link, usedModel: !!chordModel } : null);
           // cache the beat grid: the structure pass reuses it instead of tracking twice
           ref.current.beats = r.beats && r.beats.length ? r.beats : null;
           ref.current.beatBpm = r.bpm || 0;
@@ -6490,7 +6491,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
   useEffect(() => { const k = vocab + "|" + sixNine; if (vocabRef.current !== k) { vocabRef.current = k; const s = ref.current; if (s.cur) holdRead("Chord names changed", () => { setOverrides({}); run(s.cur, s.sr, kind); }); } }, [vocab, sixNine]);
   // …or when the 🎯 chord model is switched on / off
   const modelSeen = useRef(chordML);
-  useEffect(() => { if (modelSeen.current === chordML) return; modelSeen.current = chordML; const s = ref.current; if (s.cur && kind === "chords" && !linkFile) holdRead("Chord model switched " + (chordML ? "on" : "off"), () => { setOverrides({}); run(s.cur, s.sr, kind); }); }, [chordML]);
+  useEffect(() => { if (modelSeen.current === chordML) return; modelSeen.current = chordML; const s = ref.current; if (s.cur && kind === "chords") holdRead("Chord model switched " + (chordML ? "on" : "off"), () => { setOverrides({}); run(s.cur, s.sr, kind); }); }, [chordML]);
   // …and when the song key, how it is used, or the chord-change length changes (a key choice
   // re-reads the chords IN that key — the chart, the review list and every export follow)
   const readSeen = useRef("");
@@ -6790,7 +6791,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
         {hasFile && kind !== "drums" && <button onClick={toggleIsolate} disabled={busy} title="isolate the center channel (where vocals usually sit) before analysing — for scoring sung harmony from a full mix"
           style={{ ...chip(C), padding: "5px 10px", borderColor: isolate ? C.green : C.border, color: isolate ? C.green : C.dim }}>{isolate ? "🎤 Vocals isolated ✓" : "🎤 Isolate vocals"}</button>}
         {hasFile && kind === "chords" && <ChordVocabPicker C={C} value={vocab} onChange={(v) => setVocab(v)} sixNine={sixNine} onSixNine={(v) => setSixNine(v)} disabled={busy} />}
-        {hasFile && kind === "chords" && !linkFile && <ChordModelToggle C={C} on={chordML} onToggle={() => setChordML(!chordML)} disabled={busy} />}
+        {hasFile && kind === "chords" && <ChordModelToggle C={C} on={chordML} onToggle={() => setChordML(!chordML)} disabled={busy} />}
         {pendingRead && (
           <div role="alert" data-pending-read style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", margin: "8px 0 12px", padding: "8px 12px", background: C.panel, border: `1px solid ${C.amber}`, borderRadius: 8, fontSize: 12, color: C.dim }}>
             <span>{pendingRead.label}: reading the recording again replaces the chart and removes your {chordEdits} chord edit{chordEdits === 1 ? "" : "s"}.{pendingRead.stale ? " Until then the chart shows the previous reading." : ""}</span>

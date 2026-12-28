@@ -3,6 +3,7 @@
  *   · chordModelLogp / _chordModelScore: every quality the decoder can name finds its own state;
  *   · analyzeAudioChords({ chordModel }): the evidence decides an unclear passage; without it nothing changes;
  *   · full records and splits take it as measured (tests/bench/realpairs.mjs), a single stem's chart doesn't;
+ *   · analyzeAudioWithScore takes it too: a linked sheet's wrong chord is caught, its right ones and its quick changes stay;
  *   · the committed model, on the runtime the app uses, names C – G – Am – F;
  *   · the SHA-256 pin, NOTICE, glue / loader / deploy / UI contracts.
  * Accuracy on real records: tests/bench/realpairs.mjs --variants chart,net (private recordings). */
@@ -91,6 +92,52 @@ section("decoding with it");
   expect(m.logp.length / D === Math.floor((50 * 22050) / 512) + 1 && Math.abs(m.dt - 512 / 22050) < 1e-12 && steps.length === 3 && steps[2][0] === 3, "one row per frame, progress to the end, a listener that throws can't stop it");
 }
 
+section("with a linked score");
+{
+  /* 48 bars of band-like audio (bass, chords; ♩=120, 2 s a bar → 96 s: a full record is ≥ 90) */
+  const sr = 16000, LOOP = ["C", "Am", "F", "G", "C", "Em", "F", "G"], BARS = 48, prog = Array.from({ length: BARS }, (_, i) => LOOP[i % 8]), sec = 2, N = BARS * sec * sr;
+  const tones = (sym) => { const p = eng.parseChordName(sym); return p.pcs.map((pc) => 60 + pc).concat(36 + p.rootPc); };
+  const y = new Float32Array(N); prog.forEach((sym, b) => { for (const m of tones(sym)) { const f = 440 * Math.pow(2, (m - 69) / 12), g = m < 50 ? 0.5 : 0.12; for (let i = 0; i < sec * sr; i++) { const t = i / sr, u = t % 0.5; y[b * sec * sr + i] += g * Math.sin(2 * Math.PI * f * t) * Math.exp(-2 * u); } } });
+  const chart = (names) => eng.chordChartScore(names.map((c, i) => ({ number: i + 1, timeSig: [4, 4], chords: [].concat(c).map((x, k, a) => ({ x: (k + 0.05) / a.length, symbol: x, midis: eng.chordChartVoicing(x) })) })), { tempo: 120 });
+  const pick = (sym) => { const p = eng.parseChordName(sym); return [1 + (/^[A-G][#b]?m/.test(sym) ? 12 : 0) + p.rootPc, 1 + p.rootPc, 0, 0, 0, 0]; }, at = (evs, bar) => evs.find((e) => e.startSec <= bar * sec + 1 && bar * sec + 1 < e.startSec + e.durSec);
+  const heard = (names) => eng.chordModelLogp(logitsFor(Math.ceil((BARS * sec) / dt), (t) => pick(names[Math.min(BARS - 1, Math.floor((t * dt) / sec))])), dt), fr = eng.nnlsChromagram(y, sr, {});
+  const o = { vocabulary: "chart", tempo: 120, _frames: fr }, link = (names, x = {}) => eng.analyzeAudioWithScore(y, sr, [{ score: chart(names), name: "sheet" }], { ...o, ...x }), full = eng.isFullRecord(fr);
+  const model = heard(prog), wrong = prog.map((c, i) => (i === 13 ? "Bb" : c));                  // bar 14 of the sheet says Bb where the record plays Em
+  const right = link(prog, { chordModel: model }), bad = link(wrong, { chordModel: model }), e = at(bad.events, 13);
+  expect(full && right.fullRecord && right.link.ok, `a whole record linked to a sheet is read with the full-record settings (${full})`);
+  expect(prog.every((c, i) => (at(right.events, i) || {}).symbol === c) && right.disagreements === 0, `a right sheet: every chord kept, nothing to review (${right.disagreements})`);
+  expect(e && e.symbol === "Em" && e.disagree && e.alternatives[0].symbol === "Bb" && e.alternatives[0].fromScore, `a wrong sheet chord is repaired and listed, the sheet's own first (${e && e.symbol})`);
+  const sheet = eng.sheetChordsOnLink(bad.link, chart(wrong), { heard: link(wrong, { chordModel: model, scoreWeight: 0.15 }).events }), rows = sheet.filter((x) => x.disagree);
+  expect(rows.length === 1 && rows[0].symbol === "Bb" && rows[0].heardSymbol === "Em", `Sheet mode: exactly the wrong chord is listed (${rows.map((x) => x.symbol + "→" + x.heardSymbol).join(", ")})`);
+  expect(JSON.stringify(link(wrong, { chordModel: null }).events) === JSON.stringify(link(wrong).events), "no model (switched off, skipped, failed): the linked reading without it");
+  expect(JSON.stringify(link(wrong, { _link: bad.link }).events) === JSON.stringify(link(wrong).events), "a link already made is used as it is");
+  // the model at odds with the whole sheet: Score keeps the sheet, Recording lets the evidence through — "Chords follow" still means something
+  const contrary = heard(prog.map((c) => ({ C: "Am", Am: "C", F: "F", G: "G", Em: "Em" }[c]))), share = (r) => prog.filter((c, i) => (at(r.events, i) || {}).symbol === c).length / BARS;
+  const kept = [0.15, 0.3, 1].map((w) => share(link(prog, { chordModel: contrary, scoreWeight: w })));
+  expect(kept[2] === 1 && kept[0] <= kept[1] && kept[1] <= kept[2], `Recording ≤ Balanced ≤ Score in how much of the sheet stays (${kept.map((x) => x.toFixed(2)).join(" ")})`);
+  // the recording can't tell C from Am (only their shared C and E sound): the sheet decides — against the model too, and in its quick changes
+  const dyad = Float32Array.from({ length: N }, (_, i) => { const t = i / sr; return 0.2 * (Math.sin(2 * Math.PI * 261.63 * t) + Math.sin(2 * Math.PI * 329.63 * t)) * Math.exp(-2 * (t % 0.5)); });
+  const asSheet = (names, x) => eng.analyzeAudioWithScore(dyad, sr, [{ score: chart(names), name: "sheet" }], { vocabulary: "chart", tempo: 120, _link: right.link, ...x });
+  const cs = prog.map(() => "C"), says = heard(prog.map(() => "Am")), cShare = (r) => r.events.filter((x) => x.symbol === "C").reduce((t, x) => t + x.durSec, 0) / (BARS * sec);
+  const twice = cShare(asSheet(cs, { chordModel: says })), once = cShare(asSheet(cs, { chordModel: says, scoreWithModel: 1 }));
+  expect(twice > 0.9 && once < 0.1, `Balanced: the sheet weighs double while the model reads along (C kept ${twice.toFixed(2)} of the time; ${once.toFixed(2)} at the plain weight)`);
+  const fast = prog.map(() => ["C", "Am", "C", "Am"]), cheap = asSheet(fast, { fullRecord: true }).events.length, dear = asSheet(fast, { fullRecord: true, scoreChangePrice: 0.6 }).events.length;
+  expect(cheap > 150 && dear < 20, `a full record keeps the sheet's quick changes (${cheap} chords in 48 bars of four; ${dear} when every change costs the same)`);
+}
+{
+  // where the score changes chord a change is cheap, inside what it holds it is dear
+  const states = eng.chordStatesV2({ vocabulary: "chart" }), of = (n) => { const p = eng.parseChordName(n), c = new Float64Array(12), b = new Float64Array(12); p.pcs.forEach((q) => (c[q] = 1)); b[p.rootPc] = 1; return eng._scorePriorBonus({ chroma: c, bass: b }, states, { vocabulary: "chart" }); };
+  const price = eng._scoreChangePrices([of("C"), of("C"), of("G"), null, of("G"), of("Am")], states, { changePenalty: 0.6 });
+  expect([...price].join() === [0.6, 0.6, 0.05, 0.6, 0.6, 0.05].join(), `C C G · G Am → a change is cheap into G and into Am only (${[...price].join(" ")})`);
+  const E = Array.from({ length: 12 }, (_, t) => Float64Array.from({ length: 4 }, (_, k) => (k === (t < 5 ? 0 : t < 7 ? 1 : 0) ? 0.1 : 0))), flat = eng.hmmChordDecode(E, null, { changePenalty: 0.6 }), here = eng.hmmChordDecode(E, null, { changePenalty: 0.6, changePrices: Float64Array.from({ length: 12 }, (_, t) => (t === 5 || t === 7 ? 0.05 : 0.6)) });
+  expect(flat.path.join("") === "000000000000" && here.path.join("") === "000001100000", `a quick change the dear price hides comes back where the score has it (${here.path.join("")})`);
+  expect(here.post.every((g) => Math.abs(g.reduce((a, b) => a + b, 0) - 1) < 1e-9) && here.post[5][1] > 0.5 && flat.post[5][1] < 0.5, "the percentages follow the same prices");
+  const same = eng.hmmChordDecode(E, null, { changePenalty: 0.6, changePrices: new Float64Array(12).fill(0.6) });
+  expect(JSON.stringify(same) === JSON.stringify(flat), "one price everywhere = the plain decoder");
+  const long = eng.minDurationChordPath(E, null, 2, { changePenalty: 0.6, changePrices: Float64Array.from({ length: 12 }, (_, t) => (t === 5 || t === 7 ? 0.05 : 0.6)) });
+  expect(long.join("") === "000001100000" && eng.minDurationChordPath(E, null, 2, { changePenalty: 0.6 }).join("") === "000000000000", "… with a minimum chord length too");
+}
+
 section("the committed model on the app's runtime");
 {
   const run = await L.chordNetRunner(), sr = 16000, chords = [[48, 60, 64, 67], [43, 59, 62, 67], [45, 60, 64, 69], [41, 57, 60, 65]], y = new Float32Array(16 * sr);
@@ -109,6 +156,8 @@ section("the shipped file + glue contracts");
   const html = read("index.html"), pages = read(".github/workflows/pages.yml"), ui = read("TabDecoderPro.tsx");
   expect(/<script type="module" async src="\.\/chord-net\.js"><\/script>/.test(html) && /cp chord-net\.js chord-net-core\.js chord-net-worker\.js _site\//.test(pages) && /models\/chord-net\/chord-net\.onnx models\/chord-net\/NOTICE/.test(pages) && /chord-net\.js\?v=\$\{BUILD\}/.test(pages), "index.html loads it; pages.yml ships glue + model + NOTICE and stamps it");
   expect(/ttp:chordModel/.test(ui) && /kept\.src === ds/.test(ui) && /heardBy\.current\.t === t/.test(ui), "UI: one per-device switch; a re-read of the same recording doesn't listen again");
+  const listen = ui.indexOf("const got = await readChordEvidence(ds, sr"), linked = ui.indexOf("await analyzeWithScoreOffThread(ds, sr, lf.file.parts, { ...opts, ...(chordModel ? { chordModel } : {})");
+  expect(listen > 0 && linked > listen && /kind === "chords" && <ChordModelToggle/.test(ui) && !/!linkFile && <ChordModelToggle/.test(ui) && /fullRecord: r\.fullRecord && !r\.link/.test(ui), "UI: a linked recording is listened to first and read with the model; its switch stays in reach; the unlinked full-record note stays away");
   expect(/if \(!live\(\)\) return;\s+\/\/ another recording was opened meanwhile/.test(ui) && /this is the built-in reading/.test(ui), "UI: an old recording's reading is dropped; skipped or failed → the built-in reading, and it says so");
   expect(read("engine.txt") === read("engine.tsx") && read("TabDecoderPro.txt") === read("TabDecoderPro.tsx"), ".txt mirrors are current");
 }

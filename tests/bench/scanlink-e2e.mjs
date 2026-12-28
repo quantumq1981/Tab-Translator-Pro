@@ -72,7 +72,7 @@ const pngPath = path.join(OUT, "lead-sheet.png");
 fs.writeFileSync(pngPath, Buffer.from(png, "base64"));
 
 const text = () => page.locator("body").innerText();
-const waitIdle = async () => { await page.waitForTimeout(400); await page.waitForFunction(() => !/Analyzing…|linking…/.test(document.body.innerText), null, { timeout: 300000 }); await page.waitForTimeout(400); };
+const waitIdle = async () => { await page.waitForTimeout(400); await page.waitForFunction(() => !/⏳|linking…/.test(document.body.innerText), null, { timeout: 300000 }); await page.waitForTimeout(400); };
 
 // what the chart reads at bar 6, Balanced vs Score
 const csmpnOf = async () => {
