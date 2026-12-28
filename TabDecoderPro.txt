@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState, useContext, createContext } from "react";
 
 /* ============================================================================
  *  TAB DECODER · TabTranslator Pro  —  functional prototype  (v0.2)
@@ -84,7 +84,7 @@ import {
   GUITAR_TUNINGS,
   guitarTuning,
   scoreToAlphaTex,
-  EDIT_HANDOFF_KEY, EDIT_HANDOFF_URL, buildEditEnvelope,
+  EDIT_HANDOFF_KEY, EDIT_HANDOFF_URL, buildEditEnvelope, hubChart,
   alphaTexFromBytes,
   arrangeScore,
   scoreToMidi,
@@ -910,6 +910,11 @@ function TabDecoderProApp() {
    * (PDF waits for PDF.js via pdfReady) through the SAME paths the file inputs use, so
    * it lands on the right mode with a chart. One-shot + try/catch so a bad payload can
    * never wedge boot. See chord-sheet-maker/docs/HANDOFF-CONTRACT.md. */
+  /* The Band Maverick Pro song the open file came from ({ hub, name }: the reference and the FILE it belongs to), so every
+   * chart made from that file goes back to the same song. Tied to the file name, so no other file inherits it; saved
+   * with the session and the library project (meta.hub). */
+  const [hubTie, setHubTie] = useState(null);
+  const hubCtx = useMemo(() => ({ hubFor: (name) => (hubTie && name && hubTie.name === name ? hubTie.hub : null) }), [hubTie]);
   const decodeRef = useRef(null);
   const [decodeReq, setDecodeReq] = useState(0);
   useEffect(() => {
@@ -920,10 +925,11 @@ function TabDecoderProApp() {
       localStorage.removeItem("ttp:decode:v1"); // one-shot
       if (window.history && history.replaceState) history.replaceState(null, "", window.location.pathname);
       if (!raw) return;
-      const env = JSON.parse(raw);
-      if (!env || env.v !== 1 || !env.b64) return;
-      const bin = atob(env.b64), bytes = new Uint8Array(bin.length);
+      const got = window.FamilyContract.readDecodeEnvelope(raw);
+      if (!got.ok) { showToast({ tone: "error", text: got.reason }); return; }
+      const env = got.value, bin = atob(env.b64), bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      if (env.hub) setHubTie({ hub: env.hub, name: env.filename || "decoded tab" });
       // intent "link" (optional, additive): the sender wants a RECORDING linked to this score —
       // open the score, then the Audio panel with it attached (📎 Link a score)
       // intent "scan" (optional, additive, 2026-12-13): a picture or PDF of a chord chart — open it in Scan 📷
@@ -1107,7 +1113,7 @@ function TabDecoderProApp() {
                  : (mode === "xml" && xmlScore) ? { kind: "xml", filename: xmlName }
                  : (mode === "xml" && texDoc) ? { kind: "alphatex", filename: texDoc.name } : null;
     if (!active) return;
-    const meta = { v: 1, kind: active.kind, filename: active.filename, useSharp, overrides, sysShifts, keyOverride, scoreEdit, partIndex: xmlScore ? (xmlScore.partIndex || 0) : 0 };
+    const meta = { v: 1, kind: active.kind, filename: active.filename, useSharp, overrides, sysShifts, keyOverride, scoreEdit, partIndex: xmlScore ? (xmlScore.partIndex || 0) : 0, hub: hubCtx.hubFor(active.filename) || undefined };
     const bound = sessRef.current;
     if (bound && bound.filename === active.filename) saveSessionMeta({ ...meta, file: { size: bound.size, hash: bound.hash } });
     // the open project follows the same meta (debounced; IndexedDB writes are async)
@@ -1116,7 +1122,7 @@ function TabDecoderProApp() {
       clearTimeout(projTimer.current);
       projTimer.current = setTimeout(() => { const rec = { ...projRef.current, meta, updatedAt: Date.now(), key: keyOverride || projRef.current.key }; projRef.current = rec; projectPut(rec); }, 600);
     }
-  }, [mode, chart, xmlScore, xmlName, texDoc, overrides, useSharp, keyOverride, scoreEdit, sessTick]);
+  }, [mode, chart, xmlScore, xmlName, texDoc, overrides, useSharp, keyOverride, scoreEdit, sessTick, hubCtx]);
 
   const restoreRef = useRef(null);           // { meta, bytes? } — bytes given when a library project opens
   const [restoreReq, setRestoreReq] = useState(0);
@@ -1183,6 +1189,7 @@ function TabDecoderProApp() {
         }
         setOverridesFor(ovKindOf(meta.kind), meta.overrides && Object.keys(meta.overrides).length ? meta.overrides : {});
         setKeyOverride(meta.keyOverride || "");
+        if (meta.hub) setHubTie({ hub: meta.hub, name: meta.filename });
         if (meta.scoreEdit && isScoreEdit(meta.scoreEdit) && typeof meta.scoreEdit.target === "string") setScoreEdit(meta.scoreEdit); else setScoreEdit(null);
         if (!verified) setRestored("mismatch"); else if (!meta.fromLibrary) setRestored(true);
         // one-shot migration: the restored session becomes a library project (dedup by content)
@@ -1308,6 +1315,7 @@ function TabDecoderProApp() {
     // semantic status colors, not the brand.
 
   return (
+    <HubContext.Provider value={hubCtx}>
     <div className="tdp-app" style={{ background: C.bg, color: C.text, minHeight: "100%", fontFamily: UI_FONT }}>
       <style>{`
         /* web fonts load from index.html's <head> (perf audit 2026-11-26: an @import here was found only after the app rendered) */
@@ -1513,7 +1521,7 @@ function TabDecoderProApp() {
                 </HowItWorks>
                 {pdfErr && <div style={{ marginTop: 10, color: C.red, fontSize: 12 }}>{pdfErr}</div>}
                 {scoreView && (
-                  <ChartPanel score={scoreView} title={chart.fileName}
+                  <ChartPanel score={scoreView} title={chart.fileName} from={chart.fileName}
                     meta={`${scoreView.bars.length} bars · ${chart.systemsFound} systems · ${chart.pages} pp · 4/4 assumed`}
                     C={C} useSharp={useSharp} overrides={overrides} setOverrides={setOverrides} selKey={selKey} onPick={pickChord}
                     keyOverride={keyOverride} setKeyOverride={setKeyOverride}
@@ -1568,7 +1576,7 @@ function TabDecoderProApp() {
                   </div>
                 )}
                 {xmlScore && (
-                  <ChartPanel score={xmlScore} title={xmlName} lyricMap={xmlLyrics}
+                  <ChartPanel score={xmlScore} title={xmlName} from={xmlName} lyricMap={xmlLyrics}
                     meta={`${xmlScore.bars.length} bars · ${xmlScore.tuning} tuning · ${xmlScore.timeSig.join("/")}`}
                     C={C} useSharp={useSharp} overrides={overrides} setOverrides={setOverrides} selKey={selKey} onPick={pickChord}
                     keyOverride={keyOverride} setKeyOverride={setKeyOverride}
@@ -1676,6 +1684,7 @@ function TabDecoderProApp() {
       </nav>
       <ToastHost C={C} />
     </div>
+    </HubContext.Provider>
   );
 }
 
@@ -1757,12 +1766,15 @@ function ChartEmpty({ C, onOpen }) {
   );
 }
 
+/* Which Band Maverick Pro song a chart belongs to, by the name of the file it was made from (see hubTie in TabDecoderPro). */
+const HubContext = createContext({ hubFor: () => null });
+
 /* ---- chart panel: lead sheet / grid + inline editing + transpose + export --
  * Shared by the PDF (Path A) and MusicXML (Path C) modes — both pass a score of
  * the same shape, so the renderer, editor and exporters are identical. Edits are
  * lifted to the parent as an `overrides` map ("<bar>.<beat>" -> symbol) so they
  * survive view/transpose changes and feed straight into export. */
-function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setOverrides, selKey, onPick, keyOverride, setKeyOverride, autoSimplify = true, defaultView = "chart", vocabPicker = true, lyricMap, scoreEdit: scoreEditProp, setScoreEdit: setScoreEditProp, getAudio, getBuffer, semisReq, proRef, proFirst = false, composer, sectionOverrides, setSectionOverrides }) {
+function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setOverrides, selKey, onPick, keyOverride, setKeyOverride, autoSimplify = true, defaultView = "chart", vocabPicker = true, lyricMap, scoreEdit: scoreEditProp, setScoreEdit: setScoreEditProp, getAudio, getBuffer, semisReq, proRef, proFirst = false, composer, sectionOverrides, setSectionOverrides, from }) {
   /* WO-1: note-level corrections. The edit is an op list replayed over the parsed score
    * (applyScoreEdits); controlled when the parent persists it (session meta), local otherwise.
    * Everything downstream — simplify, arrange, transpose, respell, every view and export — reads
@@ -2059,6 +2071,8 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
    * MusicXML ride along as fallbacks. MusicXML is dropped when large to stay
    * inside the localStorage quota. Same-tab navigation avoids mobile popup
    * blocking. Wrapped in try/catch so a failure never wedges the UI. */
+  // the Band Maverick Pro song this chart belongs to, when it was made from a file that came from there
+  const hub = useContext(HubContext).hubFor(from);
   const sendToPro = () => {
     try {
       const opts = { overrides: ovT, title, key, useSharp, tempo: bpm, spellKey: keySpelled, ...(composer ? { composer } : {}) };
@@ -2072,6 +2086,7 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
         transposeSemitones: semis,
         enharmonic: useSharp ? "sharps" : "flats",
         formats,
+        ...(hub ? { hub } : {}),
       };
       const w = writeProHandoff(env);
       if (!w.ok) { setSent(false); showToast({ tone: "error", text: w.message, action: { label: "Retry", fn: () => sendToPro() } }); return; }
@@ -2089,11 +2104,29 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
     try {
       const t = tabTex.text ? tabTex : makeTex();
       if (!t.text) { showToast({ tone: "error", text: "Couldn't make the tab to edit: " + (t.error || "no notes on strings") }); return; }
-      const w = writeEditHandoff(buildEditEnvelope({ title, alphatex: t.text }));
+      const w = writeEditHandoff(buildEditEnvelope({ title, alphatex: t.text, hub }));
       if (!w.ok) { showToast({ tone: "error", text: w.message }); return; }
       setEditSent(true);
       window.location.assign(`${window.location.origin}${EDIT_HANDOFF_URL}`);
     } catch (e) { setEditSent(false); showToast({ tone: "error", text: "Couldn't hand the tab to Chord Sheet Maker: " + ((e && e.message) || e), action: { label: "Retry", fn: () => sendToEditor() } }); }
+  };
+  /* ---- Save to Band Maverick Pro (blhq:inbox:v1) ----------------------------------
+   * The chart as CSMPN (opens in Chord Sheet Maker Pro to edit) and as the chord grid (what Stage Mode shows) go to the
+   * family's shared inbox (vendor/family-inbox.js); Band Maverick Pro asks which song they belong to. If one of its
+   * tabs is open the work appears there, otherwise this tab goes there. */
+  const [hubBusy, setHubBusy] = useState(false);
+  const saveToHub = async () => {
+    if (hubBusy) return;
+    if (!window.FamilyInbox) { showToast({ tone: "error", text: "Still loading. Try again in a moment." }); return; }
+    setHubBusy(true);
+    try {
+      const chart = hubChart(tscore, { overrides: ovT, title, key, useSharp, tempo: bpm, spellKey: keySpelled, ...(composer ? { composer } : {}) });
+      const r = await window.FamilyInbox.sendToHub(chart, { source: "tab-translator-pro", hub });
+      if (!r.ok) showToast({ tone: "error", text: r.reason, action: { label: "Retry", fn: () => saveToHub() } });
+      else if (r.hubOpen) showToast({ text: "Saved. Switch to your Band Maverick Pro tab to add it to the song." });
+      else window.location.assign(r.url);
+    } catch (e) { showToast({ tone: "error", text: "Couldn't save to Band Maverick Pro: " + ((e && e.message) || e), action: { label: "Retry", fn: () => saveToHub() } }); }
+    setHubBusy(false);
   };
   const bump = (d) => setSemis((s) => Math.max(-11, Math.min(11, s + d)));
   // a setlist item's transpose (WO-6): applied when the item opens
@@ -2272,6 +2305,14 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
             <span style={{ display: "grid", gap: 2 }}>
               <b style={{ fontSize: 13, color: sent ? C.green : C.amber }}>{sent ? "Opening Chord Sheet Maker Pro…" : "Open in Chord Sheet Maker Pro"}</b>
               <span style={{ fontSize: TYPE.xs, color: C.dim }}>fake-book layout, slash rhythm, setlists — your edits, fingerings and rhythm go with it</span>
+            </span>
+          </button>
+          <button onClick={saveToHub} disabled={hubBusy} title="Add this chart to a song in Band Maverick Pro, for Stage Mode"
+            style={{ textAlign: "left", display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", borderRadius: 10, border: `1px solid ${C.border}`, background: C.bg, color: C.text, cursor: "pointer", fontFamily: "inherit" }}>
+            <span aria-hidden style={{ fontSize: 18, color: C.cyan }}>↩</span>
+            <span style={{ display: "grid", gap: 2 }}>
+              <b style={{ fontSize: 13, color: C.text }}>{hubBusy ? "Saving to Band Maverick Pro…" : "Save to Band Maverick Pro"}</b>
+              <span style={{ fontSize: TYPE.xs, color: C.dim }}>{hub ? "adds this chart to the song it came from" : "adds this chart to a song in your band"}, ready for Stage Mode</span>
             </span>
           </button>
           <button onClick={sendToEditor} title="Edit this tab by hand in Chord Sheet Maker (Write): frets, lengths, techniques, bars"
@@ -5145,7 +5186,7 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
               <span>optional — play this chart with a recording: your chords stay, the recording gives the timing</span>
             </div>
           )}
-          <ChartPanel score={score} title={(doc && doc.title) || name || "Scanned chart"} meta={`${score.bars.length} bars · read from ${pages.length > 1 ? pages.length + " pages" : "the page"}${readWith === "text" ? ` · the PDF's text layer${doc && doc.artist ? " · " + doc.artist : ""}` : " · 4/4 assumed"}`}
+          <ChartPanel score={score} from={name} title={(doc && doc.title) || name || "Scanned chart"} meta={`${score.bars.length} bars · read from ${pages.length > 1 ? pages.length + " pages" : "the page"}${readWith === "text" ? ` · the PDF's text layer${doc && doc.artist ? " · " + doc.artist : ""}` : " · 4/4 assumed"}`}
             C={C} useSharp={useSharp} overrides={ovr} setOverrides={setOvr} selKey="" onPick={() => {}} autoSimplify={false} proRef={proRef} proFirst composer={doc && doc.artist} sectionOverrides={secOv} setSectionOverrides={setSecOv} />
         </div>
       )}
@@ -6915,7 +6956,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
           )}
           <ChordReview events={raw} C={C} fmt={fmt} onSeek={(t) => play(t)} onCommit={commitChoices} auto={autoPick} onAuto={toggleAuto} onRemove={removeChords} onMergeShort={mergeShort} beatSec={60 / Math.max(30, bpm || 120)} scoreWord={isChartLink ? "sheet" : "score"} />
           <CorrectionsNote C={C} />
-          <ChartPanel score={audioScore} vocabPicker={false} lyricMap={linkLyrics} title={name || "Audio stem"} meta={linked
+          <ChartPanel score={audioScore} vocabPicker={false} lyricMap={linkLyrics} from={linked && linkFile ? linkFile.name : ""} title={name || "Audio stem"} meta={linked
               ? `${audioScore.bars.length} bars (the score's) · ♩≈${Math.round(linked.tempo)} (follows the recording) · from audio + ${linkFile ? linkFile.name : "score"}${songKey ? ` · read in ${songKey}` : ""}`
               : `${audioScore.bars.length} bars · ♩=${bg.grid.follow ? "~" + Math.round(bpm) + " (follows the performance)" : +bpm.toFixed(1)} · from audio${songKey ? ` · read in ${songKey}` : ""}`} C={C} useSharp={useSharp} overrides={overrides} setOverrides={setOverrides} selKey="" onPick={() => {}}
             keyOverride={songKey} setKeyOverride={(k) => setSongKey(k || "")}

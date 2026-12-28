@@ -14932,7 +14932,9 @@ function scoreToGridSVG(score, opts = {}) {
     if (b.section) L.push(`<text x="${x + 4}" y="${y + 6}" font-size="10" font-weight="700" fill="#a8401a">${esc(b.section)}</text>`);
     L.push(`<text x="${x + 4}" y="${y + rowH - 10}" font-size="9" fill="#888">${b.number}</text>`);
     const syms = []; for (const e of b.events || []) { const s = ov[`${b.number}.${e.beat}`] != null ? ov[`${b.number}.${e.beat}`] : e.symbol; if (s && (!syms.length || syms[syms.length - 1] !== s)) syms.push(s === "—" ? "N.C." : s); }
-    const fs = syms.length > 2 ? 14 : 20;
+    // 0.6 em a letter (bold Helvetica): a bar with several chords, or a long name, gets smaller type instead of an overlap
+    const room = (cell - 16) / Math.max(1, syms.length), longest = Math.max(1, ...syms.map((s) => s.length));
+    const fs = +Math.min(syms.length > 2 ? 14 : 20, room / (0.6 * longest)).toFixed(1);
     syms.forEach((s, k) => L.push(`<text x="${x + 10 + (k * (cell - 16)) / Math.max(1, syms.length)}" y="${y + rowH / 2 + 7}" font-size="${fs}" font-weight="700" fill="#111">${esc(s)}</text>`));
   });
   L.push("</svg>");
@@ -16893,13 +16895,45 @@ function classifyPdfText(strings) {
  * (which have no file) all go across. Pure; the UI stores it and navigates. */
 const EDIT_HANDOFF_KEY = "csm:edit:v1";
 const EDIT_HANDOFF_URL = "/chord-sheet-maker/?import=edit";
-function buildEditEnvelope({ title, alphatex, createdAt, open } = {}) {
+function buildEditEnvelope({ title, alphatex, createdAt, open, hub } = {}) {
   const text = typeof alphatex === "string" ? alphatex : "";
   if (!text.trim()) throw new Error("There is no tab to send (the chart has no notes on strings).");
-  return { v: 1, source: "tab-translator-pro", createdAt: createdAt || new Date().toISOString(), title: (title && String(title).trim()) || "Tab", alphatex: text, open: open === "chart" ? "chart" : "write" };
+  return { v: 1, source: "tab-translator-pro", createdAt: createdAt || new Date().toISOString(), title: (title && String(title).trim()) || "Tab", alphatex: text, open: open === "chart" ? "chart" : "write", ...(hub ? { hub } : {}) };
+}
+
+/* ===================== SAVE TO BAND MAVERICK PRO (blhq:inbox:v1) =====================
+ * What goes back to a Band Maverick Pro song (contract: chord-sheet-maker/docs/HANDOFF-CONTRACT.md): the chart as
+ * CSMPN, which opens in Chord Sheet Maker Pro to edit, and the chord grid as an SVG, which its Stage Mode shows.
+ * The file names carry the part ("Peg - Bass.csmpn"): Band Maverick Pro takes the same app + song + file names as a newer
+ * copy of the same chart, so the bass chart must not replace the guitar chart. Pure; the UI sends it. */
+const HUB_SCORE_EXT = /\.(gp|gp[3-7x]|ptb|xml|musicxml|mxl|midi?|zip|pdf|alphatex|atex|tex|cho|crd|pro|chordpro|chopro|txt|mp3|m4a|wav|aac|ogg|flac|mp4|mov|aiff?|caf|png|jpe?g|webp|heic)$/i;
+const HUB_GRID_WIDTH = 600;   // Stage Mode draws it as wide as the screen: 20 px chords are 12.5 px on an iPhone, 27 on an iPad
+const _hubFileName = (s) => String(s || "").replace(/[\u0000-\u001f\u007f\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+function hubChart(score, opts = {}) {
+  const bars = (score && score.bars) || [];
+  if (!bars.some((b) => (b.events || []).some((e) => e.symbol && e.symbol !== "—"))) throw new Error("There are no chords in this chart to save.");
+  const title = String(opts.title || "").trim().replace(HUB_SCORE_EXT, "").trim() || "Untitled";
+  const parts = score.parts || [], part = parts.length > 1 ? parts.find((p) => p.index === score.partIndex) : null;
+  const partName = part ? String(part.name || "").trim() || `Part ${part.index + 1}` : "";
+  const base = _hubFileName(partName ? `${title} - ${partName}` : title) || "Chart";
+  const key = opts.key ? _exportKeyName(opts) : "", ts = (score.timeSig || [4, 4]).join("/"), bpm = Math.round(Number(opts.tempo));
+  const song = { title };
+  if (String(opts.composer || "").trim()) song.artist = String(opts.composer).trim();
+  if (key) song.key = key;
+  if (bpm >= 20 && bpm <= 400) song.bpm = bpm;
+  song.timeSig = ts;
+  const subtitle = [partName, key ? `Key ${key}` : "", song.bpm ? `♩=${song.bpm}` : "", ts].filter(Boolean).join(" · ");
+  return {
+    song,
+    artifacts: [
+      { kind: "chart", format: "csmpn", name: base + ".csmpn", text: scoreToCSMPN(score, { ...opts, title }) },
+      { kind: "chart", format: "svg", name: base + ".svg", role: "stage", text: scoreToGridSVG(score, { title, subtitle, overrides: opts.overrides, width: HUB_GRID_WIDTH }) },
+    ],
+  };
 }
 
 export {
+  hubChart,
   CHORD_GRAMMAR_VERSION, CG_NOTE_PC, CG_SUFFIX_ALIASES, cgClean, cgNotePc, cgEuropean, chordSuffixFormula, cgBuild,
   canonicalChordSuffix, splitChordName, parseChordName, isChordName, CG_CANONICAL_SPELLING, formatChordName,
   sameChordName, CHORD_GRAMMAR,
