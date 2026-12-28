@@ -2337,6 +2337,10 @@ expect(imported.length > 0, "UI must import the engine from ./engine.tsx");
 expect(exported.length > 0, "engine.tsx must export a public surface");
 const missing = imported.filter((n) => !exported.includes(n));
 expect(missing.length === 0, `UI imports names engine.tsx does not export: ${missing.join(", ")}`);
+// ...and every one is used: 129 unused imports had piled up by 2026-12. A mention in a comment is not a use.
+const uiCode = uiSrc.replace(impMatch[0], "").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+const unused = imported.filter((n) => !new RegExp(`(?<![\\w$])${n.replace(/\$/g, "\\$&")}(?![\\w$])`).test(uiCode));
+expect(unused.length === 0, `UI imports names it never uses: ${unused.join(", ")}`);
 expect(!/\bfrom\s*["']react["']/.test(engineSrc) && !/\buseState\s*\(/.test(engineSrc), "engine.tsx must stay React-free (pure module)");
 expect(!/^const\s+makeMask\b/m.test(uiSrc) && !/^function\s+buildChart\b/m.test(uiSrc), "UI must not re-define engine internals (engine moved to engine.tsx)");
 expect(uiSrc.includes('async function extractTokens'), "extractTokens (browser PDF seam) stays in the UI file");
@@ -3901,7 +3905,7 @@ expect(!/hopSec: 0\.12, smoothSec: 0\.5, recoverGaps: true/.test(uiSrc), "the ch
   expect(eng.rankGuitarTunings(dropRiff).length === eng.GUITAR_TUNINGS.length && eng.suggestGuitarTuning({ bars: [] }) === null, "rankGuitarTunings ranks every preset; an empty chart is safe");
   // UI wiring
   const ui = fs.readFileSync(UI, "utf8");
-  expect(/GUITAR_TUNINGS,\n  guitarTuning,\n  suggestGuitarTuning,/.test(ui) && /fingerScore\(gtrPoly, \{ tuning: t\.midi, capo: gtrCapo \}\)/.test(ui) && /soundingCapo: gtrCapo/.test(ui)
+  expect(/fingerScore\(gtrPoly, \{ tuning: t\.midi, capo: gtrCapo \}\)/.test(ui) && /soundingCapo: gtrCapo/.test(ui)
     && /GUITAR_TUNINGS\.map\(\(t\) => <option/.test(ui) && /setGtrCapo/.test(ui) && /detectTuningAndCapo\(polyNotesToScore\(gtrNotes/.test(ui) && /onClick=\{\(\) => \{ setGtrUndo\(\{ tuning: gtrTuning, capo: gtrCapo \}\); setGtrTuning\(gtrSuggest\.id\); \}\}/.test(ui),
     "UI: Guitar → Tab has a tuning picker + capo stepper, fingers on them, and offers (never applies) the suggestion");
 }
