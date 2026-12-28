@@ -2881,7 +2881,7 @@ function scoreToMusicPrompt(score, opts = {}) {
  *
  * The load-bearing decision is chord-vs-word disambiguation. `_parseSym` is too
  * loose for this (its suffix is `.*`, so it treats the word "Cab" as C+"ab"), so
- * we use the shared chord-name grammar in STRICT mode (isChordToken; `_CHORD_RE` is the old regex, kept for reference) and then
+ * we use the shared chord-name grammar in STRICT mode (isChordToken) and then
  * classify at LINE level: a line is a chord line only when EVERY token is a chord
  * or a repeat/barline marker — so a single ordinary word protects the whole lyric
  * line. Ambiguity note: a lone `[A]`/`[B]` is both a valid chord and a possible
@@ -2891,11 +2891,6 @@ function scoreToMusicPrompt(score, opts = {}) {
  * Everything here is pure + headless-testable; the LyricsCapture UI renders the
  * returned structure (centered/underlined section headers, stanza spacing). */
 
-// Strict chord-symbol matcher — root + a suffix built ONLY from real chord-quality
-// tokens, optional /bass. The tight suffix alphabet is what stops lyric words
-// (Add, Cab, Bad, Fed, Gem, Bee…) reading as chords; line-level classification
-// (below) then needs ALL tokens to be chords, so one plain word saves the line.
-const _CHORD_RE = /^[A-G][#b♯♭]?(?:maj|min|sus|add|aug|dim|m|M|Δ|ø|°|\+|-|\d|[#b♯♭]|\(|\))*(?:\/[A-G][#b♯♭]?)?$/;
 // Tokens allowed to ride ON a chord line without disqualifying it (repeat counts,
 // barlines, no-chord) — so "C G Am (x2) |" is still recognised as a chord line.
 const _CHORD_LINE_MARK = /^(?:x\d+|\d+x|\(x?\d+x?\)|N\.?C\.?|\||\|\||:\||\|:|:|-|–|—|%|\*|>|\.)$/i;
@@ -3127,15 +3122,6 @@ function lyricsToText(parsed) {
  * playable music — that's what the in-app preview / play-sheet-music consume.
  * ------------------------------------------------------------------------- */
 const _ovSym = (bar, e, ov) => (ov && ov[`${bar.number}.${e.beat}`] != null ? ov[`${bar.number}.${e.beat}`] : e.symbol);
-const _ABC_LTR = ["C", "C", "D", "D", "E", "F", "F", "G", "G", "A", "A", "B"];
-const _ABC_ACC = ["", "^", "", "^", "", "", "^", "", "^", "", "^", ""];
-function midiToAbc(m) {
-  const pc = ((m % 12) + 12) % 12, oct = Math.floor(m / 12) - 1;
-  let note = _ABC_LTR[pc];
-  if (oct >= 5) { note = note.toLowerCase(); for (let o = 6; o <= oct; o++) note += "'"; }
-  else { for (let o = oct; o < 4; o++) note += ","; }
-  return _ABC_ACC[pc] + note;
-}
 const _gcd = (a, b) => { a = Math.abs(a); b = Math.abs(b); while (b) { const t = b; b = a % b; a = t; } return a || 1; };
 function abcDur(durBeats, beatType) {
   // ABC length multiplier (relative to L:1/4) = durBeats·4/beatType, as a reduced
@@ -12476,9 +12462,6 @@ const CHORD_GRAMMAR = { VERSION: CHORD_GRAMMAR_VERSION, NOTE_PC: CG_NOTE_PC, SUF
 
 /* The voicing code's historical names for the shared grammar (above). */
 const _VC_PC = CG_NOTE_PC;
-const CHORD_SUFFIX_ALIASES = CG_SUFFIX_ALIASES;
-const _vcClean = cgClean;
-const _vcBuild = cgBuild;
 function voicingFormula(suffix) { return chordSuffixFormula(suffix); }
 /* Lead-sheet symbol → the grammar's parse: { ok, display, lookup, root, rootPc, suffix, bass, bassPc, formula, … }. */
 function parseChordSymbolForVoicings(symbol) { return parseChordName(symbol); }
@@ -12592,7 +12575,6 @@ function _vcLabel(formula, rootPc, pc) {
   const t = formula && formula.tones.find((x) => x.semi === rel);
   return t ? t.label : _VC_GENERIC_LABEL[rel];
 }
-const voicingSignature = (v) => v.frets.join(",");
 
 /* Does a fret array sound this chord? Every pc a chord tone (the slash bass is also
  * allowed on the lowest string), every required tone present, ≥1 of requireAny. */
@@ -15376,7 +15358,7 @@ function chordPageLayout(img) {
  * the slash band's top above the staff's top line, minus 2 spaces), or 0. High notes above a lead sheet's
  * staff don't run across half the system; they connect to ledger lines in short groups. */
 function _ocrLeadBand(soft, w, h, st, yMin) {
-  const s = st.s, xm = (st.x0 + st.x1) / 2, top = Math.min(st.top(st.x0), st.top(st.x1));
+  const s = st.s, top = Math.min(st.top(st.x0), st.top(st.x1));
   const ry0 = Math.max(yMin, top - 12 * s), ry1 = top - 0.3 * s;
   if (ry1 - ry0 < 3 * s) return 0;
   const cs = _ocrComponents(soft, w, h, st.x0, ry0, st.x1, ry1).filter((c) => {
@@ -17027,9 +17009,6 @@ export {
   romanFor,
   keyName,
   _ovSym,
-  _ABC_LTR,
-  _ABC_ACC,
-  midiToAbc,
   _gcd,
   abcDur,
   _abcChordName,
@@ -17200,7 +17179,6 @@ export {
   alignPcmToScore,
   describeScore,
   scoreToMusicPrompt,
-  _CHORD_RE,
   _CHORD_LINE_MARK,
   isChordToken,
   isChordBracket,
@@ -17213,13 +17191,11 @@ export {
   parseLyrics, chordTextToScore,
   lyricsToText,
   VOICING_DICT_KEYS,
-  CHORD_SUFFIX_ALIASES,
   voicingFormula,
   parseChordSymbolForVoicings,
   _vcDictSuffix,
   normalizeDictPosition,
   assignChordFingers,
-  voicingSignature,
   DROP_STRING_SETS,
   dropVoicings,
   triadVoicings,

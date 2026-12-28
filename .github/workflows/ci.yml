@@ -1,12 +1,8 @@
 name: CI
 
-# Runs the headless test harness on every push and pull request. The deploy
-# workflow (pages.yml) also gates on this, but pages.yml only runs on main —
-# this gives pre-merge signal on PRs.
+# Runs the headless test harness on every pull request. After a merge pages.yml runs
+# the same tests before it deploys, so main isn't tested twice.
 on:
-  push:
-    branches:
-      - main
   pull_request:
 
 permissions:
@@ -21,10 +17,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
-      # tests/ has no lockfile (the app itself is zero-dependency), so use
-      # `npm install` rather than `npm ci`.
       - name: Install test deps
-        run: npm install
+        run: npm ci
         working-directory: tests
       - name: Run tests
         run: npm test

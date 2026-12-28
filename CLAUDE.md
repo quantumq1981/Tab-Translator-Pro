@@ -180,8 +180,8 @@ The app is now **two files**, split along the seam that already existed:
   ONE engine (single source of truth, no copy, no drift).
 - **`TabDecoderPro.tsx`** — the **React UI** (`default export`), plus
   `extractTokens` (the only browser-only seam: `window.pdfjsLib`). It does
-  `import { … } from "./engine.tsx"` — importing the *full* engine surface, so
-  every call site resolves exactly as when this was one file.
+  `import { … } from "./engine.tsx"` with only the names it uses (129 unused ones
+  removed 2026-12-28; the engine still exports every binding for tests and workers).
 
 **`index.html` (loader, two paths since the 2026-11-18 audit):** the DEPLOYED page imports `build/app.js` (transpiled
 once by `scripts/build_app.mjs` in `pages.yml`; `window.__TTP_BUILD__` stamped). The DEVELOPMENT page (repo served as is)
@@ -911,9 +911,8 @@ bloating the monolith. Lifting `semis`/transpose state out to the parent for per
       the existing uneven-timing + silent-lead-in mappings stay byte-identical (smoothing didn't
       shift them).
 
-`midiToAbc`/`abcDur` invariants: middle C (C4 = 60) is ABC `C`, C5 is `c` (the octave
-convention `_abcPitch` keeps — but since 2026-10-13 NO exporter writes pitches with the
-K:-blind `midiToAbc`; see "ABC notation 2.1 compliance"); ABC
+`_abcPitch`/`abcDur` invariants: middle C (C4 = 60) is ABC `C`, C5 is `c`, and every pitch is
+written relative to `K:` (the K:-blind `midiToAbc` is gone; see "ABC notation 2.1 compliance"); ABC
 duration is a reduced fraction of `L:1/4` (`durBeats·4/beatType`), so simple
 meters stay integers and 6/8-style beats become `/2`.
 
@@ -1358,8 +1357,8 @@ not audio, so it is fully deterministic and on-device.
   `[Verse]`-style and bare **Verse/Chorus/Bridge/Intro/Outro…** headers become sections.
 - **THE load-bearing decision — chord-vs-word disambiguation.** `_parseSym` is too loose
   (its suffix is `.*`, so it reads the word "Cab" as C+"ab"), so this uses a **strict**
-  matcher `_CHORD_RE` (root + a **tight suffix alphabet**: `maj/min/sus/add/aug/dim/m/M/Δ/
-  ø/°/+/-/digits/#b/()` + optional `/bass`). That alphabet is what makes lyric words that
+  matcher, `isChordToken` = the shared chord-name grammar in strict mode (root + a **tight suffix
+  alphabet** + optional `/bass`). That alphabet is what makes lyric words that
   START with a note letter (Add · Cab · Bad · Fed · Gem · Bee · Ace) fail to parse.
   Classification is then done **at LINE level** (`isChordLine`: EVERY token must be a chord
   or a repeat/barline marker `_CHORD_LINE_MARK` — `x2`/`(x2)`/`|`/`N.C.`/…), so **a single
@@ -3264,7 +3263,7 @@ backed by a chord library big enough for "pretty much every voicing".
   (`ChartPanel` state `voicingChoices`; a grid bar with several chords shows chips to switch).
   The old readout still updates underneath. Escape / backdrop / × closes.
 - **Engine (pure, `engine.tsx`, headless-tested):** `parseChordSymbolForVoicings` (aliases
-  `CHORD_SUFFIX_ALIASES` — `min7/m7/-7→m7`, `maj7/Δ7/Δ/^7/^→maj7`, `m/min/-→m`, `dim/°`, `dim7/°7`,
+  in the shared grammar, `CG_SUFFIX_ALIASES` — `min7/m7/-7→m7`, `maj7/Δ7/Δ/^7/^→maj7`, `m/min/-→m`, `dim/°`, `dim7/°7`,
   `aug/+`, `m7b5/ø/ø7`, plus the engine's own `m7♭5`/`m(maj7)`/`6/9`/`7♭9`; the **slash bass is kept for
   display** (`C7/E`) and the lookup runs on the main chord (`C7`); `6/9` is a suffix, not a slash) →
   `voicingFormula` (an **interval grammar**: any suffix it can read gets a tone list, `required` tones
@@ -4602,7 +4601,7 @@ detector; MusicXML export wrote `CM7` as minor-seventh).
   `intervals`, `pcs`), `splitChordName`, `chordSuffixFormula`, `canonicalChordSuffix`, `isChordName`
   (`{strict:true}` for prose: A–G roots, no whitespace, no bare `o`), `formatChordName` (`{unicode}`), `sameChordName`.
 - **Readers routed through it.** TTP: `parseChordSymbolForVoicings` (= `parseChordName`), `voicingFormula`,
-  `CHORD_SUFFIX_ALIASES`, `isChordToken` (strict), `_parseSym` (key analysis), chord diagrams. CSMP:
+  `isChordToken` (strict), `_parseSym` (key analysis), chord diagrams. CSMP:
   `chordTheory.splitChordToken` / `intervalsForSuffix` / new `soundingIntervalsForSuffix` (a 6+ tone chord sounds its
   required tones: 13 = R 3 b7 13), ▶ Play, ABC voicings, `mxHarmony` / `mxChordKind` (kind from the TONES:
   `mxKindFromIntervals`), `parseChordToken`, `transposeChordSimple`, `isChordLikeToken`, lyric-page detectors (strict).
@@ -4992,3 +4991,12 @@ same gain without the songs it may have trained on; Full band chart of a split 6
 - Measured and not kept (§13): five-fold average, transposed averaging, BTC, other weights. Where our reading and the model agree, the band's chart agrees 82 % of the time: much of the rest is the chart or its placement. Don't tune on the sevenths column (two songs swing it ±4).
 - Legacy `.pt` / `.sdict` pickles: read them as data (the export script's `Reader`), never `torch.load(weights_only=False)`.
 - Tests: `tests/chord-net.mjs` (in `npm test`), `bench/chordmodel-e2e.mjs`, `bench/realpairs.mjs --variants chart,net,split,splitNet [--without "Song,…"]`, `bench/realsweep.mjs` sets with `"net":"<name>"`. **Not tested on a real iPhone.**
+
+## Dead code out, duplicate song files stay (2026-12-28)
+
+- Removed from the engine: `_CHORD_RE`, `midiToAbc` (with its two tables), `CHORD_SUFFIX_ALIASES`, `_vcClean`, `_vcBuild`, `voicingSignature`.
+  `TabDecoderPro.tsx` imports only what it uses.
+- **Don't delete the 14 duplicate Guitar Pro files in the root.** `bench/fingering.mjs` and `bench/tuning.mjs` split songs by file ORDER
+  (`songSplits`): without them 15 of 64 files change side, 8 of them from dev to test, and `FINGER_PRIOR` would be scored on songs it was mined
+  from. They are not deployed. Remove them only together with a new split, a re-mined prior and new numbers.
+- CI runs on pull requests; `pages.yml` tests again before it deploys main (not both).
