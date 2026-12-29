@@ -5022,6 +5022,8 @@ Band Maverick Pro asks which song it belongs to and Stage Mode shows it. Contrac
   wide so chords are ≥ 12 px on an iPhone). File names carry the part ("Peg - Bass.csmpn"): the hub treats the same app + song + names as a
   newer copy. `scoreToGridSVG` now shrinks type when a bar's chords would run into each other (single chords unchanged).
 - **Which song:** a file arriving by `ttp:decode:v1` may carry `hub`. `hubTie {hub, name}` ties it to that FILE name; `HubContext.hubFor(name)`
-  answers only for it, `ChartPanel from={file}` asks. Saved in the session / project meta (`meta.hub`), so it survives a reload; another file
-  never inherits it. It rides along to Pro and Chord Sheet Maker too.
-- Tests: `tests/hub-save.mjs` (in `npm test`). Browser round trip song → here → Save → sheet → Stage Mode: Band Maverick Pro `tools/ui-audit/hub-e2e.js`.
+  answers only for it, `ChartPanel from={file}` asks (the whole file name, ending included). Saved in the session / project meta (`meta.hub`), so
+  it survives a reload; it rides along to Pro, Chord Sheet Maker and a linked recording. **Every way a player picks a file must call `untieFile(name)`**
+  (`hubTieAfterPick`): iPhone photos are often all called "image.jpg", so the same name is not the same file.
+- Tests: `tests/hub-save.mjs` (in `npm test`), `bench/hubtie-e2e.mjs` (real app, 8 s: a scanned page and a score keep their song, a later file with the
+  same name doesn't). Round trip song → here → Save → sheet → Stage Mode: Band Maverick Pro `tools/ui-audit/hub-e2e.js`.

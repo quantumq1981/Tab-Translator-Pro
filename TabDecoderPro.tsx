@@ -84,7 +84,7 @@ import {
   GUITAR_TUNINGS,
   guitarTuning,
   scoreToAlphaTex,
-  EDIT_HANDOFF_KEY, EDIT_HANDOFF_URL, buildEditEnvelope, hubChart,
+  EDIT_HANDOFF_KEY, EDIT_HANDOFF_URL, buildEditEnvelope, hubChart, hubForFile, hubTieAfterPick,
   alphaTexFromBytes,
   arrangeScore,
   scoreToMidi,
@@ -780,7 +780,7 @@ function TabDecoderProApp() {
    * looked inside first: fret numbers → PDF Chart, chord symbols or no text layer → Scan, both / unclear → ask. */
   const goTo = (m) => { setOpenMsg(null); setPdfAsk(null); setWorkChosen(true); setOpenView(false); if (m !== mode) { setMode(m); clearPick(); } };
   const openAsTab = (f) => { goTo("pdf"); onFile({ target: { files: [f], value: "" } }); };
-  const openAsScan = (f) => { goTo("scan"); setScanIncoming({ file: f, n: Date.now() }); };
+  const openAsScan = (f, sent = false) => { goTo("scan"); setScanIncoming({ file: f, n: Date.now(), sent }); };   // sent = by another app, not picked here
   // only the LATEST file / choice may route: a slow read or PDF look of an earlier file is dropped (review on #167)
   const routeSeq = useRef(0);
   const routeFile = async (f) => {
@@ -822,6 +822,7 @@ function TabDecoderProApp() {
     const f = e.target.files && e.target.files[0];
     if (!f) return;
     const seq = ++pdfSeq.current; // m7: only the LATEST pick may land
+    untieFile(f.name);
     setPdfErr(""); setPdfBusy(true); setChart(null); clearSel("pdf"); setSysShifts({}); setScoreEdit(null);
     try {
       const buf = await f.arrayBuffer();
@@ -875,6 +876,7 @@ function TabDecoderProApp() {
     const f = e.target.files && e.target.files[0];
     if (!f) return;
     const seq = ++xmlSeq.current; // m7: a slow earlier parse must not replace a later pick
+    untieFile(f.name);
     setXmlErr(""); setXmlScore(null); setTexDoc(null); setXmlBusy(true); clearSel("xml"); setScoreEdit(null);
     try {
       const bytes = new Uint8Array(await f.arrayBuffer());
@@ -911,10 +913,12 @@ function TabDecoderProApp() {
    * it lands on the right mode with a chart. One-shot + try/catch so a bad payload can
    * never wedge boot. See chord-sheet-maker/docs/HANDOFF-CONTRACT.md. */
   /* The Band Maverick Pro song the open file came from ({ hub, name }: the reference and the FILE it belongs to), so every
-   * chart made from that file goes back to the same song. Tied to the file name, so no other file inherits it; saved
-   * with the session and the library project (meta.hub). */
+   * chart made from that file goes back to the same song. Tied to the file name, so no other file inherits it, and a file the
+   * player picks under the same name (every iPhone photo can be "image.jpg") ends the tie: untieFile. Saved with the session
+   * and the library project (meta.hub). */
   const [hubTie, setHubTie] = useState(null);
-  const hubCtx = useMemo(() => ({ hubFor: (name) => (hubTie && name && hubTie.name === name ? hubTie.hub : null) }), [hubTie]);
+  const hubCtx = useMemo(() => ({ hubFor: (name) => hubForFile(hubTie, name) }), [hubTie]);
+  const untieFile = (name) => setHubTie((t) => hubTieAfterPick(t, name));
   const decodeRef = useRef(null);
   const [decodeReq, setDecodeReq] = useState(0);
   useEffect(() => {
@@ -929,7 +933,8 @@ function TabDecoderProApp() {
       if (!got.ok) { showToast({ tone: "error", text: got.reason }); return; }
       const env = got.value, bin = atob(env.b64), bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      if (env.hub) setHubTie({ hub: env.hub, name: env.filename || "decoded tab" });
+      const fileName = env.filename || "decoded tab";
+      if (env.hub) setHubTie({ hub: env.hub, name: fileName }); else untieFile(fileName);
       // intent "link" (optional, additive): the sender wants a RECORDING linked to this score —
       // open the score, then the Audio panel with it attached (📎 Link a score)
       // intent "scan" (optional, additive, 2026-12-13): a picture or PDF of a chord chart — open it in Scan 📷
@@ -977,7 +982,7 @@ function TabDecoderProApp() {
       const pdf = d.bytes[0] === 0x25 && d.bytes[1] === 0x50 && d.bytes[2] === 0x44 && d.bytes[3] === 0x46;
       if (pdf && !pdfReady) { setPdfWanted(true); return; } // Scan reads a PDF with PDF.js: wait for it (this effect re-runs)
       decodeRef.current = null;
-      openAsScan(new File([d.bytes], d.filename));
+      openAsScan(new File([d.bytes], d.filename), true);
       return;
     }
     const isPdf = d.bytes[0] === 0x25 && d.bytes[1] === 0x50 && d.bytes[2] === 0x44 && d.bytes[3] === 0x46; // %PDF
@@ -1189,7 +1194,7 @@ function TabDecoderProApp() {
         }
         setOverridesFor(ovKindOf(meta.kind), meta.overrides && Object.keys(meta.overrides).length ? meta.overrides : {});
         setKeyOverride(meta.keyOverride || "");
-        if (meta.hub) setHubTie({ hub: meta.hub, name: meta.filename });
+        if (meta.hub) setHubTie({ hub: meta.hub, name: meta.filename }); else untieFile(meta.filename);
         if (meta.scoreEdit && isScoreEdit(meta.scoreEdit) && typeof meta.scoreEdit.target === "string") setScoreEdit(meta.scoreEdit); else setScoreEdit(null);
         if (!verified) setRestored("mismatch"); else if (!meta.fromLibrary) setRestored(true);
         // one-shot migration: the restored session becomes a library project (dedup by content)
@@ -1456,7 +1461,7 @@ function TabDecoderProApp() {
         : dest === "chart" && !workChosen ? <ChartEmpty C={C} onOpen={() => go("open")} />
         : <>
         {dest === "listen" && <SubTabs C={C} label="Listen" items={LISTEN_TOOLS} value={mode} onPick={(m) => { if (m !== mode) { setMode(m); clearPick(); } }} />}
-        {mode === "library" ? <LibraryPanel C={C} onOpen={openProject} currentId={projectId} onDeleted={onProjectDeleted} /> : mode === "scan" ? <ScanPanel C={C} useSharp={useSharp} pdfReady={pdfReady} incoming={scanIncoming} onChart={setScanChart} onLinkRecording={() => { setScanLinkAsk((n) => n + 1); setMode("audio"); }} /> : mode === "tuner" ? <LiveTuner C={C} useSharp={useSharp} /> : mode === "live" ? <LiveChords C={C} useSharp={useSharp} /> : mode === "lyrics" ? <LyricsPanel C={C} useSharp={useSharp} incoming={lyricsIncoming} /> : mode === "audio" ? <AudioImport C={C} useSharp={useSharp} incoming={audioIncoming} scoreFile={scoreFile} linkAsk={linkAsk} scanChart={scanChart} scanLinkAsk={scanLinkAsk} stemsAsk={stemsAsk} splitAsk={splitAsk} onSplit={goSplit} onLoaded={(f, bytes, dur) => { if (!audioIncoming || audioIncoming.fresh || audioIncoming.name !== f.name) rememberProject({ kind: "audio", filename: f.name, bytes, duration: dur }); }} /> : (
+        {mode === "library" ? <LibraryPanel C={C} onOpen={openProject} currentId={projectId} onDeleted={onProjectDeleted} /> : mode === "scan" ? <ScanPanel C={C} useSharp={useSharp} pdfReady={pdfReady} incoming={scanIncoming} onPicked={untieFile} onChart={setScanChart} onLinkRecording={() => { setScanLinkAsk((n) => n + 1); setMode("audio"); }} /> : mode === "tuner" ? <LiveTuner C={C} useSharp={useSharp} /> : mode === "live" ? <LiveChords C={C} useSharp={useSharp} /> : mode === "lyrics" ? <LyricsPanel C={C} useSharp={useSharp} incoming={lyricsIncoming} /> : mode === "audio" ? <AudioImport C={C} useSharp={useSharp} incoming={audioIncoming} scoreFile={scoreFile} linkAsk={linkAsk} scanChart={scanChart} scanLinkAsk={scanLinkAsk} stemsAsk={stemsAsk} splitAsk={splitAsk} onSplit={goSplit} onLoaded={(f, bytes, dur) => { if (!audioIncoming || audioIncoming.fresh || audioIncoming.name !== f.name) rememberProject({ kind: "audio", filename: f.name, bytes, duration: dur }); }} /> : (
         <div className={"tdp-cols" + (mode === "manual" ? " manual" : " solo")} style={{ position: "relative" }}>
           <section className="panel-rise" style={{ animationDelay: ".05s", background: C.panel, border: `1px solid ${C.border}`, borderRadius: 12, padding: 16 }}>
             {mode === "manual" ? (
@@ -4906,10 +4911,11 @@ function ScanReviewRow({ C, it, pg, tok, checked, onCheck, onApprove, onReject, 
   );
 }
 
-function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }) {
+function ScanPanel({ C, useSharp, pdfReady, incoming, onPicked, onChart, onLinkRecording }) {
   const fileRef = useRef(null);
   const pdfReadyRef = useRef(pdfReady); pdfReadyRef.current = pdfReady;
   const [name, setName] = useState("");
+  const [fileName, setFileName] = useState("");    // with its ending: how the chart's song is looked up (HubContext)
   const [busy, setBusy] = useState("");
   const [ocrStall, setOcrStall] = useState(0);    // seconds the chord reader has been silent (m6)
   const [err, setErr] = useState("");
@@ -4975,7 +4981,8 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
     const f = e.target.files && e.target.files[0]; e.target.value = "";
     if (!f) return;
     fixKeyRef.current = ""; fileKeyRef.current = ""; setRestoredN(0);
-    setErr(""); setPages(null); setFix({}); setHist([]); setPicked({}); setSel(null); setOvr({}); setSecOv({}); setName(f.name.replace(/\.[^.]+$/, ""));
+    setErr(""); setPages(null); setFix({}); setHist([]); setPicked({}); setSel(null); setOvr({}); setSecOv({}); setName(f.name.replace(/\.[^.]+$/, "")); setFileName(f.name);
+    if (!e.sent && onPicked) onPicked(f.name);
     imgsRef.current = null;
     try {
       if (typeof window.TTP_CHORD_OCR !== "function") throw new Error("the chord reader isn't loaded — reload the page");
@@ -5027,7 +5034,7 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
   useEffect(() => {
     if (!onChart || !score || !score.bars.some((b) => b.events && b.events.length)) return;
     const edited = applySectionOverrides(chordChartWithOverrides(score, ovr), secOv);
-    onChart({ name: (doc && doc.title) || name || "Scanned chart", score: edited, tempo: (doc && doc.tempo) || null, bars: edited.bars.length });
+    onChart({ name: (doc && doc.title) || name || "Scanned chart", from: fileName, score: edited, tempo: (doc && doc.tempo) || null, bars: edited.bars.length });
   }, [score, ovr, secOv]); // eslint-disable-line
   const n = { check: 0, sure: 0, approved: 0 };
   for (const it of items) n[it.status]++;
@@ -5078,7 +5085,7 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
 
   // step 5: a photo / PDF dropped on Open arrives here (the same path as this panel's own picker)
   const onFileRef = useRef(null); onFileRef.current = onFile;
-  useEffect(() => { if (incoming && incoming.file) onFileRef.current({ target: { files: [incoming.file], value: "" } }); }, [incoming && incoming.n]); // eslint-disable-line
+  useEffect(() => { if (incoming && incoming.file) onFileRef.current({ target: { files: [incoming.file], value: "" }, sent: incoming.sent }); }, [incoming && incoming.n]); // eslint-disable-line
 
   return (
     <div style={{ maxWidth: 820, margin: "0 auto" }}>
@@ -5186,7 +5193,7 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onChart, onLinkRecording }
               <span>optional — play this chart with a recording: your chords stay, the recording gives the timing</span>
             </div>
           )}
-          <ChartPanel score={score} from={name} title={(doc && doc.title) || name || "Scanned chart"} meta={`${score.bars.length} bars · read from ${pages.length > 1 ? pages.length + " pages" : "the page"}${readWith === "text" ? ` · the PDF's text layer${doc && doc.artist ? " · " + doc.artist : ""}` : " · 4/4 assumed"}`}
+          <ChartPanel score={score} from={fileName} title={(doc && doc.title) || name || "Scanned chart"} meta={`${score.bars.length} bars · read from ${pages.length > 1 ? pages.length + " pages" : "the page"}${readWith === "text" ? ` · the PDF's text layer${doc && doc.artist ? " · " + doc.artist : ""}` : " · 4/4 assumed"}`}
             C={C} useSharp={useSharp} overrides={ovr} setOverrides={setOvr} selKey="" onPick={() => {}} autoSimplify={false} proRef={proRef} proFirst composer={doc && doc.artist} sectionOverrides={secOv} setSectionOverrides={setSecOv} />
         </div>
       )}
@@ -6329,20 +6336,20 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
   };
   /* 📎 Link / unlink a score. Choosing one before the recording is fine — the analysis picks it up. */
   const relink = () => { const s = ref.current; setOverrides({}); if (s.cur && kind === "chords") run(s.cur, s.sr, kind); };
-  const linkBytes = async (fname, bytes) => {
+  const linkBytes = async (fname, bytes, from = "") => {   // from = the open file it is, so its song goes along; a score picked here has none
     setErr("");
     try {
       const parsed = await scorePartsFromBytes(bytes, fname, useSharp);
       if (!parsed.parts.length) { setErr("That score has no parts with notes to link."); return; }
       guardRead("Linking this score", () => {
-        linkRef.current = { ...linkRef.current, file: { name: fname, ...parsed }, force: false };
-        setLinkFile({ name: fname, ...parsed }); setLinkRes(null);
+        linkRef.current = { ...linkRef.current, file: { name: fname, from, ...parsed }, force: false };
+        setLinkFile({ name: fname, from, ...parsed }); setLinkRes(null);
         relink();
       });
     } catch (e) { setErr("Couldn't read that score: " + (e && e.message ? e.message : "unknown")); }
   };
   const onLinkPick = async (e) => { const f = e.target.files && e.target.files[0]; if (!f) return; e.target.value = ""; await linkBytes(f.name, new Uint8Array(await f.arrayBuffer())); };
-  const useOpenScore = () => { if (scoreFile && scoreFile.bytes) linkBytes(scoreFile.name, scoreFile.bytes); };
+  const useOpenScore = () => { if (scoreFile && scoreFile.bytes) linkBytes(scoreFile.name, scoreFile.bytes, scoreFile.name); };
   /* A scanned lead sheet (Scan panel): a CHORD CHART — chord names in their bars, each voiced, no melody
    * or rhythm. It links like a one-part score (the link aligns on its harmony; with "Score" the page's
    * chords win); its ♩ only when the page printed one. docs/SCORE-AUDIO-LINK.md "Linking a scanned chart". */
@@ -6350,7 +6357,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
     const c = scanChart;
     if (!c || !c.score || !c.score.bars) return;
     const sc = c.score;
-    const file = { name: c.name, chart: true, tempo: c.tempo || null, title: c.name, bars: sc.bars.length,
+    const file = { name: c.name, from: c.from, chart: true, tempo: c.tempo || null, title: c.name, bars: sc.bars.length,
       parts: [{ score: { source: sc.source, timeSig: sc.timeSig, tempo: sc.tempo, bars: sc.bars }, name: "Chord chart" }] };
     setErr("");
     guardRead("Linking this chart", () => {
@@ -6956,7 +6963,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
           )}
           <ChordReview events={raw} C={C} fmt={fmt} onSeek={(t) => play(t)} onCommit={commitChoices} auto={autoPick} onAuto={toggleAuto} onRemove={removeChords} onMergeShort={mergeShort} beatSec={60 / Math.max(30, bpm || 120)} scoreWord={isChartLink ? "sheet" : "score"} />
           <CorrectionsNote C={C} />
-          <ChartPanel score={audioScore} vocabPicker={false} lyricMap={linkLyrics} from={linked && linkFile ? linkFile.name : ""} title={name || "Audio stem"} meta={linked
+          <ChartPanel score={audioScore} vocabPicker={false} lyricMap={linkLyrics} from={linked && linkFile ? linkFile.from : ""} title={name || "Audio stem"} meta={linked
               ? `${audioScore.bars.length} bars (the score's) · ♩≈${Math.round(linked.tempo)} (follows the recording) · from audio + ${linkFile ? linkFile.name : "score"}${songKey ? ` · read in ${songKey}` : ""}`
               : `${audioScore.bars.length} bars · ♩=${bg.grid.follow ? "~" + Math.round(bpm) + " (follows the performance)" : +bpm.toFixed(1)} · from audio${songKey ? ` · read in ${songKey}` : ""}`} C={C} useSharp={useSharp} overrides={overrides} setOverrides={setOverrides} selKey="" onPick={() => {}}
             keyOverride={songKey} setKeyOverride={(k) => setSongKey(k || "")}

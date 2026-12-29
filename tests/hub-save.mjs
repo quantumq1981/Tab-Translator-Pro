@@ -82,7 +82,11 @@ expect(/hubChart\(tscore, \{ overrides: ovT/.test(save) && /FamilyInbox\.sendToH
 expect(/r\.hubOpen/.test(save) && /window\.location\.assign\(r\.url\)/.test(save) && /setHubBusy\(false\)/.test(save), "an open Band Maverick Pro tab gets it, otherwise this tab goes there; the button always comes back");
 expect(/<button onClick=\{saveToHub\} disabled=\{hubBusy\}[\s\S]{0,700}?"Save to Band Maverick Pro"/.test(ui), "Share has Save to Band Maverick Pro");
 expect(/<HubContext\.Provider value=\{hubCtx\}>/.test(ui) && /useContext\(HubContext\)\.hubFor\(from\)/.test(ui), "a chart asks which song its FILE came from");
-expect(/hubTie\.name === name \? hubTie\.hub : null/.test(ui), "another file never inherits the song");
+const tie = { hub, name: "image.jpg" };
+expect(E.hubForFile(tie, "image.jpg") === hub && E.hubForFile(tie, "other.jpg") === null && E.hubForFile(tie, "") === null && E.hubForFile(null, "image.jpg") === null, "only the file that arrived with a song has it");
+expect(E.hubTieAfterPick(tie, "image.jpg") === null && E.hubTieAfterPick(tie, "other.jpg") === tie && E.hubTieAfterPick(null, "x") === null, "a file picked under the same name is another file (every iPhone photo can be image.jpg)");
+expect((ui.match(/untieFile\(f\.name\)/g) || []).length === 2 && /if \(!e\.sent && onPicked\) onPicked\(f\.name\)/.test(ui) && /onPicked=\{untieFile\}/.test(ui), "every picker (PDF, score, Scan) ends the tie of a file with that name");
+expect(/setFileName\(f\.name\)/.test(ui) && /<ChartPanel score=\{score\} from=\{fileName\}/.test(ui) && /onChart\(\{[^}]*from: fileName/.test(ui), "Scan looks its song up by the whole file name, and hands it to a linked recording");
 expect((ui.match(/<ChartPanel [^>]*?from=\{/g) || []).length >= 4, "PDF, score, scan and linked charts say which file they came from");
 expect(/buildEditEnvelope\(\{ title, alphatex: t\.text, hub \}\)/.test(ui), "Edit in Chord Sheet Maker carries the song");
 expect(/readDecodeEnvelope\(/.test(ui), "an arriving file is read through the contract");

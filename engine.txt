@@ -16906,6 +16906,10 @@ function buildEditEnvelope({ title, alphatex, createdAt, open, hub } = {}) {
  * CSMPN, which opens in Chord Sheet Maker Pro to edit, and the chord grid as an SVG, which its Stage Mode shows.
  * The file names carry the part ("Peg - Bass.csmpn"): Band Maverick Pro takes the same app + song + file names as a newer
  * copy of the same chart, so the bass chart must not replace the guitar chart. Pure; the UI sends it. */
+/* Which song a chart belongs to: `tie` = { hub, name }, the reference and the name of the FILE that arrived with it. A file the
+ * player picks later under the same name is another file, so it ends the tie. */
+const hubForFile = (tie, name) => (tie && tie.hub && name && tie.name === name ? tie.hub : null);
+const hubTieAfterPick = (tie, name) => (tie && tie.name === name ? null : tie);
 const HUB_SCORE_EXT = /\.(gp|gp[3-7x]|ptb|xml|musicxml|mxl|midi?|zip|pdf|alphatex|atex|tex|cho|crd|pro|chordpro|chopro|txt|mp3|m4a|wav|aac|ogg|flac|mp4|mov|aiff?|caf|png|jpe?g|webp|heic)$/i;
 const HUB_GRID_WIDTH = 600;   // Stage Mode draws it as wide as the screen: 20 px chords are 12.5 px on an iPhone, 27 on an iPad
 const _hubFileName = (s) => String(s || "").replace(/[\u0000-\u001f\u007f\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
@@ -16933,7 +16937,7 @@ function hubChart(score, opts = {}) {
 }
 
 export {
-  hubChart,
+  hubChart, hubForFile, hubTieAfterPick,
   CHORD_GRAMMAR_VERSION, CG_NOTE_PC, CG_SUFFIX_ALIASES, cgClean, cgNotePc, cgEuropean, chordSuffixFormula, cgBuild,
   canonicalChordSuffix, splitChordName, parseChordName, isChordName, CG_CANONICAL_SPELLING, formatChordName,
   sameChordName, CHORD_GRAMMAR,
