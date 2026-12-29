@@ -84,7 +84,7 @@ import {
   GUITAR_TUNINGS,
   guitarTuning,
   scoreToAlphaTex,
-  EDIT_HANDOFF_KEY, EDIT_HANDOFF_URL, buildEditEnvelope, hubChart, hubForFile, hubTieAfterPick,
+  EDIT_HANDOFF_KEY, buildEditEnvelope, hubChart, hubForFile, hubTieAfterPick,
   alphaTexFromBytes,
   arrangeScore,
   scoreToMidi,
@@ -2099,7 +2099,7 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
       const w = writeProHandoff(env);
       if (!w.ok) { setSent(false); showToast({ tone: "error", text: w.message, action: { label: "Retry", fn: () => sendToPro() } }); return; }
       setSent(true);
-      window.location.assign(`${window.location.origin}/chord-sheet-maker-pro/?import=handoff`);
+      window.location.assign(familyUrl("chart"));
     } catch (e) { setSent(false); showToast({ tone: "error", text: "Couldn't hand the chart to Chord Sheet Maker Pro: " + ((e && e.message) || e), action: { label: "Retry", fn: () => sendToPro() } }); }
   };
   if (proRef) proRef.current = sendToPro;     // a parent's own "Open in Chord Sheet Maker Pro" (Scan's review card)
@@ -2115,7 +2115,7 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
       const w = writeEditHandoff(buildEditEnvelope({ title, alphatex: t.text, hub }));
       if (!w.ok) { showToast({ tone: "error", text: w.message }); return; }
       setEditSent(true);
-      window.location.assign(`${window.location.origin}${EDIT_HANDOFF_URL}`);
+      window.location.assign(familyUrl("edit"));
     } catch (e) { setEditSent(false); showToast({ tone: "error", text: "Couldn't hand the tab to Chord Sheet Maker: " + ((e && e.message) || e), action: { label: "Retry", fn: () => sendToEditor() } }); }
   };
   /* ---- Save to Band Maverick Pro (blhq:inbox:v1) ----------------------------------
@@ -2406,6 +2406,9 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
     </>
   );
 }
+
+/** Where a family app is, on the address this page is on: bandmaverickpro.com and GitHub's own use different paths. */
+const familyUrl = (channel) => window.FamilyContract.channelUrl(channel, window.location.origin);
 
 /* ---- view layer: pure presentational sub-views ----------------------------
  * ChartPanel is the CONTROLLER (state + score transforms + export/playback
@@ -2801,7 +2804,7 @@ function LyricsSheetView({ C, score, title, overrides, playKey, getAudio, getBuf
       const env = { v: 1, source: "tab-translator-pro", createdAt: new Date().toISOString(), title: parsed.title || base, artist: parsed.subtitle || "", lyrics: body.join("\n"),
         timing: { v: 1, lines: map.lines.map((l) => ({ text: l.text, section: l.section, startSec: l.startSec, endSec: l.endSec, ...(l.words ? { words: l.words.map((w) => ({ text: w.text, col: w.col, startSec: w.startSec })) } : {}) })) } };
       localStorage.setItem("csm:lyrics:v1", JSON.stringify(env)); setSent(true);
-      window.location.assign(`${window.location.origin}/chord-sheet-maker-pro/?import=lyrics`);
+      window.location.assign(familyUrl("lyrics"));
     } catch (e) { setSent(false); setErr("Couldn't hand the lyrics to Chord Sheet Maker Pro."); }
   };
   const last = (() => { try { return localStorage.getItem("ttp:lyrics:last") || ""; } catch (_) { return ""; } })();
@@ -5350,7 +5353,7 @@ function LyricsImport({ C, useSharp = true, incoming }) {
       };
       localStorage.setItem("csm:lyrics:v1", JSON.stringify(env));
       setSentPerf(true);
-      window.location.assign(`${window.location.origin}/chord-sheet-maker-pro/?import=lyrics`);
+      window.location.assign(familyUrl("lyrics"));
     } catch (e) { setSentPerf(false); console.warn("Perform Lyrics handoff failed:", e); }
   };
 
@@ -7653,7 +7656,7 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
       };
       const w = writeProHandoff(env);
       if (!w.ok) { setErr(w.message); return; }
-      window.location.assign(`${window.location.origin}/chord-sheet-maker-pro/?import=handoff`);
+      window.location.assign(familyUrl("chart"));
     } catch (e) { setErr("Sending the parts failed: " + ((e && e.message) || e)); }
   };
   const saveAllParts = () => {

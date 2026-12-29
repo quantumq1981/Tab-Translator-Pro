@@ -16894,7 +16894,6 @@ function classifyPdfText(strings) {
  * AlphaTex — the same text the Tab view draws — so edits, transposition and audio-derived charts
  * (which have no file) all go across. Pure; the UI stores it and navigates. */
 const EDIT_HANDOFF_KEY = "csm:edit:v1";
-const EDIT_HANDOFF_URL = "/chord-sheet-maker/?import=edit";
 function buildEditEnvelope({ title, alphatex, createdAt, open, hub } = {}) {
   const text = typeof alphatex === "string" ? alphatex : "";
   if (!text.trim()) throw new Error("There is no tab to send (the chart has no notes on strings).");
@@ -17416,5 +17415,5 @@ export {
   transcribeDrumEvents, DRUM_CLASSES, DRUM_PIECE_CLASS, DRUM_NOTATION,
   drumLikeness, OAF_DRUMS, OAF_DRUM_PIECES, oafDrumLogMel, oafDrumInput, oafDrumWindows, oafDrumHits, transcribeDrumsWithModel,
   CHORD_OCR, _ocrAdaptiveInk, _ocrStaves, _ocrBarlines, _ocrLeadBand, _ocrComponents, _ocrChordRow, chordPageLayout, chordOcrInput, ctcBeam, chordFromWritten, chordOcrRead, chordOcrNumber, _ocrAnchorBars, _ocrPlace, _ocrSystems, _ocrIsGrid, chordPageScore, chordChartScore, chordChartVoicing, insertChordOverrides, diatonicChords, chordChartWithOverrides, readChordPage, chordReadsCaseConvention, CHORD_READER_AUTO, chordReadConfidence, chordReaderAuto, SCAN_CORRECTIONS_MAX, scanCorrectionsUpdate, scanCorrectionsFor, ocrReviewItems,
-  EDIT_HANDOFF_KEY, EDIT_HANDOFF_URL, buildEditEnvelope,
+  EDIT_HANDOFF_KEY, buildEditEnvelope,
 };

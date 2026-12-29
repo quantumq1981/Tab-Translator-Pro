@@ -5028,3 +5028,11 @@ Band Maverick Pro asks which song it belongs to and Stage Mode shows it. Contrac
   Library record it makes (`rememberProject({ meta })`): the meta effect only writes on the next change.
 - Tests: `tests/hub-save.mjs` (in `npm test`), `bench/hubtie-e2e.mjs` (real app, 10 s: a scanned page and a score keep their song, also from the Library;
   a later file with the same name doesn't). Round trip song → here → Save → sheet → Stage Mode: Band Maverick Pro `tools/ui-audit/hub-e2e.js`.
+
+## Two addresses: bandmaverickpro.com and GitHub's own (2026-12-29)
+
+The family gets its own site from the `bandmaverickpro.com` repo (a home page + `/app/` Band Maverick Pro, `/tabs/` Tab Translator Pro,
+`/write/` Chord Sheet Maker, `/charts/` Chord Sheet Maker Pro). The github.io addresses keep working. One build runs at both: contract 1.2.0
+`FamilyContract.channelUrl(channel, location.origin)` picks the path from the host. **Never write another app's path by hand**, and never
+give an app's repo its own domain or `CNAME`. Browser storage is separate per address.
+Here the UI helper is `familyUrl(channel)`; `tests/edit-handoff.mjs` fails on a hand-written path.
