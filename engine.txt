@@ -16918,8 +16918,11 @@ function hubChart(score, opts = {}) {
   if (!bars.some((b) => (b.events || []).some((e) => e.symbol && e.symbol !== "—"))) throw new Error("There are no chords in this chart to save.");
   const title = String(opts.title || "").trim().replace(HUB_SCORE_EXT, "").trim() || "Untitled";
   const parts = score.parts || [], part = parts.length > 1 ? parts.find((p) => p.index === score.partIndex) : null;
-  const partName = part ? String(part.name || "").trim() || `Part ${part.index + 1}` : "";
-  const base = _hubFileName(partName ? `${title} - ${partName}` : title) || "Chart";
+  // two parts whose names give one file name ("Guitar" twice) get their number, or the second would replace the first over there
+  const label = (p) => String(p.name || "").trim() || `Part ${p.index + 1}`, fileOf = (p) => _hubFileName(`${title} - ${label(p)}`).toLowerCase();
+  const twin = !!part && parts.some((p) => p.index !== part.index && fileOf(p) === fileOf(part)), tail = twin ? ` (part ${part.index + 1})` : "";
+  const partName = part ? label(part) + tail : "";
+  const base = (part ? _hubFileName(`${title} - ${label(part)}`).slice(0, 120 - tail.length).trim() + tail : _hubFileName(title)) || "Chart";
   const key = opts.key ? _exportKeyName(opts) : "", ts = (score.timeSig || [4, 4]).join("/"), bpm = Math.round(Number(opts.tempo));
   const song = { title };
   if (String(opts.composer || "").trim()) song.artist = String(opts.composer).trim();

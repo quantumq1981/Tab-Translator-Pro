@@ -92,6 +92,15 @@ const scoreCase = async () => {
   await page.getByText(/bars · .*tuning/).first().waitFor({ timeout: 60000 });
   const r = await shareSays(page);
   ok("also after a reload", TIED.test(r), r.replace(/\s+/g, " "));
+  await page.waitForTimeout(900);                                    // the restored file joins the Library
+  await page.goto(origin + BASE); await page.getByText(/bars · .*tuning/).first().waitFor({ timeout: 60000 });   // (nothing edited in between)
+  await page.locator('.tdp-nav button[data-dest="library"]').click();
+  await page.locator("b", { hasText: /^score$/ }).first().click();
+  await page.waitForTimeout(500);
+  await page.getByText(/bars · .*tuning/).first().waitFor({ timeout: 60000 });
+  await page.waitForTimeout(500);
+  const l = await shareSays(page);
+  ok("and when it is opened from the Library", TIED.test(l), l.replace(/\s+/g, " "));
   await page.locator('.tdp-nav button[data-dest="open"]').click();
   await page.locator("input[data-open-input]").setInputFiles({ name: "score.musicxml", mimeType: "text/xml", buffer: two });
   await page.getByText(/bars · .*tuning/).first().waitFor({ timeout: 60000 });

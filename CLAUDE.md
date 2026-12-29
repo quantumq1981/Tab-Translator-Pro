@@ -5019,11 +5019,12 @@ Band Maverick Pro asks which song it belongs to and Stage Mode shows it. Contrac
   copy them and `src/family/fixtures/*.json` → `tests/fixtures/family-contract/`, never edit them. `index.html` loads them deferred, in
   that order, before the app; `pages.yml` ships them.
 - **Engine `hubChart(score, opts)`** (pure): song details + the CSMPN (opens in Pro to edit) + the chord grid as SVG (`role: "stage"`, 600 units
-  wide so chords are ≥ 12 px on an iPhone). File names carry the part ("Peg - Bass.csmpn"): the hub treats the same app + song + names as a
-  newer copy. `scoreToGridSVG` now shrinks type when a bar's chords would run into each other (single chords unchanged).
+  wide so chords are ≥ 12 px on an iPhone). File names carry the part ("Peg - Bass.csmpn", and its number when two parts share a name): the hub
+  treats the same app + song + names as a newer copy. `scoreToGridSVG` now shrinks type when a bar's chords would run into each other (single chords unchanged).
 - **Which song:** a file arriving by `ttp:decode:v1` may carry `hub`. `hubTie {hub, name}` ties it to that FILE name; `HubContext.hubFor(name)`
   answers only for it, `ChartPanel from={file}` asks (the whole file name, ending included). Saved in the session / project meta (`meta.hub`), so
   it survives a reload; it rides along to Pro, Chord Sheet Maker and a linked recording. **Every way a player picks a file must call `untieFile(name)`**
-  (`hubTieAfterPick`): iPhone photos are often all called "image.jpg", so the same name is not the same file.
-- Tests: `tests/hub-save.mjs` (in `npm test`), `bench/hubtie-e2e.mjs` (real app, 8 s: a scanned page and a score keep their song, a later file with the
-  same name doesn't). Round trip song → here → Save → sheet → Stage Mode: Band Maverick Pro `tools/ui-audit/hub-e2e.js`.
+  (`hubTieAfterPick`): iPhone photos are often all called "image.jpg", so the same name is not the same file. A restored session hands its meta to the
+  Library record it makes (`rememberProject({ meta })`): the meta effect only writes on the next change.
+- Tests: `tests/hub-save.mjs` (in `npm test`), `bench/hubtie-e2e.mjs` (real app, 10 s: a scanned page and a score keep their song, also from the Library;
+  a later file with the same name doesn't). Round trip song → here → Save → sheet → Stage Mode: Band Maverick Pro `tools/ui-audit/hub-e2e.js`.

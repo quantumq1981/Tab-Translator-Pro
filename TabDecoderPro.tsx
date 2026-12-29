@@ -1056,7 +1056,9 @@ function TabDecoderProApp() {
     const h = rec.hash || (sess && sess.hash);
     if (h) _lsSet(LIB_DETACHED_KEY, h);
   };
-  const rememberProject = async ({ kind, filename, bytes, bars, bpm, keyLabel, duration }) => {
+  // `meta`: what a restored session already knows (edits, key, part, its Band Maverick Pro song). A new record starts with it, because the
+  // meta effect only writes on the next change. A record that is already there keeps its own and takes only the song.
+  const rememberProject = async ({ kind, filename, bytes, bars, bpm, keyLabel, duration, meta }) => {
     try {
       if (!bytes || !bytes.length) return;
       const recs = await projectsAll(), hash = await sessionStore.hashOf(bytes);
@@ -1069,7 +1071,7 @@ function TabDecoderProApp() {
         const b = await sessionStore.projectFileGet(r.id);
         if (b && (await sessionStore.hashOf(b)) === hash) { old = r; break; }
       }
-      const rec = old ? { ...old, hash, updatedAt: Date.now(), bars: bars || old.bars, bpm: bpm ? Math.round(bpm) : old.bpm, key: keyLabel || old.key } : makeProjectRecord({ kind, filename, bytes: bytes.length, hash, bars, bpm, key: keyLabel, duration });
+      const rec = old ? { ...old, hash, updatedAt: Date.now(), bars: bars || old.bars, bpm: bpm ? Math.round(bpm) : old.bpm, key: keyLabel || old.key, ...(meta && meta.hub ? { meta: { ...old.meta, hub: meta.hub } } : {}) } : makeProjectRecord({ kind, filename, bytes: bytes.length, hash, bars, bpm, key: keyLabel, duration, meta });
       if (!old && !(await projectFilePut(rec.id, bytes))) return; // a record whose bytes weren't stored would open empty
       await projectPut(rec); projRef.current = rec; setProjectId(rec.id);
     } catch (_) { /* the library is a convenience: never block opening a file */ }
@@ -1201,9 +1203,10 @@ function TabDecoderProApp() {
         // re-affirm the restored state in one clean write, bound to the bytes that were opened
         const hash = await sessionStore.hashOf(bytes);
         // (not a file deleted from the library while it was open — U1)
-        if ((!projRef.current || projRef.current.filename !== meta.filename) && _lsGet(LIB_DETACHED_KEY) !== hash) rememberProject({ kind: meta.kind, filename: meta.filename || "restored", bytes });
+        const { fromLibrary: _fl, file: _f, ...clean } = meta;
+        if ((!projRef.current || projRef.current.filename !== meta.filename) && _lsGet(LIB_DETACHED_KEY) !== hash) rememberProject({ kind: meta.kind, filename: meta.filename || "restored", bytes, meta: clean });
         sessRef.current = { filename: meta.filename, size: bytes.length, hash };
-        { const { fromLibrary: _fl, file: _f, ...clean } = meta; saveSessionMeta({ ...clean, file: { size: bytes.length, hash } }); }
+        saveSessionMeta({ ...clean, file: { size: bytes.length, hash } });
       } catch (err) { console.warn("session restore failed:", err); }
       finally { if (marked) sessionStore.clearRestoreMark(); restoringRef.current = false; }
     })();

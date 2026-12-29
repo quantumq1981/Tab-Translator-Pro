@@ -63,6 +63,15 @@ expect(!("bpm" in E.hubChart(small, { title: "x", tempo: NaN }).song) && !("bpm"
 let threw = ""; try { E.hubChart({ timeSig: [4, 4], bars: [{ number: 1, events: [] }] }, { title: "x" }); } catch (e) { threw = e.message; }
 expect(/no chords/.test(threw), "an empty chart is refused with a sentence");
 
+// two parts with one name (two guitars) must not share file names: Band Maverick Pro would take the second for a newer copy of the first
+const twins = (partIndex, names) => ({ ...small, partIndex, parts: names.map((name, index) => ({ index, name })) });
+const fileOf = (i, names) => E.hubChart(twins(i, names), { title: "Peg" }).artifacts.map((a) => a.name).join("|");
+expect(fileOf(0, ["Guitar", "Guitar", "Bass"]) !== fileOf(1, ["Guitar", "Guitar", "Bass"]), "two parts called Guitar keep separate files: " + fileOf(1, ["Guitar", "Guitar", "Bass"]));
+expect(fileOf(0, ["Guitar", "Bass"]) === "Peg - Guitar.csmpn|Peg - Guitar.svg", "a name that is unique stays as it is");
+expect(new Set([0, 1, 2, 3].map((i) => fileOf(i, ["Gtr 1/2", "Gtr 1:2", "gtr 1 2", "Gtr"]))).size === 4, "names that only differ in characters a file name can't hold, or in case, too");
+expect(new Set([0, 1].map((i) => fileOf(i, ["G".repeat(130) + "a", "G".repeat(130) + "b"]))).size === 2, "and very long ones");
+expect(/^Peg - Guitar \(part 2\)\.csmpn/.test(fileOf(1, ["Guitar", "Guitar"])), "the part's number tells them apart");
+
 // ---- the contract takes it, with the song reference, and reads it back
 const hub = { app: "bandleaderhq", bandId: "band_1", songId: "s_9" };
 const sender = { source: "tab-translator-pro", hub };
