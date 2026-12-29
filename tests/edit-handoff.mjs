@@ -1,7 +1,7 @@
 /* W3 part 3 (2026-12-12): ✎ Edit in Chord Sheet Maker — the csm:edit:v1 envelope (contract:
  * chord-sheet-maker/docs/HANDOFF-CONTRACT.md). Engine builder + UI wiring guards. With a sibling
  * chord-sheet-maker checkout, the real-app round trip is bench/edit-handoff-e2e.mjs. */
-import fs from "node:fs"; import path from "node:path"; import { fileURLToPath } from "node:url";
+import fs from "node:fs"; import path from "node:path"; import { fileURLToPath } from "node:url"; import { createRequire } from "node:module";
 const here = path.dirname(fileURLToPath(import.meta.url)), repo = path.resolve(here, "..");
 globalThis.DOMParser = (await import("@xmldom/xmldom")).DOMParser;
 const enginePath = path.join(here, ".engine.edithandoff.mjs");
@@ -13,7 +13,9 @@ const expect = (c, m) => { if (c) passes++; else { failures++; console.log("FAIL
 
 // ---- the envelope
 expect(E.EDIT_HANDOFF_KEY === "csm:edit:v1", "key is csm:edit:v1");
-expect(E.EDIT_HANDOFF_URL === "/chord-sheet-maker/?import=edit", "opens Chord Sheet Maker with ?import=edit");
+const FC = createRequire(import.meta.url)("../vendor/family-contract.js");
+expect(FC.channelUrl("edit", "https://quantumq1981.github.io") === "https://quantumq1981.github.io/chord-sheet-maker/?import=edit", "opens Chord Sheet Maker with ?import=edit");
+expect(FC.channelUrl("chart", "https://bandmaverickpro.com") === "https://bandmaverickpro.com/charts/?import=handoff", "short paths on the family site");
 const env = E.buildEditEnvelope({ title: " Blue Sky ", alphatex: "\\title \"x\" .", createdAt: "2026-12-12T00:00:00Z" });
 expect(JSON.stringify(env) === JSON.stringify({ v: 1, source: "tab-translator-pro", createdAt: "2026-12-12T00:00:00Z", title: "Blue Sky", alphatex: "\\title \"x\" .", open: "write" }), "envelope shape: " + JSON.stringify(env));
 expect(E.buildEditEnvelope({ alphatex: "x", open: "chart" }).open === "chart" && E.buildEditEnvelope({ alphatex: "x", open: "?" }).open === "write", "open: write by default, chart when asked");
@@ -33,8 +35,11 @@ if (fs.existsSync(gp)) {
 // ---- UI wiring
 const send = ui.slice(ui.indexOf("const sendToEditor"), ui.indexOf("const bump = (d)"));
 expect(/tabTex\.text \? tabTex : makeTex\(\)/.test(send), "sends the same AlphaTex the Tab view draws");
-expect(/writeEditHandoff\(buildEditEnvelope\(/.test(send) && /EDIT_HANDOFF_URL/.test(send) && /window\.location\.assign/.test(send), "writes the envelope, then same-tab navigation");
+expect(/writeEditHandoff\(buildEditEnvelope\(/.test(send) && /window\.location\.assign\(familyUrl\("edit"\)\)/.test(send), "writes the envelope, then same-tab navigation");
 expect(/onClick=\{sendToEditor\}/.test(ui) && /Edit in Chord Sheet Maker/.test(ui), "Share panel has the Edit in Chord Sheet Maker row");
+expect(/const familyUrl = \(channel\) => window\.FamilyContract\.channelUrl\(channel, window\.location\.origin\)/.test(ui)
+  && (ui.match(/assign\(familyUrl\("(chart|lyrics|edit)"\)\)/g) || []).length === 5, "all five hand-offs ask the contract for the address");
+expect(!/["'`}]\/(chord-sheet-maker|Tab-Translator-Pro|Setlist-Generator)/.test(ui), "no family app's path is written by hand");
 const w = ui.slice(ui.indexOf("function writeEditHandoff"), ui.indexOf("function writeProHandoff"));
 expect(/localStorage\.setItem\(EDIT_HANDOFF_KEY/.test(w) && /QuotaExceededError/.test(w), "quota errors get a message");
 
