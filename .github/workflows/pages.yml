@@ -80,6 +80,7 @@ jobs:
           cp split-store.js _site/   # keeps a running split on the device (loaded by the two above, with their build stamp)
           mkdir -p _site/vendor
           cp vendor/neural-separate.mjs vendor/NOTICE-neural-separate.txt _site/vendor/
+          cp vendor/family-contract.js vendor/family-inbox.js _site/vendor/   # hand-offs to and from the other family apps
           # ONNX Runtime Web 1.23.2 (plain WASM build), served same-origin (audit 2026-11-18 M4; SHA-256 pinned
           # in vendor/onnxruntime-web-1.23.2/NOTICE.txt and checked by npm test). Every model core loads it.
           mkdir -p _site/vendor/onnxruntime-web-1.23.2

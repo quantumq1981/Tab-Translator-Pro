@@ -5010,3 +5010,21 @@ Scan's Sheet mode lists **48 %** of the wrong-chord time (25 before), 91 % of it
   (`songSplits`): without them 15 of 64 files change side, 8 of them from dev to test, and `FINGER_PRIOR` would be scored on songs it was mined
   from. They are not deployed. Remove them only together with a new split, a re-mined prior and new numbers.
 - CI runs on pull requests; `pages.yml` tests again before it deploys main (not both).
+
+## ↩ Save to Band Maverick Pro (2026-12-28, contract `blhq:inbox:v1`)
+
+Share → **Save to Band Maverick Pro** (second row, `docs/FAMILY-DESIGN.md` §3) puts the chart on screen into the family's shared inbox;
+Band Maverick Pro asks which song it belongs to and Stage Mode shows it. Contract: `chord-sheet-maker/docs/HANDOFF-CONTRACT.md`.
+- **`vendor/family-contract.js` + `vendor/family-inbox.js` are generated in chord-sheet-maker** (`node scripts/build-family-contract.mjs`):
+  copy them and `src/family/fixtures/*.json` → `tests/fixtures/family-contract/`, never edit them. `index.html` loads them deferred, in
+  that order, before the app; `pages.yml` ships them.
+- **Engine `hubChart(score, opts)`** (pure): song details + the CSMPN (opens in Pro to edit) + the chord grid as SVG (`role: "stage"`, 600 units
+  wide so chords are ≥ 12 px on an iPhone). File names carry the part ("Peg - Bass.csmpn", and its number when two parts share a name): the hub
+  treats the same app + song + names as a newer copy. `scoreToGridSVG` now shrinks type when a bar's chords would run into each other (single chords unchanged).
+- **Which song:** a file arriving by `ttp:decode:v1` may carry `hub`. `hubTie {hub, name}` ties it to that FILE name; `HubContext.hubFor(name)`
+  answers only for it, `ChartPanel from={file}` asks (the whole file name, ending included). Saved in the session / project meta (`meta.hub`), so
+  it survives a reload; it rides along to Pro, Chord Sheet Maker and a linked recording. **Every way a player picks a file must call `untieFile(name)`**
+  (`hubTieAfterPick`): iPhone photos are often all called "image.jpg", so the same name is not the same file. A restored session hands its meta to the
+  Library record it makes (`rememberProject({ meta })`): the meta effect only writes on the next change.
+- Tests: `tests/hub-save.mjs` (in `npm test`), `bench/hubtie-e2e.mjs` (real app, 10 s: a scanned page and a score keep their song, also from the Library;
+  a later file with the same name doesn't). Round trip song → here → Save → sheet → Stage Mode: Band Maverick Pro `tools/ui-audit/hub-e2e.js`.

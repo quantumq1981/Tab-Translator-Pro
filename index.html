@@ -53,6 +53,10 @@
   -->
   <script defer src="./vendor/react-18.3.1/react.production.min.js"></script>
   <script defer src="./vendor/react-18.3.1/react-dom.production.min.js"></script>
+  <!-- The app family's typed hand-off contract + shared inbox: GENERATED in chord-sheet-maker (scripts/build-family-contract.mjs)
+       and copied here byte for byte, never edited. Same order, before the app: it reads an arriving file through the contract. -->
+  <script defer src="./vendor/family-contract.js"></script>
+  <script defer src="./vendor/family-inbox.js"></script>
   <!--
     Model glue that the UI only reads when a button is pressed is async (perf audit 2026-11-26), so it never
     holds up the boot module: note-model, guitar-model, drum-model, chord-net, chord-ocr-model, beat-model (and app-stems, clean-audio).
