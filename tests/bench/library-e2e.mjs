@@ -39,7 +39,7 @@ await setBox.getByRole("button", { name: "+", exact: true }).first().click(); aw
 await setBox.getByRole("button", { name: "+", exact: true }).first().click(); await page.waitForTimeout(300);
 ok("setlist: two songs, the first transposed +2", (await setBox.getByText(/^\+2$/).count()) === 1 && (await setBox.getByText(/^\d\.$/).count()) === 2);
 await setBox.getByRole("button", { name: "Play set" }).click();
-await page.getByText(/^Friday$/).waitFor({ timeout: 30000 }); await page.getByText(/bars ·/).first().waitFor({ timeout: 60000 }); await page.waitForTimeout(800);
+await page.getByText(/1 \/ 2/).first().waitFor({ timeout: 30000 }); await page.getByText(/bars ·/).first().waitFor({ timeout: 60000 }); await page.waitForTimeout(800);
 ok("Play set opens song 1 transposed +2", (await page.getByText(/\+2 st/).count()) >= 1 && /Peg/.test(await page.locator("body").innerText()));
 await page.getByRole("button", { name: "Next" }).click(); await page.waitForTimeout(2500);
 ok("Next opens song 2 untransposed", /2 \/ 2/.test(await page.locator("body").innerText()) && /blue-sky/.test(await page.locator("body").innerText()) && (await page.getByText(/\+2 st/).count()) === 0);

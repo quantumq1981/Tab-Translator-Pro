@@ -36,7 +36,7 @@ const steps = []; const ok = (n, c, x) => { steps.push(!!c); console.log(c ? "OK
 const tab = async (name) => { const t = page.getByRole("tab", { name, exact: true }).first(); if (!(await t.isVisible().catch(() => false))) await page.locator(`.tdp-nav button[data-dest="${/Tuner|Live chords/.test(name) ? "listen" : "open"}"]`).click(); await t.click(); };   // step 4: through the bar
 const count = (t) => page.locator("button", { hasText: t }).count();
 const boot = async () => { await page.locator(".tdp-nav button").first().waitFor({ timeout: 30000 }); await page.waitForTimeout(500); };
-const amber = "rgb(255, 107, 53)";
+const amber = "rgb(255, 111, 26)";
 
 await page.goto(origin + "/"); await boot();
 

@@ -60,8 +60,8 @@ for (const [label, opts] of [["phone", { ...devices["iPhone 13"] }], ["iPad", { 
 
   ok(L("#12 pointer is coarse"), await page.evaluate(() => matchMedia("(pointer: coarse)").matches));
   // step 4: the 9-tab mode row became Open (6 ways in, a tablist) + Listen (2 tools, a tablist) + the bar
-  const modeTabs = await page.evaluate(() => { const tl = document.querySelector('[role="tablist"][aria-label$="ays in"]'); return tl ? [...tl.querySelectorAll('[role="tab"]')].map((t) => t.getAttribute("aria-selected")) : []; });
-  ok(L("#12 the ways in are a tablist of 6 tabs, none selected before anything is open"), modeTabs.length === 6 && modeTabs.every((x) => x === "false"), modeTabs);
+  const modeTabs = await page.evaluate(() => { return [...document.querySelectorAll('[role="tablist"][aria-label$="ays in"] [role="tab"]')].map((t) => t.getAttribute("aria-selected")); });
+  ok(L("#12 the ways in are 6 tabs (4 cards + More ways in), none selected before anything is open"), modeTabs.length === 6 && modeTabs.every((x) => x === "false"), modeTabs);
   await page.locator('.tdp-nav button[data-dest="listen"]').tap(); await page.waitForTimeout(300);
   await page.getByRole("tab", { name: "Tuner", exact: true }).tap(); await page.waitForTimeout(300);
   await page.getByRole("tab", { name: "Live chords", exact: true }).tap(); await page.waitForTimeout(300);
