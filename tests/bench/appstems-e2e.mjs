@@ -45,13 +45,13 @@ ok("?import=stems opens the split with its song name", /from the Stem Splitter a
 ok("six tracks with the right instruments", (await panel().locator("select").evaluateAll((s) => s.map((x) => x.value).filter((v) => /^[a-z]+$/.test(v)))).slice(0, 6).join() === "vocals,drums,bass,guitar,piano,other");
 ok("the guitar track is picked for the tab", /Auto: Guitar/.test(await panel().locator("[data-stem-tab] select option").first().innerText()));
 if (arg("shot")) await page.screenshot({ path: arg("shot") });
-const [dl] = await Promise.all([page.waitForEvent("download"), panel().getByRole("button", { name: "⬇ WAV" }).nth(3).click()]);
+const [dl] = await Promise.all([page.waitForEvent("download"), panel().getByRole("button", { name: "WAV" }).nth(3).click()]);
 const got = fs.readFileSync(await dl.path()), src = fs.readFileSync(path.join(dir, "guitar.wav")); let worst = 0;
 for (let i = 0; i < frames; i += 97) worst = Math.max(worst, Math.abs(got.readInt16LE(44 + 4 * i) - src.readIntLE(44 + 6 * i, 3) / 256));
 ok("the audio is the app's own, sample for sample at 16 bits", worst <= 0.51 && /Test_Tune/.test(dl.suggestedFilename()), [worst, dl.suggestedFilename()]);
 ok("the app's files are untouched", (await snapshot()) === before);
 if (arg("tab")) {
-  await panel().getByRole("button", { name: "🎸 Guitar → Tab (ML)" }).click();
+  await panel().getByRole("button", { name: "Guitar → Tab (ML)" }).click();
   const h = panel().getByText(/notes from the guitar model/); await h.waitFor({ timeout: 240000 });
   ok("the tab is written from its guitar track", /read from Guitar\b/.test(await h.innerText()), (await h.innerText()).slice(0, 60));
 }

@@ -270,6 +270,7 @@ const PRINT_NOTE_FONT = "'Apple Symbols', 'Segoe UI Symbol', 'Noto Music', 'Noto
  * sheet becomes a right-hand inspector. */
 const WORK_MODES = ["manual", "pdf", "scan", "xml", "audio", "lyrics"];
 const LISTEN_MODES = ["live", "tuner"];
+const WAY_ICON = { xml: "chart", audio: "listen", pdf: "page", scan: "search", manual: "write", lyrics: "mic" };
 const WAYS_IN = [
   ["xml", "MusicXML / GP", "Guitar Pro, MusicXML, MIDI, Power Tab, AlphaTex or a Muscriptor zip — the exact notes, parts and timing."],
   ["audio", "Audio", "A recording or a stem (MP3, M4A, WAV, video) — chords, notes, drums, tab and stems."],
@@ -280,13 +281,83 @@ const WAYS_IN = [
 ];
 const LISTEN_TOOLS = [["live", "Live chords", "Names the chords you play into the microphone."], ["tuner", "Tuner", "Tunes each string; stretch, equal and Z temperaments."]];
 const DESTINATIONS = [["open", "Open"], ["chart", "Chart"], ["listen", "Listen"], ["library", "Library"]];
-/* 24 × 24 stroke icons for the bar / rail (inline: no icon font to download) */
-function NavIcon({ name }) {
-  const p = { open: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10v6M9 13h6",
-    chart: "M4 6h16M4 10h16M4 14h16M4 18h16M9 4v16M15 4v16",
-    listen: "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4M8 21h8",
-    library: "M5 4h3v16H5zM10 4h3v16h-3zM15.5 4.5l2.9-.8 3.6 15.6-2.9.8z" }[name];
-  return <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={p} /></svg>;
+/* The family's stroke icons (docs/FAMILY-DESIGN.md §2): 24 px box, 2 px stroke, round caps. Path data = PATHS in Pro's icons.js, copied
+ * verbatim; change both. No emoji in the UI: they look different on every platform (tests/ui-polish.mjs fails on one). */
+const ICON_PATHS = {
+  open: "M4 7h6l2 2h8v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z",
+  chart: "M4 5h16M4 12h16M4 19h16M9 5v14M15 5v14",
+  listen: "M3 14v-2a9 9 0 0 1 18 0v2M3 14a2 2 0 0 1 2-2h1v7H5a2 2 0 0 1-2-2zM21 14a2 2 0 0 0-2-2h-1v7h1a2 2 0 0 0 2-2z",
+  perform: "M8 18V6l11-2v12M8 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
+  library: "M5 4h4v16H5zM11 4h4v16h-4zM17 5l3 1-3 14-3-1z",
+  share: "M12 15V3M7 8l5-5 5 5M5 13v7h14v-7",
+  settings: "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M18 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM12 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM20 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0z",
+  play: "M7 4.5v15l12-7.5z",
+  loop: "M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3",
+  close: "M6 6l12 12M18 6 6 18",
+  write: "M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3",
+  stop: "M6 6h12v12H6z",
+  pause: "M7 5h3v14H7zM14 5h3v14h-3z",
+  undo: "M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3",
+  redo: "M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h3",
+  left: "M15 6l-6 6 6 6",
+  right: "M9 6l6 6-6 6",
+  print: "M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v7H7z",
+  mic: "M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3",
+  download: "M12 3v12M7 10l5 5 5-5M5 21h14",
+  upload: "M12 15V3M7 8l5-5 5 5M5 21h14",
+  trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6",
+  reset: "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5",
+  drums: "M4 11c0-2 3.6-3 8-3s8 1 8 3-3.6 3-8 3-8-1-8-3zM4 11v6c0 2 3.6 3 8 3s8-1 8-3v-6M11 8L4 3M13 8l7-5",
+  guitar: "M20 4l-7 7M18 2l4 4M13 11c-1.5-1.5-4-1.4-5 .2-.6 1-1.3 1.3-2.4 1.5-3.1.5-3.7 4.200-1.4 6.6s6.1 1.7 6.6-1.4c.2-1.1.5-1.800 1.5-2.4 1.6-1 1.7-3.5.7-4.5zM8.5 15.5h.01",
+  split: "M4 12h5l4-7h7M9 12l4 7h7M17 2l3 3-3 3M17 16l3 3-3 3",
+  phone: "M7 2h10a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM11 18h2",
+  bolt: "M13 2L5 14h6l-1 8 8-12h-6z",
+  link: "M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1-1",
+  target: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM12 12h.01",
+  page: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
+  lock: "M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3",
+  unlock: "M6 11h12v9H6zM8 11V8a4 4 0 0 1 7.5-2",
+  balance: "M12 4v16M8 20h8M5 7h14M5 7l-3 7h6zM19 7l-3 7h6z",
+  screen: "M3 4h18v12H3zM8 20h8M12 16v4",
+  search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-5-5",
+  check: "M5 12l5 5 9-10",
+  warn: "M12 4l9 16H3zM12 10v4M12 17h.01",
+  wait: "M7 3h10M7 21h10M8 3c0 5 8 6 8 9s-8 4-8 9M16 3c0 5-8 6-8 9s8 4 8 9",
+};
+/* sized by the text beside it; decorative (the text or an aria-label names the button) */
+function Ico({ n, size = "1.2em" }) {
+  return <svg className="tdp-ico" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d={ICON_PATHS[n]} /></svg>;
+}
+/* About: the whole suite, in the same order in every app (docs/FAMILY-DESIGN.md §4) */
+const FAMILY_LIST = [
+  ["bandleaderhq", "Set lists, gigs, players and Stage Mode."],
+  ["tab-translator-pro", "Reads chords and tab from recordings, scans, PDFs and Guitar Pro files."],
+  ["chord-sheet-maker", "Write and edit scores and tab, and hear them played."],
+  ["chord-sheet-maker-pro", "Lays out, plays, prints and performs the chart."],
+];
+function AboutFamily({ C }) {
+  const F = typeof window !== "undefined" && window.FamilyContract;
+  return (
+    <details data-about>
+      <summary style={{ cursor: "pointer", minHeight: 32, display: "flex", alignItems: "center", fontSize: TYPE.sm }}>About</summary>
+      <p style={{ margin: "4px 0 10px", fontSize: TYPE.sm }}>Tab Translator Pro, part of Band Maverick Pro. Everything stays on this device.</p>
+      {F && <ul style={{ listStyle: "none", margin: 0, padding: 0, borderTop: `1px solid ${C.border}` }}>
+        {FAMILY_LIST.map(([app, what]) => {
+          const here = app === "tab-translator-pro", name = { display: "block", padding: "4px 0", fontSize: TYPE.md, fontWeight: 700 };
+          return (
+            <li key={app} style={{ padding: "8px 0", borderBottom: `1px solid ${C.border}` }}>
+              {here ? <strong style={{ ...name, color: C.text }}>{F.APP_NAMES[app]}</strong> : <a href={F.appPath(app, window.location.origin)} style={{ ...name, color: C.cyan }}>{F.APP_NAMES[app]}</a>}
+              <span style={{ fontSize: TYPE.sm }}>{what}{here ? " You are here." : ""}</span>
+            </li>);
+        })}
+      </ul>}
+      <details style={{ marginTop: 10 }}>
+        <summary style={{ cursor: "pointer", minHeight: 32, display: "flex", alignItems: "center" }}>For the curious: how the engine names a chord</summary>
+        Pure JS · masks derived via makeMask() · rotateRight() for root candidates · ranking score (−0.8·extra, −1.2·missing), Jaccard confidence ·
+        PDF.js text-position reconstruction (string / column / measure geometry) → same engine → one chord per bar.
+      </details>
+    </details>
+  );
 }
 /* window ≥ 1024 px (a size class of the WINDOW, never the device: iPad Split View can be phone-narrow) */
 function useWide() {
@@ -647,11 +718,11 @@ class AppErrorBoundary extends React.Component {
       try { await sessionStore.clearSession(); } catch (_) { /* best effort */ }
       window.location.replace(window.location.pathname);
     };
-    const btn = { font: "inherit", padding: "8px 16px", borderRadius: 8, border: "1px solid #ff6b35", background: "transparent", color: "#efe9dc", cursor: "pointer" };
+    const btn = { font: "inherit", padding: "8px 16px", borderRadius: 12, border: "1px solid #ff6f1a", background: "transparent", color: "#efe9dc", cursor: "pointer" };
     return (
       <div role="alert" style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 24, background: "#0b0b0f", color: "#efe9dc", font: `14px/1.6 ${UI_FONT}` }}>
         <div style={{ maxWidth: 520, textAlign: "center" }}>
-          <div style={{ fontWeight: 700, fontSize: 20, marginBottom: 8 }}>TAB<span style={{ color: "#ff6b35" }}>·</span>DECODER hit an error</div>
+          <div style={{ fontWeight: 700, fontSize: 20, marginBottom: 8 }}>Tab Translator Pro hit an error</div>
           <div style={{ color: "#9aa0a6", marginBottom: 16 }}>Something in the open chart couldn’t be shown. <b>Start fresh</b> closes the saved session (your library is kept); <b>Reload</b> tries again.</div>
           <code style={{ display: "block", color: "#e06c75", wordBreak: "break-word", marginBottom: 20 }}>{msg.slice(0, 300)}</code>
           <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
@@ -1316,8 +1387,8 @@ function TabDecoderProApp() {
   const songTitle = workMode === "pdf" ? (chart && chart.fileName) || "" : workMode === "xml" ? xmlName || "" : "";
 
   const C = { bg: "#0b0b0f", panel: "#17171d", raised: "#22222b", border: "#33333d",
-    text: "#efe9dc", dim: "#9aa0a6", amber: "#ff6b35", chord: "#ffd9c7", cyan: "#57d1d6", red: "#e06c75", green: "#98c379" };
-    // Family 1 "stage" palette (dark). amber = the brand orange (#ff6b35) and
+    text: "#efe9dc", dim: "#9aa0a6", amber: "#ff6f1a", chord: "#ffd9c7", cyan: "#57d1d6", red: "#e06c75", green: "#98c379" };
+    // Family 1 "stage" palette (dark). amber = the brand orange (#ff6f1a) and
     // chord = the warm family chord tone (#ffd9c7). The cyan /
     // red / green and the confidence-scale amber (confColor above, #e9a24b) stay as
     // semantic status colors, not the brand.
@@ -1336,7 +1407,7 @@ function TabDecoderProApp() {
         .tdp-scroll::-webkit-scrollbar{width:8px;height:8px;}
         .tdp-scroll::-webkit-scrollbar-thumb{background:#33333d;border-radius:8px;}
         textarea::placeholder{color:#5a605d;}
-        .meas:hover{border-color:#ff6b3588!important;}
+        .meas:hover{border-color:#ff6f1a88!important;}
         /* UX review #11 #12 (2026-11-27): keyboard focus ring; selection never by colour alone (✓ / underline);
            44 px touch targets on touch screens (Apple HIG 44 pt) — min-size only, so inline padding still applies */
         .tdp-app :focus-visible{outline:2px solid #57d1d6;outline-offset:2px;}
@@ -1376,16 +1447,15 @@ function TabDecoderProApp() {
           .tdp-app input[type="checkbox"],.tdp-app input[type="radio"]{width:22px;height:22px;}
         }
         /* ---- shell (redesign step 4): bottom bar < 1024 px, left rail ≥ 1024 px; never covers content ---- */
-        .tdp-nav{position:fixed;left:0;right:0;bottom:0;z-index:50;box-sizing:border-box;display:flex;justify-content:space-around;align-items:stretch;gap:2px;background:rgba(17,17,23,.96);border-top:1px solid #33333d;padding:4px 6px calc(4px + env(safe-area-inset-bottom,0px));-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);}
-        .tdp-nav button{flex:1 1 0;max-width:132px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:none;border:none;border-radius:12px;color:#9aa0a6;font-size:11.5px;font-weight:600;letter-spacing:.2px;padding:6px 2px;min-height:52px;cursor:pointer;text-decoration:none;}
-        .tdp-nav .tdp-nav-icon{display:flex;align-items:center;justify-content:center;width:52px;height:30px;border-radius:999px;transition:background .15s ease;}
-        .tdp-nav button[aria-current="page"]{color:#ff6b35;}
-        .tdp-nav button[aria-current="page"] .tdp-nav-icon{background:rgba(255,107,53,.16);}   /* selected = a pill too, not colour alone */
+        /* position only: how the bar looks is family-brand.css (.bmp-nav), the same in every app */
+        .tdp-nav{position:fixed;left:0;right:0;bottom:0;z-index:50;box-sizing:border-box;display:flex;justify-content:space-around;align-items:stretch;gap:2px;border-top:1px solid var(--bmp-line);padding:2px 6px calc(2px + env(safe-area-inset-bottom,0px));}
+        .tdp-nav button{flex:1 1 0;}
+        .tdp-ico{display:inline-block;vertical-align:-.22em;flex:none;}
         .tdp-main{padding-bottom:calc(72px + env(safe-area-inset-bottom,0px));}
         @media (max-width:1023px){.tdp-toasts{bottom:calc(80px + env(safe-area-inset-bottom,0px))!important;}}
         @media (min-width:1024px){
-          .tdp-nav{top:0;right:auto;bottom:0;width:84px;flex-direction:column;justify-content:flex-start;gap:8px;padding:18px 6px;border-top:none;border-right:1px solid #33333d;}
-          .tdp-nav button{flex:none;max-width:none;width:72px;min-height:64px;}
+          .tdp-nav{top:0;right:auto;bottom:0;width:84px;flex-direction:column;justify-content:flex-start;gap:8px;padding:18px 6px;border-top:none;border-right:1px solid var(--bmp-line);}
+          .tdp-nav button{flex:none;width:72px;}
           .tdp-main{padding-bottom:0;margin-left:84px;}
           html.tdp-inspecting .tdp-main{margin-right:360px;}
         }
@@ -1420,16 +1490,13 @@ function TabDecoderProApp() {
       <div className="tdp-main">
       <div style={{ position: "relative", maxWidth: 1100, margin: "0 auto", padding: "20px 16px 40px" }}>
         <header className="panel-rise" style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12, marginBottom: 16 }}>
-          <div style={{ display: "flex", alignItems: "baseline", gap: 12 }}>
-            <span style={{ fontFamily: "'Space Mono', monospace", fontWeight: 700, fontSize: 22, letterSpacing: 1 }}>TAB<span style={{ color: C.amber }}>·</span>DECODER</span>
-            <span style={{ color: C.dim, fontSize: 12, letterSpacing: 3 }}>TABTRANSLATOR PRO</span>
-          </div>
+          <span className="bmp-title"><span>Tab Translator <span className="bmp-pro">Pro</span></span></span>
           {dest === "chart" && songTitle && <span data-song-title title={songTitle} style={{ flex: "1 1 160px", minWidth: 0, fontSize: 14, fontWeight: 600, color: C.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textAlign: "right" }}>{songTitle}</span>}
         </header>
 
         {restoreAsk && (
-          <div className="panel-rise" role="alert" style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 14, padding: "8px 12px", background: C.panel, border: `1px solid ${C.amber}`, borderRadius: 8, fontSize: 12, color: C.dim }}>
-            <span>⚠ Last time, “{restoreAsk.filename || "your last file"}” didn’t finish opening — the page may have frozen or run out of memory on it.</span>
+          <div className="panel-rise" role="alert" style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 14, padding: "8px 12px", background: C.panel, border: `1px solid ${C.amber}`, borderRadius: 12, fontSize: 12, color: C.dim }}>
+            <span><Ico n="warn" /> Last time, “{restoreAsk.filename || "your last file"}” didn’t finish opening — the page may have frozen or run out of memory on it.</span>
             <span style={{ display: "flex", gap: 6 }}>
               <button onClick={restoreAnyway} style={{ ...toggle(C), padding: "4px 12px", flex: "none" }}>Restore anyway</button>
               <button onClick={startFresh} style={{ ...toggle(C), padding: "4px 12px", flex: "none" }}>Start fresh</button>
@@ -1437,26 +1504,26 @@ function TabDecoderProApp() {
           </div>
         )}
         {restored && (
-          <div className="panel-rise" style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 14, padding: "8px 12px", background: C.panel, border: `1px solid ${C.border}`, borderRadius: 8, fontSize: 12, color: C.dim }}>
-            <span>{restored === "mismatch" ? "↺ Reopened your last file, but its saved edits belonged to a different file, so they were left off. Upload a new file or" : "↺ Restored your last session — your chart and edits are back. Upload a new file or"}</span>
+          <div className="panel-rise" style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 14, padding: "8px 12px", background: C.panel, border: `1px solid ${C.border}`, borderRadius: 12, fontSize: 12, color: C.dim }}>
+            <span>{restored === "mismatch" ? <><Ico n="reset" />{" Reopened your last file, but its saved edits belonged to a different file, so they were left off. Upload a new file or"}</> : <><Ico n="reset" />{" Restored your last session — your chart and edits are back. Upload a new file or"}</>}</span>
             <button onClick={startFresh} style={{ ...toggle(C), padding: "4px 12px", flex: "none" }}>Start fresh</button>
           </div>
         )}
 
         {freshUndo && (
-          <div className="no-print" role="status" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 14, padding: "8px 12px", background: C.panel, border: `1px solid ${C.border}`, borderRadius: 8, fontSize: 12, color: C.dim }}>
+          <div className="no-print" role="status" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 14, padding: "8px 12px", background: C.panel, border: `1px solid ${C.border}`, borderRadius: 12, fontSize: 12, color: C.dim }}>
             <span>Started fresh — your last chart and its edits are cleared.</span>
             <button onClick={undoFresh} style={{ ...toggle(C), padding: "4px 12px", flex: "none", ...activeToggle(C) }}>Undo</button>
           </div>
         )}
         {playSet && (
-          <div className="no-print" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginBottom: 12, padding: "8px 12px", background: C.panel, border: `1px solid ${C.green}`, borderRadius: 8, fontSize: 12, color: C.dim }}>
-            <span style={{ color: C.green }}>▶ {playSet.setlist.name}</span>
+          <div className="no-print" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginBottom: 12, padding: "8px 12px", background: C.panel, border: `1px solid ${C.green}`, borderRadius: 12, fontSize: 12, color: C.dim }}>
+            <span style={{ color: C.green }}><Ico n="play" /> {playSet.setlist.name}</span>
             <span>{playSet.index + 1} / {playSet.setlist.items.length}</span>
             {(() => { const it = playSet.setlist.items[playSet.index]; return it ? <span>{it.transpose ? `transposed ${it.transpose > 0 ? "+" : ""}${it.transpose}` : ""}{it.capo ? ` · capo ${it.capo}` : ""}</span> : null; })()}
-            <button onClick={() => stepSet(-1)} disabled={playSet.index <= 0} style={{ ...toggle(C), flex: "none", padding: "3px 10px" }}>◀ Prev</button>
-            <button onClick={() => stepSet(1)} disabled={playSet.index >= playSet.setlist.items.length - 1} style={{ ...toggle(C), flex: "none", padding: "3px 10px" }}>Next ▶</button>
-            <button onClick={() => setPlaySet(null)} style={{ ...toggle(C), flex: "none", padding: "3px 10px" }}>✕</button>
+            <button onClick={() => stepSet(-1)} disabled={playSet.index <= 0} style={{ ...toggle(C), flex: "none", padding: "3px 10px" }}><Ico n="left" /> Prev</button>
+            <button onClick={() => stepSet(1)} disabled={playSet.index >= playSet.setlist.items.length - 1} style={{ ...toggle(C), flex: "none", padding: "3px 10px" }}>Next <Ico n="right" /></button>
+            <button onClick={() => setPlaySet(null)} style={{ ...toggle(C), flex: "none", padding: "3px 10px" }}><Ico n="close" /></button>
           </div>
         )}
         {dest === "open" ? <OpenView C={C} mode={workMode} hasWork={workChosen} songTitle={songTitle} onPick={pickWayIn} onContinue={() => go("chart")}
@@ -1466,10 +1533,10 @@ function TabDecoderProApp() {
         {dest === "listen" && <SubTabs C={C} label="Listen" items={LISTEN_TOOLS} value={mode} onPick={(m) => { if (m !== mode) { setMode(m); clearPick(); } }} />}
         {mode === "library" ? <LibraryPanel C={C} onOpen={openProject} currentId={projectId} onDeleted={onProjectDeleted} /> : mode === "scan" ? <ScanPanel C={C} useSharp={useSharp} pdfReady={pdfReady} incoming={scanIncoming} onPicked={untieFile} onChart={setScanChart} onLinkRecording={() => { setScanLinkAsk((n) => n + 1); setMode("audio"); }} /> : mode === "tuner" ? <LiveTuner C={C} useSharp={useSharp} /> : mode === "live" ? <LiveChords C={C} useSharp={useSharp} /> : mode === "lyrics" ? <LyricsPanel C={C} useSharp={useSharp} incoming={lyricsIncoming} /> : mode === "audio" ? <AudioImport C={C} useSharp={useSharp} incoming={audioIncoming} scoreFile={scoreFile} linkAsk={linkAsk} scanChart={scanChart} scanLinkAsk={scanLinkAsk} stemsAsk={stemsAsk} splitAsk={splitAsk} onSplit={goSplit} onLoaded={(f, bytes, dur) => { if (!audioIncoming || audioIncoming.fresh || audioIncoming.name !== f.name) rememberProject({ kind: "audio", filename: f.name, bytes, duration: dur }); }} /> : (
         <div className={"tdp-cols" + (mode === "manual" ? " manual" : " solo")} style={{ position: "relative" }}>
-          <section className="panel-rise" style={{ animationDelay: ".05s", background: C.panel, border: `1px solid ${C.border}`, borderRadius: 12, padding: 16 }}>
+          <section className="panel-rise" style={{ animationDelay: ".05s", background: C.panel, border: `1px solid ${C.border}`, borderRadius: 16, padding: 16 }}>
             {mode === "manual" ? (
               <>
-                <SectionLabel C={C}>INPUT · TAB SOURCE</SectionLabel>
+                <SectionLabel C={C}>PASTE A TAB</SectionLabel>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
                   {PRESETS.map((p) => (
                     <button key={p.label} onClick={() => applyPreset(p)} style={{ ...chip(C), borderColor: tab === p.tab ? C.amber : C.border, color: tab === p.tab ? C.amber : C.dim }}>{p.label}</button>
@@ -1477,7 +1544,7 @@ function TabDecoderProApp() {
                 </div>
                 <textarea value={tab} onChange={(e) => { setTab(e.target.value); setBlockIdx(0); }} spellCheck={false} className="tdp-scroll"
                   placeholder={"e|-0-|\nB|-1-|\nG|-0-|\nD|-2-|\nA|-3-|\nE|-x-|"}
-                  style={{ width: "100%", height: 150, resize: "vertical", background: C.bg, color: C.text, border: `1px solid ${C.border}`, borderRadius: 8, padding: 12, fontSize: 14, lineHeight: 1.5, fontFamily: MONO_FONT, outline: "none", boxSizing: "border-box" }} />
+                  style={{ width: "100%", height: 150, resize: "vertical", background: C.bg, color: C.text, border: `1px solid ${C.border}`, borderRadius: 12, padding: 12, fontSize: 14, lineHeight: 1.5, fontFamily: MONO_FONT, outline: "none", boxSizing: "border-box" }} />
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginTop: 14 }}>
                   <Control C={C} label="TUNING">
                     <div style={{ display: "flex", gap: 6 }}>
@@ -1499,9 +1566,9 @@ function TabDecoderProApp() {
                   </Control>
                   <Control C={C} label={`CHORD BLOCK · ${blocks.length} found`}>
                     <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                      <button disabled={blocks.length < 2} onClick={() => setBlockIdx((i) => Math.max(0, i - 1))} style={stepper(C)}>◀</button>
+                      <button disabled={blocks.length < 2} onClick={() => setBlockIdx((i) => Math.max(0, i - 1))} style={stepper(C)}><Ico n="left" /></button>
                       <div style={{ flex: 1, textAlign: "center", fontSize: 13 }}>{blocks.length ? `${safeIdx + 1} / ${blocks.length}` : "—"}</div>
-                      <button disabled={blocks.length < 2} onClick={() => setBlockIdx((i) => Math.min(blocks.length - 1, i + 1))} style={stepper(C)}>▶</button>
+                      <button disabled={blocks.length < 2} onClick={() => setBlockIdx((i) => Math.min(blocks.length - 1, i + 1))} style={stepper(C)}><Ico n="play" /></button>
                     </div>
                   </Control>
                 </div>
@@ -1509,7 +1576,7 @@ function TabDecoderProApp() {
                 <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                   {displayNotes.length === 0 && <span style={{ color: C.dim, fontSize: 13 }}>No fretted notes in this block.</span>}
                   {displayNotes.slice().reverse().map((nN, i) => (
-                    <div key={i} style={{ display: "flex", justifyContent: "space-between", fontSize: 13, background: C.bg, border: `1px solid ${C.border}`, borderRadius: 6, padding: "4px 10px" }}>
+                    <div key={i} style={{ display: "flex", justifyContent: "space-between", fontSize: 13, background: C.bg, border: `1px solid ${C.border}`, borderRadius: 8, padding: "4px 10px" }}>
                       <span style={{ color: C.dim }}>{nN.stringIndex !== undefined ? `str ${nN.stringIndex} · fret ${nN.fret}` : "note"}</span>
                       <span style={{ color: nN.midi === norm.bassMidi ? C.red : C.text }}>{nN.name}{nN.midi === norm.bassMidi ? "  ← bass" : ""} <span style={{ color: C.dim }}>· midi {nN.midi}</span></span>
                     </div>
@@ -1521,8 +1588,8 @@ function TabDecoderProApp() {
                 <SectionLabel C={C}>OPEN A TAB PDF · exported from Guitar Pro, MuseScore or alphaTab</SectionLabel>
                 <input ref={fileRef} type="file" accept="application/pdf" onChange={onFile} style={{ display: "none" }} />
                 <button onClick={() => fileRef.current && fileRef.current.click()} disabled={!pdfReady || pdfBusy}
-                  style={{ width: "100%", background: C.bg, border: `1px dashed ${C.border}`, color: pdfReady ? C.amber : C.dim, borderRadius: 10, padding: scoreView ? "8px 12px" : "22px 12px", fontSize: scoreView ? 12 : 14, cursor: pdfReady ? "pointer" : "default", fontFamily: UI_FONT }}>
-                  {!pdfReady ? "loading PDF.js…" : pdfBusy ? "parsing…" : scoreView ? "⬆  Open another tab PDF" : "⬆  Upload a tab PDF  (tap to choose)"}
+                  style={{ width: "100%", background: C.bg, border: `1px dashed ${C.border}`, color: pdfReady ? C.amber : C.dim, borderRadius: 12, padding: scoreView ? "8px 12px" : "22px 12px", fontSize: scoreView ? 12 : 14, cursor: pdfReady ? "pointer" : "default", fontFamily: UI_FONT }}>
+                  {!pdfReady ? "loading PDF.js…" : pdfBusy ? "parsing…" : scoreView ? <><Ico n="upload" />{"  Open another tab PDF"}</> : <><Ico n="upload" />{"  Upload a tab PDF  (tap to choose)"}</>}
                 </button>
                 <HowItWorks C={C} folded={!!scoreView}>
                   For digital tab PDFs (alphaTab / chord-sheet-maker-pro exports). Standard tuning &amp; 4/4 assumed. For exact meter &amp; tuning, use the MusicXML tab.
@@ -1548,8 +1615,8 @@ function TabDecoderProApp() {
                     Do NOT re-add an extension allowlist here — it breaks GP/Power Tab upload on iOS. */}
                 <input ref={xmlRef} type="file" onChange={onXml} style={{ display: "none" }} />
                 <button onClick={() => xmlRef.current && xmlRef.current.click()} disabled={xmlBusy}
-                  style={{ width: "100%", background: C.bg, border: `1px dashed ${C.border}`, color: C.amber, borderRadius: 10, padding: xmlScore || texDoc ? "8px 12px" : "22px 12px", fontSize: xmlScore || texDoc ? 12 : 14, cursor: xmlBusy ? "default" : "pointer", fontFamily: UI_FONT }}>
-                  {xmlBusy ? "parsing…" : xmlScore || texDoc ? "⬆  Open another file" : "⬆  Upload a MusicXML, Guitar Pro, Power Tab, MIDI, zip or AlphaTex file"}
+                  style={{ width: "100%", background: C.bg, border: `1px dashed ${C.border}`, color: C.amber, borderRadius: 12, padding: xmlScore || texDoc ? "8px 12px" : "22px 12px", fontSize: xmlScore || texDoc ? 12 : 14, cursor: xmlBusy ? "default" : "pointer", fontFamily: UI_FONT }}>
+                  {xmlBusy ? "parsing…" : xmlScore || texDoc ? <><Ico n="upload" />{"  Open another file"}</> : <><Ico n="upload" />{"  Upload a MusicXML, Guitar Pro, Power Tab, MIDI, zip or AlphaTex file"}</>}
                 </button>
                 {/* UX review #8: the explanation is for before a file is open; with a chart on screen it folds away */}
                 <HowItWorks C={C} folded={!!(xmlScore || texDoc)}>
@@ -1573,7 +1640,7 @@ function TabDecoderProApp() {
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginTop: 10, fontSize: TYPE.xs, color: C.dim }}>
                     <button onClick={() => { setLinkAsk((n) => n + 1); setMode("audio"); }}
                       title="have a recording of this song? link it to this score: the chords are read from the recording WITH the score as evidence, the bars follow the recording's tempo, and every place they disagree is listed"
-                      style={{ ...chip(C), padding: "4px 12px", borderColor: C.cyan, color: C.cyan }}>🎧 Link a recording →</button>
+                      style={{ ...chip(C), padding: "4px 12px", borderColor: C.cyan, color: C.cyan }}><Ico n="listen" /> Link a recording →</button>
                     <span>score + audio: the recording's timing, the score's harmony, the differences listed</span>
                   </div>
                 )}
@@ -1599,10 +1666,10 @@ function TabDecoderProApp() {
               full width and the reading appears where the finger is, not a screen below it. UX review #3 still holds:
               no chart ever shows the Manual tab's chord. */}
           {mode === "manual" && (
-          <section className="panel-rise" style={{ animationDelay: ".1s", background: C.panel, border: `1px solid ${C.border}`, borderRadius: 12, padding: 16 }}>
+          <section className="panel-rise" style={{ animationDelay: ".1s", background: C.panel, border: `1px solid ${C.border}`, borderRadius: 16, padding: 16 }}>
             <SectionLabel C={C}>LIVE READOUT</SectionLabel>
             <>
-            <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 10, padding: "22px 16px", textAlign: "center", marginBottom: 14 }}>
+            <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 12, padding: "22px 16px", textAlign: "center", marginBottom: 14 }}>
               <div key={symbol} className="chord-pop" style={{ fontFamily: "'Space Mono', monospace", fontWeight: 700, fontSize: 54, lineHeight: 1, color: C.chord }}>{symbol}</div>
               {result && result.isSlash && <div style={{ marginTop: 8, fontSize: TYPE.xs, letterSpacing: 2, color: C.red }}>SLASH CHORD · BASS ≠ ROOT</div>}
             </div>
@@ -1618,14 +1685,14 @@ function TabDecoderProApp() {
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: TYPE.xs, letterSpacing: 2, color: C.dim, marginBottom: 5 }}>
                 <span>CONFIDENCE</span><span style={{ color: confColor }}>{best ? `${Math.round(conf * 100)}%` : "—"}{best && best.missing > 0 ? ` · missing ${best.missing}` : ""}{best && best.extra > 0 ? ` · +${best.extra} extra` : ""}</span>
               </div>
-              <div style={{ height: 8, background: C.bg, borderRadius: 8, border: `1px solid ${C.border}`, overflow: "hidden" }}>
+              <div style={{ height: 8, background: C.bg, borderRadius: 12, border: `1px solid ${C.border}`, overflow: "hidden" }}>
                 <div style={{ width: `${conf * 100}%`, height: "100%", background: confColor, transition: "width .25s ease, background .25s ease" }} />
               </div>
             </div>
 
             {arb && arb.source === "classifier" && arb.secondOpinion && (
-              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginBottom: 16, padding: "8px 11px", background: "rgba(87,209,214,0.07)", border: `1px dashed ${C.cyan}`, borderRadius: 8, fontSize: 12 }}>
-                <span style={{ color: C.cyan, fontWeight: 600 }}>🤖 2nd opinion</span>
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginBottom: 16, padding: "8px 11px", background: "rgba(87,209,214,0.07)", border: `1px dashed ${C.cyan}`, borderRadius: 12, fontSize: 12 }}>
+                <span style={{ color: C.cyan, fontWeight: 600 }}><Ico n="check" /> 2nd opinion</span>
                 <span style={{ color: C.text, fontFamily: "'Space Mono', monospace", fontWeight: 700 }}>{names[arb.secondOpinion.root]}{arb.secondOpinion.quality.suffix}</span>
                 <span style={{ color: C.dim }}>· {Math.round(arb.secondOpinion.confidence * 100)}% model</span>
                 <span style={{ flexBasis: "100%", color: C.dim, fontSize: TYPE.xs, lineHeight: 1.4 }}>engine was unsure ({Math.round(conf * 100)}%); shown for reference — the chart keeps the engine's read.</span>
@@ -1642,7 +1709,7 @@ function TabDecoderProApp() {
                 <SectionLabel C={C} style={{ marginTop: 16 }}>COULD ALSO BE</SectionLabel>
                 <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                   {result.candidates.slice(1).map((c, i) => (
-                    <div key={i} style={{ display: "flex", justifyContent: "space-between", fontSize: 13, background: C.bg, border: `1px solid ${C.border}`, borderRadius: 6, padding: "5px 10px" }}>
+                    <div key={i} style={{ display: "flex", justifyContent: "space-between", fontSize: 13, background: C.bg, border: `1px solid ${C.border}`, borderRadius: 8, padding: "5px 10px" }}>
                       <span style={{ color: C.text }}>{names[c.root]}{c.quality.suffix}  <span style={{ color: C.dim }}>· {c.quality.name}</span></span>
                       <span style={{ color: C.dim }}>{Math.round(c.confidence * 100)}%</span>
                     </div>
@@ -1674,18 +1741,15 @@ function TabDecoderProApp() {
         </>}
 
         <footer className="no-print" style={{ position: "relative", marginTop: 18, fontSize: TYPE.xs, color: C.dim, lineHeight: 1.6 }}>
-          <details><summary style={{ cursor: "pointer" }}>About the engine</summary>
-          Engine: pure JS · masks derived via makeMask() · rotateRight() for root candidates · ranking score (−0.8·extra, −1.2·missing), Jaccard confidence ·
-          Path A: PDF.js text-position reconstruction (string / column / measure geometry) → same engine → one-chord-per-bar collapse.
-          </details>
+          <AboutFamily C={C} />
         </footer>
       </div>
       </div>
       {/* the bar (< 1024 px) / rail (≥ 1024 px): always on screen, so switching never means scrolling back up a chart */}
-      <nav className="tdp-nav no-print" aria-label="Main">
+      <nav className="tdp-nav bmp-nav no-print" aria-label="Main">
         {DESTINATIONS.map(([d, label]) => (
           <button key={d} data-dest={d} aria-current={dest === d ? "page" : undefined} onClick={() => go(d)}>
-            <span className="tdp-nav-icon"><NavIcon name={d} /></span>
+            <Ico n={d} size={22} />
             <span>{label}</span>
           </button>
         ))}
@@ -1708,20 +1772,20 @@ function OpenView({ C, mode, hasWork, songTitle, onPick, onContinue, onFile, msg
   const [over, setOver] = useState(false);
   const take = (files) => { const f = files && files[0]; if (f && onFile) onFile(f); };
   return (
-    <section className="panel-rise" aria-labelledby="tdp-open-h" style={{ background: C.panel, border: `1px solid ${C.border}`, borderRadius: 12, padding: 16 }}>
+    <section className="panel-rise" aria-labelledby="tdp-open-h" style={{ background: C.panel, border: `1px solid ${C.border}`, borderRadius: 16, padding: 16 }}>
       <h2 id="tdp-open-h" style={{ margin: "0 0 4px", fontSize: 18, fontWeight: 700 }}>Open</h2>
       <div style={{ fontSize: 13, color: C.dim, marginBottom: 14, lineHeight: 1.5 }}>Drop any file — the app works out what it is. Everything stays on this device.</div>
       <div data-drop-zone onDragOver={(e) => { e.preventDefault(); if (!over) setOver(true); }} onDragEnter={(e) => { e.preventDefault(); setOver(true); }}
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false); }} onDrop={(e) => { e.preventDefault(); setOver(false); take(e.dataTransfer && e.dataTransfer.files); }}
-        style={{ border: `2px dashed ${over ? C.amber : C.border}`, background: over ? `${C.amber}12` : C.bg, borderRadius: 14, padding: "26px 16px", textAlign: "center", marginBottom: 14, transition: "background .15s, border-color .15s" }}>
+        style={{ border: `2px dashed ${over ? C.amber : C.border}`, background: over ? `${C.amber}12` : C.bg, borderRadius: 16, padding: "26px 16px", textAlign: "center", marginBottom: 14, transition: "background .15s, border-color .15s" }}>
         <input ref={pick} type="file" data-open-input onChange={(e) => { take(e.target.files); e.target.value = ""; }} style={{ display: "none" }} />
         <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 10 }}>{over ? "Drop it" : "Drop a file here"}</div>
-        <button onClick={() => pick.current && pick.current.click()} style={{ ...toggle(C), flex: "none", padding: "10px 22px", ...activeToggle(C) }}>Choose a file</button>
+        <button onClick={() => pick.current && pick.current.click()} style={primary(C)}>Choose a file</button>
         <div style={{ fontSize: 12, color: C.dim, marginTop: 12, lineHeight: 1.5 }}>Guitar Pro · MusicXML · MIDI · Power Tab · a tab or lead-sheet PDF · a photo of a chart · a recording or video · tab or lyrics as text</div>
         <div role="status" aria-live="polite" data-open-msg style={{ minHeight: 18, marginTop: 10, fontSize: 13, color: msg && msg.tone === "error" ? C.red : C.cyan }}>{msg ? msg.text : ""}</div>
       </div>
       {ask && (
-        <div data-pdf-ask role="group" aria-label="How should this PDF be read?" style={{ border: `1.5px solid ${C.amber}`, borderRadius: 12, padding: "12px 14px", marginBottom: 14, background: `${C.amber}0d` }}>
+        <div data-pdf-ask role="group" aria-label="How should this PDF be read?" style={{ border: `1.5px solid ${C.amber}`, borderRadius: 16, padding: "12px 14px", marginBottom: 14, background: `${C.amber}0d` }}>
           <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>How should “{ask.file.name}” be read?</div>
           <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5, marginBottom: 10 }}>
             {ask.c && ask.c.ints >= 40 && ask.c.chords >= 6 ? `It has fret numbers (${ask.c.ints}) and chord symbols (${ask.c.chords}).` : "It doesn't look clearly like either."} Tab reads the chords from the fret numbers; chord symbols reads the printed names.
@@ -1740,18 +1804,21 @@ function OpenView({ C, mode, hasWork, songTitle, onPick, onContinue, onFile, msg
         </button>
       )}
       <div style={{ fontSize: 12, color: C.dim, letterSpacing: 1.5, textTransform: "uppercase", margin: "4px 0 8px" }}>Or choose what it is</div>
-      <div role="tablist" aria-label="Ways in" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 10 }}>
-        {WAYS_IN.map(([m, label, desc]) => {
+      {[["Ways in", WAYS_IN.slice(0, 4)], ["More ways in", WAYS_IN.slice(4)]].map(([group, ways], gi) => <React.Fragment key={group}>
+      {gi > 0 && <div style={{ fontSize: 12, color: C.dim, letterSpacing: 1.5, textTransform: "uppercase", margin: "16px 0 8px" }}>{group}</div>}
+      <div role="tablist" aria-label={group} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 10 }}>
+        {ways.map(([m, label, desc]) => {
           const on = hasWork && mode === m;
           return (
             <button key={m} role="tab" aria-selected={on} aria-label={label} aria-describedby={`tdp-way-${m}`} onClick={() => onPick(m)} data-way={m}
-              style={{ textAlign: "left", display: "flex", flexDirection: "column", gap: 4, padding: "14px 14px", borderRadius: 12, cursor: "pointer", background: C.bg, color: C.text, border: `1.5px solid ${on ? C.amber : C.border}`, textDecoration: "none" }}>
-              <span style={{ fontSize: 15, fontWeight: 700, color: on ? C.amber : C.text }}>{label}{on ? " · open" : ""}</span>
+              style={{ textAlign: "left", display: "flex", flexDirection: "column", gap: 4, padding: "14px 14px", borderRadius: 16, cursor: "pointer", background: C.bg, color: C.text, border: `1.5px solid ${on ? C.amber : C.border}`, textDecoration: "none" }}>
+              <span style={{ fontSize: 15, fontWeight: 700, color: on ? C.amber : C.text, display: "flex", alignItems: "center", gap: 8 }}><span style={{ color: C.amber, display: "inline-flex" }}><Ico n={WAY_ICON[m]} size={20} /></span>{label}{on ? " · open" : ""}</span>
               <span id={`tdp-way-${m}`} style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.45, fontWeight: 400 }}>{desc}</span>
             </button>
           );
         })}
       </div>
+      </React.Fragment>)}
     </section>
   );
 }
@@ -1766,10 +1833,10 @@ function SubTabs({ C, label, items, value, onPick }) {
 }
 function ChartEmpty({ C, onOpen }) {
   return (
-    <section data-chart-empty className="panel-rise" style={{ background: C.panel, border: `1px dashed ${C.border}`, borderRadius: 12, padding: "40px 16px", textAlign: "center" }}>
+    <section data-chart-empty className="panel-rise" style={{ background: C.panel, border: `1px dashed ${C.border}`, borderRadius: 16, padding: "40px 16px", textAlign: "center" }}>
       <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 6 }}>Nothing open yet</div>
       <div style={{ fontSize: 13, color: C.dim, marginBottom: 16 }}>Open a file, a recording or a photo of a chart, and it shows here.</div>
-      <button onClick={onOpen} style={{ ...toggle(C), flex: "none", padding: "10px 22px", ...activeToggle(C) }}>Open a file</button>
+      <button onClick={onOpen} style={primary(C)}>Open a file</button>
     </section>
   );
 }
@@ -2044,7 +2111,7 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
       : fmt === "music" ? scoreToMusicPrompt(tscore, opts).command
       // the SAME makeTex the Tab view draws — called here because the tabTex memo only runs while the
       // Tab view is open (exporting from Chart / Grid / Notes used to save an EMPTY .alphatex)
-      : fmt === "alphatex" ? ((t) => (t.error ? `⚠ ${t.error}` : t.text))(view === "tab" ? tabTex : makeTex())
+      : fmt === "alphatex" ? ((t) => (t.error ? `${t.error}` : t.text))(view === "tab" ? tabTex : makeTex())
       : scoreToChordPro(tscore, opts);
     setExp({ fmt, text }); setCopied(false); setDownloaded(false);
   };
@@ -2090,7 +2157,7 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
         v: 1,
         source: "tab-translator-pro",
         createdAt: new Date().toISOString(),
-        title: title || "Tab Decoder chart",
+        title: title || "Tab Translator chart",
         transposeSemitones: semis,
         enharmonic: useSharp ? "sharps" : "flats",
         formats,
@@ -2220,7 +2287,7 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
         </span>
         {view === "chart" && (
           <button aria-pressed={editMode} onClick={() => { setEditMode((m) => !m); setEditKey(""); }}
-            style={{ ...chip(C), padding: "3px 9px", borderColor: editMode ? C.green : C.border, color: editMode ? C.green : C.dim }}>{editMode ? "✓ Editing" : "✎ Edit"}</button>
+            style={{ ...chip(C), padding: "3px 9px", borderColor: editMode ? C.green : C.border, color: editMode ? C.green : C.dim }}>{editMode ? "✓ Editing" : <><Ico n="write" />{" Edit"}</>}</button>
         )}
         <span role="group" aria-label="Transpose" style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
           <button onClick={() => bump(-1)} aria-label="Transpose down" style={{ ...chip(C), padding: "3px 8px" }}>−</button>
@@ -2233,16 +2300,16 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
         </span>
         <span role="group" aria-label="Playback" style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
           <button onClick={togglePlay} title={playing ? "stop" : "play the chart"}
-            style={{ ...chip(C), padding: "3px 12px", borderColor: playing ? C.green : C.amber, color: playing ? C.green : C.amber, fontWeight: 600 }}>{playing ? "■ Stop" : "▶ Play"}</button>
+            style={{ ...chip(C), padding: "3px 12px", borderColor: playing ? C.green : C.amber, color: playing ? C.green : C.amber, fontWeight: 600 }}>{playing ? <><Ico n="stop" />{" Stop"}</> : <><Ico n="play" />{" Play"}</>}</button>
           <button onClick={() => bumpBpm(-5)} aria-label="Slower" style={{ ...chip(C), padding: "3px 8px" }}>−</button>
           <span style={{ fontSize: TYPE.xs, minWidth: 46, textAlign: "center", color: C.dim }} title={score.tempoMap ? "this chart follows the performance's tempo map; ♩= scales it" : undefined}>♩={score.tempoMap ? "~" : ""}{Math.round(bpm * 10) / 10}</span>
           <button onClick={() => bumpBpm(5)} aria-label="Faster" style={{ ...chip(C), padding: "3px 8px" }}>+</button>
         </span>
         <span style={{ marginLeft: "auto", display: "inline-flex", gap: 6 }}>
           <button aria-expanded={panel === "settings"} aria-controls="tdp-chart-settings" onClick={() => setPanel((p) => (p === "settings" ? null : "settings"))}
-            style={{ ...chip(C), padding: "3px 10px", borderColor: panel === "settings" ? C.amber : C.border, color: panel === "settings" || settingsChanged ? C.amber : C.dim }}>⚙ Settings{settingsChanged ? ` · ${settingsChanged}` : ""}</button>
+            style={{ ...chip(C), padding: "3px 10px", borderColor: panel === "settings" ? C.amber : C.border, color: panel === "settings" || settingsChanged ? C.amber : C.dim }}><Ico n="settings" /> Settings{settingsChanged ? ` · ${settingsChanged}` : ""}</button>
           <button aria-expanded={panel === "share"} aria-controls="tdp-chart-share" onClick={() => setPanel((p) => (p === "share" ? null : "share"))}
-            style={{ ...chip(C), padding: "3px 12px", borderColor: C.amber, color: panel === "share" ? C.bg : C.amber, background: panel === "share" ? C.amber : C.bg, fontWeight: 600 }}>⇪ Share</button>
+            style={{ ...chip(C), padding: "3px 12px", borderColor: C.amber, color: panel === "share" ? C.bg : C.amber, background: panel === "share" ? C.amber : C.bg, fontWeight: 600 }}><Ico n="share" /> Share</button>
         </span>
       </div>
 
@@ -2252,7 +2319,7 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
             <span style={{ fontSize: TYPE.xs, letterSpacing: 2, color: C.dim, minWidth: 110 }}>CHORD NAMES</span>
             <button aria-pressed={showRoman} onClick={() => { if (!showRoman) { setShowRoman(true); setNashville(false); } else if (!nashville) setNashville(true); else { setShowRoman(false); setNashville(false); } }} title={key ? `key of ${kName(key)} · tap again for Nashville numbers` : "key analysis"}
-              style={{ ...chip(C), padding: "3px 9px", borderColor: showRoman ? C.cyan : C.border, color: showRoman ? C.cyan : C.dim }}>{showRoman ? (nashville ? "1·5·6m" : "I·V·vi") : "I·V·vi"}</button>
+              style={{ ...chip(C), padding: "3px 9px", borderColor: showRoman ? C.amber : C.border, color: showRoman ? C.amber : C.dim }}>{showRoman ? (nashville ? "1·5·6m" : "I·V·vi") : "I·V·vi"}</button>
             <KeyPicker C={C} value={keyOv} onChange={setKeyOv} cands={keyCands} autoKey={autoKey} useSharp={useSharp} semis={keyShift} />
             {vocabPicker && <ChordVocabPicker C={C} value={vocab} onChange={setVocab} sixNine={sixNine} onSixNine={setSixNine} />}
             {useSharp && (
@@ -2266,7 +2333,7 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
           {Object.keys(overrides || {}).length > 0 && (
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
               <span style={{ fontSize: TYPE.xs, letterSpacing: 2, color: C.dim, minWidth: 110 }}>YOUR EDITS</span>
-              <span style={{ fontSize: TYPE.xs, color: C.green }}>✎ {Object.keys(overrides).length} chord{Object.keys(overrides).length === 1 ? "" : "s"} changed by hand</span>
+              <span style={{ fontSize: TYPE.xs, color: C.green }}><Ico n="write" /> {Object.keys(overrides).length} chord{Object.keys(overrides).length === 1 ? "" : "s"} changed by hand</span>
               <button onClick={() => { const before = overrides; setOverrides({}); showToast({ text: `Cleared ${Object.keys(before).length} chord edit${Object.keys(before).length === 1 ? "" : "s"} — back to the chords as read.`, action: { label: "Undo", fn: () => setOverrides(before) } }); }}
                 style={{ ...chip(C), padding: "3px 9px" }}>Clear all chord edits</button>
             </div>
@@ -2281,7 +2348,7 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
               {ARRANGEMENT_LEVELS.map((l) => <option key={l} value={l}>Level: {l[0].toUpperCase() + l.slice(1)}</option>)}
             </select>
             <select value={arrange} disabled={!!lvl} onChange={(e) => setArrange(e.target.value)} aria-label="Rhythm" title="stamp a strum/comping rhythm across each bar (exports as CSMPN/CSML slash-rhythm)"
-              style={{ ...chip(C), padding: "3px 9px", borderColor: arrange !== "off" ? C.cyan : C.border, color: arrange !== "off" ? C.cyan : C.dim, background: C.raised, cursor: "pointer" }}>
+              style={{ ...chip(C), padding: "3px 9px", borderColor: arrange !== "off" ? C.amber : C.border, color: arrange !== "off" ? C.amber : C.dim, background: C.raised, cursor: "pointer" }}>
               <option value="off">Arrange…</option>
               <option value="block">↳ Block (sustain)</option>
               <option value="quarters">↳ Quarters</option>
@@ -2294,9 +2361,9 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
             <span style={{ fontSize: TYPE.xs, letterSpacing: 2, color: C.dim, minWidth: 110 }}>PRACTICE</span>
             <button aria-pressed={practice} onClick={() => { stopPlay(); setPractice((v) => !v); }} title="loop bars, slow down without changing pitch, metronome, count-in, wait-for-me coach"
-              style={{ ...chip(C), padding: "4px 10px", borderColor: practice ? C.green : C.border, color: practice ? C.green : C.amber }}>🎯 Practice</button>
+              style={{ ...chip(C), padding: "4px 10px", borderColor: practice ? C.green : C.border, color: practice ? C.green : C.amber }}><Ico n="target" /> Practice</button>
             <label style={{ ...chip(C), padding: "4px 10px", cursor: "pointer", display: "inline-flex", alignItems: "center" }}>
-              🎵 Reference audio
+              <Ico n="perform" /> Reference audio
               <input type="file" onChange={attachRef} style={{ display: "none" }} />
             </label>
             <span style={{ fontSize: TYPE.xs, color: C.dim }}>play a recording with the chart following it</span>
@@ -2308,15 +2375,15 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
         <div id="tdp-chart-share" className="no-print" role="region" aria-label="Share"
           style={{ background: C.panel, border: `1px solid ${C.border}`, borderTop: "none", borderRadius: "0 0 10px 10px", padding: "10px 12px", display: "grid", gap: 10, maxHeight: "min(60vh, 560px)", overflowY: "auto", overscrollBehavior: "contain" }}>
           <button onClick={sendToPro} title="Open this chart in Chord Sheet Maker Pro (native CSMPN handoff)"
-            style={{ textAlign: "left", display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", borderRadius: 10, border: `1px solid ${sent ? C.green : C.amber}`, background: C.bg, color: C.text, cursor: "pointer", fontFamily: "inherit" }}>
-            <span aria-hidden style={{ fontSize: 18, color: sent ? C.green : C.amber }}>→</span>
+            style={{ textAlign: "left", display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", borderRadius: 12, border: "none", background: sent ? C.green : C.amber, color: C.bg, cursor: "pointer", fontFamily: "inherit" }}>
+            <span aria-hidden style={{ fontSize: 18 }}><Ico n="perform" /></span>
             <span style={{ display: "grid", gap: 2 }}>
-              <b style={{ fontSize: 13, color: sent ? C.green : C.amber }}>{sent ? "Opening Chord Sheet Maker Pro…" : "Open in Chord Sheet Maker Pro"}</b>
-              <span style={{ fontSize: TYPE.xs, color: C.dim }}>fake-book layout, slash rhythm, setlists — your edits, fingerings and rhythm go with it</span>
+              <b style={{ fontSize: TYPE.md }}>{sent ? "Opening Chord Sheet Maker Pro…" : "Open in Chord Sheet Maker Pro"}</b>
+              <span style={{ fontSize: TYPE.xs }}>fake-book layout, slash rhythm, setlists — your edits, fingerings and rhythm go with it</span>
             </span>
           </button>
           <button onClick={saveToHub} disabled={hubBusy} title="Add this chart to a song in Band Maverick Pro, for Stage Mode"
-            style={{ textAlign: "left", display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", borderRadius: 10, border: `1px solid ${C.border}`, background: C.bg, color: C.text, cursor: "pointer", fontFamily: "inherit" }}>
+            style={{ textAlign: "left", display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", borderRadius: 12, border: `1px solid ${C.border}`, background: C.bg, color: C.text, cursor: "pointer", fontFamily: "inherit" }}>
             <span aria-hidden style={{ fontSize: 18, color: C.cyan }}>↩</span>
             <span style={{ display: "grid", gap: 2 }}>
               <b style={{ fontSize: 13, color: C.text }}>{hubBusy ? "Saving to Band Maverick Pro…" : "Save to Band Maverick Pro"}</b>
@@ -2324,8 +2391,8 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
             </span>
           </button>
           <button onClick={sendToEditor} title="Edit this tab by hand in Chord Sheet Maker (Write): frets, lengths, techniques, bars"
-            style={{ textAlign: "left", display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", borderRadius: 10, border: `1px solid ${editSent ? C.green : C.border}`, background: C.bg, color: C.text, cursor: "pointer", fontFamily: "inherit" }}>
-            <span aria-hidden style={{ fontSize: 18, color: editSent ? C.green : C.cyan }}>✎</span>
+            style={{ textAlign: "left", display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", borderRadius: 12, border: `1px solid ${editSent ? C.green : C.border}`, background: C.bg, color: C.text, cursor: "pointer", fontFamily: "inherit" }}>
+            <span aria-hidden style={{ fontSize: 18, color: editSent ? C.green : C.cyan }}><Ico n="write" /></span>
             <span style={{ display: "grid", gap: 2 }}>
               <b style={{ fontSize: 13, color: editSent ? C.green : C.text }}>{editSent ? "Opening Chord Sheet Maker…" : "Edit in Chord Sheet Maker"}</b>
               <span style={{ fontSize: TYPE.xs, color: C.dim }}>fix the tab by hand — this part as the Tab view shows it, with its strings and techniques</span>
@@ -2333,7 +2400,7 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
           </button>
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
             <button onClick={doPrint} title="print this view, or save it as a PDF (iOS: share sheet → Save as PDF): header, the chords used as diagrams, the chart / grid / lyrics / tab"
-              style={{ ...chip(C), padding: "4px 12px", borderColor: printing ? C.green : C.border, color: printing ? C.green : C.text }}>🖨 Print / PDF</button>
+              style={{ ...chip(C), padding: "4px 12px", borderColor: printing ? C.green : C.border, color: printing ? C.green : C.text }}><Ico n="print" /> Print / PDF</button>
             <select value={paper} onChange={(e) => setPaper(e.target.value)} aria-label="Paper size" style={{ ...chip(C), padding: "3px 6px", background: C.raised, color: C.dim }}>
               <option value="a4">A4</option><option value="letter">Letter</option>
             </select>
@@ -2348,7 +2415,7 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
                   <span style={{ fontSize: 13 }}>{head}</span>
                   <span style={{ fontSize: TYPE.xs, color: C.dim }}>{desc}</span>
                 </span>
-                <span style={{ fontSize: TYPE.xs, color: exp && exp.fmt === f ? C.cyan : C.dim, border: `1px solid ${exp && exp.fmt === f ? C.cyan : C.border}`, borderRadius: 6, padding: "2px 7px", whiteSpace: "nowrap" }}>{lbl}</span>
+                <span style={{ fontSize: TYPE.xs, color: exp && exp.fmt === f ? C.amber : C.dim, border: `1px solid ${exp && exp.fmt === f ? C.amber : C.border}`, borderRadius: 8, padding: "2px 7px", whiteSpace: "nowrap" }}>{lbl}</span>
               </button>
             ));
             return g.advanced
@@ -2363,9 +2430,9 @@ function ChartPanel({ score: rawScore, title, meta, C, useSharp, overrides, setO
         <div className="no-print" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginBottom: 10, fontSize: TYPE.xs, color: C.dim }}>
           {refName && <>
             <button onClick={toggleRef} title="play the recording with the chart highlighting in sync"
-              style={{ ...chip(C), padding: "4px 12px", borderColor: refPlaying ? C.green : C.border, color: refPlaying ? C.green : C.amber }}>{refPlaying ? "■ Stop audio" : "▶ Play with chart"}</button>
+              style={{ ...chip(C), padding: "4px 12px", borderColor: refPlaying ? C.green : C.border, color: refPlaying ? C.green : C.amber }}>{refPlaying ? <><Ico n="stop" />{" Stop audio"}</> : <><Ico n="play" />{" Play with chart"}</>}</button>
             <button onClick={autoAlign} disabled={aligning} title="automatically align the recording to the chart (DTW) — no ♩= needed"
-              style={{ ...chip(C), padding: "4px 12px", borderColor: alignSegs ? C.green : C.border, color: aligning ? C.dim : alignSegs ? C.green : C.cyan }}>{aligning ? "aligning…" : alignSegs ? "🎯 auto-synced ✓" : "🎯 Auto-align"}</button>
+              style={{ ...chip(C), padding: "4px 12px", borderColor: alignSegs ? C.green : C.border, color: aligning ? C.dim : alignSegs ? C.green : C.cyan }}>{aligning ? "aligning…" : alignSegs ? <><Ico n="target" />{" auto-synced ✓"}</> : <><Ico n="target" />{" Auto-align"}</>}</button>
             <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 160 }}>{refName}</span>
             <span style={{ color: C.dim }}>{alignSegs ? "· following the recording" : "· Auto-align, or nudge ♩="}</span>
           </>}
@@ -2461,7 +2528,7 @@ function JobCancel({ C, model, stall, label = "this job", verb = "Cancel" }) {
   const can = model && typeof model.cancel === "function";
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginLeft: 8 }}>
-      {can && <button onClick={() => { try { model.cancel(); } catch (_) { /* already finished */ } }} style={{ font: "inherit", fontSize: TYPE.xs, padding: "2px 9px", borderRadius: 6, border: `1px solid ${C.red}`, background: "transparent", color: C.red, cursor: "pointer" }}>✕ {verb}</button>}
+      {can && <button onClick={() => { try { model.cancel(); } catch (_) { /* already finished */ } }} style={{ font: "inherit", fontSize: TYPE.xs, padding: "2px 9px", borderRadius: 8, border: `1px solid ${C.red}`, background: "transparent", color: C.red, cursor: "pointer" }}><Ico n="close" /> {verb}</button>}
       {stall > 0 && <span style={{ fontSize: TYPE.xs, color: C.amber }}>No progress for {Math.round(stall / 60)} min — {label} may have stalled (a phone pauses work when the screen locks). Cancel and try a shorter section, or keep waiting.</span>}
     </span>
   );
@@ -2598,20 +2665,20 @@ function LibraryPanel({ C, onOpen, currentId, onDeleted }) {
   const fmtDate = (t) => { try { return new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" }); } catch (_) { return ""; } };
   const ch = (on, col) => ({ ...chip(C), padding: "3px 9px", borderColor: on ? col || C.amber : C.border, color: on ? col || C.amber : C.dim });
   return (
-    <section className="panel-rise" style={{ background: C.panel, border: `1px solid ${C.border}`, borderRadius: 12, padding: 16 }}>
+    <section className="panel-rise" style={{ background: C.panel, border: `1px solid ${C.border}`, borderRadius: 16, padding: 16 }}>
       <SectionLabel C={C}>LIBRARY · every chart you open is kept on this device</SectionLabel>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginBottom: 10 }}>
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="search title, artist, key, tag…" aria-label="search"
-          style={{ flex: "1 1 180px", minWidth: 0, background: C.bg, color: C.text, border: `1px solid ${C.border}`, borderRadius: 8, padding: "6px 10px", fontSize: 12, fontFamily: "inherit" }} />
+          style={{ flex: "1 1 180px", minWidth: 0, background: C.bg, color: C.text, border: `1px solid ${C.border}`, borderRadius: 12, padding: "6px 10px", fontSize: 12, fontFamily: "inherit" }} />
         <select value={sort} onChange={(e) => setSort(e.target.value)} style={{ ...chip(C), padding: "4px 6px", background: C.raised, color: C.dim }}>
           <option value="updated">recent</option><option value="title">title</option><option value="key">key</option><option value="bpm">tempo</option><option value="created">added</option>
         </select>
-        <button onClick={() => bundleRef.current && bundleRef.current.click()} style={ch(false)}>⬆ Import bundle</button>
+        <button onClick={() => bundleRef.current && bundleRef.current.click()} style={ch(false)}><Ico n="upload" /> Import bundle</button>
         <input ref={bundleRef} type="file" onChange={importBundle} style={{ display: "none" }} />
       </div>
       {tags.length > 0 && <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginBottom: 10 }}>
         <button onClick={() => setTag("")} aria-pressed={!!(!tag)} style={ch(!tag)}>all</button>
-        {tags.map((t) => <button key={t.tag} onClick={() => setTag(tag === t.tag ? "" : t.tag)} aria-pressed={!!(tag === t.tag)} style={ch(tag === t.tag, C.cyan)}>#{t.tag} {t.count}</button>)}
+        {tags.map((t) => <button key={t.tag} onClick={() => setTag(tag === t.tag ? "" : t.tag)} aria-pressed={!!(tag === t.tag)} style={ch(tag === t.tag, C.amber)}>#{t.tag} {t.count}</button>)}
       </div>}
       {msg && <div style={{ fontSize: TYPE.xs, color: C.cyan, marginBottom: 8 }}>{msg}</div>}
       {recs === null ? <div style={{ fontSize: 12, color: C.dim }}>loading…</div> : !recs.length ? (
@@ -2619,7 +2686,7 @@ function LibraryPanel({ C, onOpen, currentId, onDeleted }) {
       ) : (
         <div style={{ display: "grid", gap: 8 }}>
           {list.filter((r) => !gone.has(r.id)).map((r) => (
-            <div key={r.id} style={{ border: `1px solid ${r.id === currentId ? C.amber : C.border}`, borderRadius: 10, padding: "8px 10px", background: C.bg }}>
+            <div key={r.id} style={{ border: `1px solid ${r.id === currentId ? C.amber : C.border}`, borderRadius: 12, padding: "8px 10px", background: C.bg }}>
               <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: 8 }}>
                 <b style={{ color: C.text, fontSize: 13, cursor: "pointer" }} onClick={() => onOpen(r)}>{r.title}</b>
                 {r.artist && <span style={{ fontSize: TYPE.xs, color: C.dim }}>{r.artist}</span>}
@@ -2630,7 +2697,7 @@ function LibraryPanel({ C, onOpen, currentId, onDeleted }) {
                 <button onClick={() => rename(r)} style={ch(false)}>rename</button>
                 <button onClick={() => editTags(r)} style={ch(false)}>#tags{r.tags.length ? `: ${r.tags.join(" ")}` : ""}</button>
                 <button onClick={() => dup(r)} style={ch(false)}>duplicate</button>
-                <button onClick={() => bundle(r)} title="the file + its edits as one .ttp.zip — share it or move it to another device" style={ch(false)}>⬇ bundle</button>
+                <button onClick={() => bundle(r)} title="the file + its edits as one .ttp.zip — share it or move it to another device" style={ch(false)}><Ico n="download" /> bundle</button>
                 {sets.length > 0 && <select value="" onChange={(e) => e.target.value && addTo(e.target.value, r)} style={{ ...chip(C), padding: "3px 6px", background: C.raised, color: C.dim }}>
                   <option value="">+ setlist…</option>{sets.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </select>}
@@ -2649,11 +2716,11 @@ function LibraryPanel({ C, onOpen, currentId, onDeleted }) {
         </div>
         {ask && ask.kind === "setlist" && <InlineField C={C} label="Setlist name" initial={ask.value} saveLabel="Create" onSave={saveAsk} onCancel={() => setAsk(null)} />}
         {sets.filter((s) => !gone.has(s.id)).map((s) => (
-          <div key={s.id} style={{ border: `1px solid ${C.border}`, borderRadius: 10, padding: "8px 10px", marginBottom: 8, background: C.bg }}>
+          <div key={s.id} style={{ border: `1px solid ${C.border}`, borderRadius: 12, padding: "8px 10px", marginBottom: 8, background: C.bg }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <b style={{ color: C.text, fontSize: 13 }}>{s.name}</b><span style={{ fontSize: TYPE.xs, color: C.dim }}>{s.items.length} songs</span>
-              <button onClick={() => s.items.length && onOpen(byId.get(s.items[0].projectId), { setlist: s, index: 0 })} disabled={!s.items.length} style={{ ...ch(true, C.green), marginLeft: "auto" }}>▶ Play set</button>
-              <button aria-label={`Delete the setlist ${s.name}`} onClick={() => delSet(s)} style={{ ...ch(false), color: C.red }}>✕</button>
+              <button onClick={() => s.items.length && onOpen(byId.get(s.items[0].projectId), { setlist: s, index: 0 })} disabled={!s.items.length} style={{ ...ch(true, C.green), marginLeft: "auto" }}><Ico n="play" /> Play set</button>
+              <button aria-label={`Delete the setlist ${s.name}`} onClick={() => delSet(s)} style={{ ...ch(false), color: C.red }}><Ico n="close" /></button>
             </div>
             {s.items.map((it, i) => { const r = byId.get(it.projectId); return (
               <div key={i} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5, marginTop: 6, fontSize: TYPE.xs, color: C.dim }}>
@@ -2669,12 +2736,12 @@ function LibraryPanel({ C, onOpen, currentId, onDeleted }) {
                 <button onClick={() => upd(setlistUpdateItem(s, i, { capo: it.capo + 1 }))} style={ch(false)}>+</button>
                 <button onClick={() => upd(setlistMove(s, i, i - 1))} disabled={!i} style={ch(false)}>▲</button>
                 <button onClick={() => upd(setlistMove(s, i, i + 1))} disabled={i === s.items.length - 1} style={ch(false)}>▼</button>
-                <button onClick={() => upd(setlistRemove(s, i))} style={{ ...ch(false), color: C.red }}>✕</button>
+                <button onClick={() => upd(setlistRemove(s, i))} style={{ ...ch(false), color: C.red }}><Ico n="close" /></button>
               </div>); })}
           </div>
         ))}
       </div>
-      <div style={{ fontSize: TYPE.xs, color: C.dim, marginTop: 10, lineHeight: 1.5 }}>Stored on this device only (IndexedDB + OPFS). A bundle (.ttp.zip) carries a project — its file and every edit — to another device.</div>
+      <div style={{ fontSize: TYPE.xs, color: C.dim, marginTop: 10, lineHeight: 1.5 }}>Everything stays on this device. A bundle (.ttp.zip) carries a project — its file and every edit — to another device.</div>
     </section>
   );
 }
@@ -2813,44 +2880,44 @@ function LyricsSheetView({ C, score, title, overrides, playKey, getAudio, getBuf
   return (
     <div>
       <div className="no-print" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginBottom: 8, fontSize: TYPE.xs, color: C.dim }}>
-        <button onClick={() => setEditing((v) => !v)} aria-pressed={!!(editing)} style={ch(editing, C.green)}>{editing ? "✓ Done" : "✎ Lyrics text"}</button>
-        <button onClick={() => fileRef.current && fileRef.current.click()} style={ch(false)}>⬆ Load lyrics</button>
+        <button onClick={() => setEditing((v) => !v)} aria-pressed={!!(editing)} style={ch(editing, C.green)}>{editing ? "✓ Done" : <><Ico n="write" />{" Lyrics text"}</>}</button>
+        <button onClick={() => fileRef.current && fileRef.current.click()} style={ch(false)}><Ico n="upload" /> Load lyrics</button>
         <input ref={fileRef} type="file" onChange={onFile} style={{ display: "none" }} />
         {last && !text && <button onClick={() => setText(last)} style={ch(false)} title="the sheet you last imported in the Lyrics tab">use Lyrics tab sheet</button>}
         {scoreLyrics && scoreLyrics.map && scoreLyrics.map.lines.length > 0 && (
-          <button onClick={useScoreLyrics} aria-pressed={!!(map && map.source === "score")} style={ch(map && map.source === "score", C.green)} title={scoreLyrics.tip || "the lyrics written in the score file, every syllable timed"}>📄 {scoreLyrics.label || "Lyrics from the score"}</button>
+          <button onClick={useScoreLyrics} aria-pressed={!!(map && map.source === "score")} style={ch(map && map.source === "score", C.green)} title={scoreLyrics.tip || "the lyrics written in the score file, every syllable timed"}><Ico n="page" /> {scoreLyrics.label || "Lyrics from the score"}</button>
         )}
-        <button onClick={align} disabled={!parsed || busy} style={{ ...ch(!!map && map.source !== "score", C.cyan), opacity: parsed ? 1 : 0.4 }}>{busy ? "aligning…" : `🎯 Auto-align${audio ? " to the vocal" : " to the bars"}`}</button>
+        <button onClick={align} disabled={!parsed || busy} style={{ ...ch(!!map && map.source !== "score", C.amber), opacity: parsed ? 1 : 0.4 }}>{busy ? "aligning…" : <><Ico n="target" />{` Auto-align${audio ? " to the vocal" : " to the bars"}`}</>}</button>
         {map && <span>{map.lines.length} lines · {map.source === "score" ? `${map.syllableCount || ""} syllables timed from the score${map.refined ? ` · ${map.refined} on sung onsets` : ""}` : map.source === "vocal" ? "from the recording" : "spread over the bars"}{map.source === "score" ? "" : ` · ${Math.round(map.confidence * 100)}% sure`}</span>}
         {stale && <span style={{ color: C.amber }}>· the text changed — align again</span>}
       </div>
       {editing && (
         <textarea value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} className="tdp-scroll" placeholder={"[Verse 1]\nPaste the lyrics (chords-over-lyrics or ChordPro — the chords are stripped; the chart's chords are placed back over the words)."}
-          style={{ width: "100%", height: 160, resize: "vertical", boxSizing: "border-box", background: C.bg, color: C.text, border: `1px solid ${C.border}`, borderRadius: 8, padding: 10, fontSize: 12, lineHeight: 1.5, fontFamily: MONO_FONT, outline: "none", marginBottom: 8 }} />
+          style={{ width: "100%", height: 160, resize: "vertical", boxSizing: "border-box", background: C.bg, color: C.text, border: `1px solid ${C.border}`, borderRadius: 12, padding: 10, fontSize: 12, lineHeight: 1.5, fontFamily: MONO_FONT, outline: "none", marginBottom: 8 }} />
       )}
       {map && (
         <div className="no-print" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginBottom: 8, fontSize: TYPE.xs, color: C.dim }}>
           {sel >= 0 && <>
             <span>line {sel + 1}:</span>
-            <button onClick={() => nudge(-1)} style={ch(false)} title="start a beat earlier">◀ beat</button>
-            <button onClick={() => nudge(1)} style={ch(false)} title="start a beat later">beat ▶</button>
-            {getBuffer && getBuffer() && <button onClick={() => playFrom(map.lines[sel].startSec - 0.4)} style={ch(false)}>▶ from here</button>}
+            <button onClick={() => nudge(-1)} style={ch(false)} title="start a beat earlier"><Ico n="left" /> beat</button>
+            <button onClick={() => nudge(1)} style={ch(false)} title="start a beat later">beat <Ico n="right" /></button>
+            {getBuffer && getBuffer() && <button onClick={() => playFrom(map.lines[sel].startSec - 0.4)} style={ch(false)}><Ico n="play" /> from here</button>}
           </>}
-          {pos != null && <button onClick={stopPlay} style={ch(true, C.green)}>■ Stop</button>}
+          {pos != null && <button onClick={stopPlay} style={ch(true, C.green)}><Ico n="stop" /> Stop</button>}
           <span style={{ marginLeft: "auto", display: "inline-flex", flexWrap: "wrap", gap: 4 }}>
-            <button onClick={() => _saveText(`${base}.lrc`, lyricsToLRC(map, { title: parsed && parsed.title || title, artist: parsed && parsed.subtitle }))} style={ch(false)}>⬇ LRC</button>
-            {map.lines.some((l) => l.words) && <button onClick={() => _saveText(`${base}.word.lrc`, lyricsToLRC(map, { title: parsed && parsed.title || title, artist: parsed && parsed.subtitle, words: true }))} style={ch(false)} title="enhanced LRC: a time stamp before every syllable (karaoke players)">⬇ LRC (word-timed)</button>}
-            <button onClick={() => _saveText(`${base}.chordpro`, scoreToChordProWithLyrics(score, map, opts))} style={ch(false)}>⬇ ChordPro + lyrics</button>
-            <button onClick={() => _saveText(`${base}.txt`, scoreToLyricsSheet(score, map, opts))} style={ch(false)}>⬇ Sheet .txt</button>
+            <button onClick={() => _saveText(`${base}.lrc`, lyricsToLRC(map, { title: parsed && parsed.title || title, artist: parsed && parsed.subtitle }))} style={ch(false)}><Ico n="download" /> LRC</button>
+            {map.lines.some((l) => l.words) && <button onClick={() => _saveText(`${base}.word.lrc`, lyricsToLRC(map, { title: parsed && parsed.title || title, artist: parsed && parsed.subtitle, words: true }))} style={ch(false)} title="enhanced LRC: a time stamp before every syllable (karaoke players)"><Ico n="download" /> LRC (word-timed)</button>}
+            <button onClick={() => _saveText(`${base}.chordpro`, scoreToChordProWithLyrics(score, map, opts))} style={ch(false)}><Ico n="download" /> ChordPro + lyrics</button>
+            <button onClick={() => _saveText(`${base}.txt`, scoreToLyricsSheet(score, map, opts))} style={ch(false)}><Ico n="download" /> Sheet .txt</button>
             <button onClick={() => { try { navigator.clipboard.writeText(scoreToLyricsSheet(score, map, opts)); } catch (_) {} }} style={ch(false)}>⧉ Copy sheet</button>
-            <button onClick={sendToPerform} style={ch(sent, C.green)} title="Chord Sheet Maker Pro's Perform Lyrics stage view, with the line timing">{sent ? "opening Pro ✓" : "🎤 Perform on CSMP"}</button>
+            <button onClick={sendToPerform} style={ch(sent, C.green)} title="Chord Sheet Maker Pro's Perform Lyrics stage view, with the line timing">{sent ? "opening Pro ✓" : <><Ico n="mic" />{" Perform on CSMP"}</>}</button>
           </span>
         </div>
       )}
       {err && <div style={{ color: C.red, fontSize: 12, marginBottom: 6 }}>{err}</div>}
-      {!map && !editing && <div style={{ fontSize: 12, color: C.dim, padding: 10 }}>Add lyrics, then 🎯 Auto-align.</div>}
+      {!map && !editing && <div style={{ fontSize: 12, color: C.dim, padding: 10 }}>Add lyrics, then <Ico n="target" /> Auto-align.</div>}
       {map && (
-        <div className="tdp-scroll" style={{ maxHeight: 520, overflow: "auto", background: C.bg, border: `1px solid ${C.border}`, borderRadius: 8, padding: "10px 12px" }}>
+        <div className="tdp-scroll" style={{ maxHeight: 520, overflow: "auto", background: C.bg, border: `1px solid ${C.border}`, borderRadius: 12, padding: "10px 12px" }}>
           {rows.map((r, i) => {
             if (r.type === "blank") return <div key={i} style={{ height: 10 }} />;
             if (r.type === "title") return <div key={i} style={{ fontSize: 15, fontWeight: 600, color: C.text }}>{r.text}</div>;
@@ -2859,7 +2926,7 @@ function LyricsSheetView({ C, score, title, overrides, playKey, getAudio, getBuf
             const l = map.lines[r.index], on = r.index === cur, picked = r.index === sel;
             return (
               <div key={i} ref={on ? curRef : null} onClick={() => setSel(r.index)} title={`${l.startSec.toFixed(2)} s${l.startBar ? ` · bar ${l.startBar} beat ${l.startBeat}` : ""} · ${Math.round(l.confidence * 100)}% sure`}
-                style={{ cursor: "pointer", borderLeft: `3px solid ${on ? C.green : picked ? C.amber : "transparent"}`, background: on ? "rgba(152,195,121,0.10)" : picked ? "rgba(255,107,53,0.08)" : "transparent", padding: "1px 0 1px 6px", borderRadius: 3, overflowX: "auto" }}>
+                style={{ cursor: "pointer", borderLeft: `3px solid ${on ? C.green : picked ? C.amber : "transparent"}`, background: on ? "rgba(152,195,121,0.10)" : picked ? "rgba(255,111,26,0.08)" : "transparent", padding: "1px 0 1px 6px", borderRadius: 3, overflowX: "auto" }}>
                 {r.chordLine && <div style={{ ...mono, color: C.chord, fontWeight: 700 }}>{r.chordLine}</div>}
                 {on && l.words && playT != null && r.text === l.text ? (() => {
                   // the syllable being sung, lit (syllable-timed lines only, while playing)
@@ -2873,7 +2940,7 @@ function LyricsSheetView({ C, score, title, overrides, playKey, getAudio, getBuf
         </div>
       )}
       <div style={{ fontSize: TYPE.xs, color: C.dim, marginTop: 6, lineHeight: 1.5 }}>
-        {map && map.source === "score" ? <>Every syllable is timed from the score's lyrics{scoreLyrics && scoreLyrics.linked ? " on the recording's clock (the link)" : " at the score's tempo"}; the chords sit over the syllable sung at each change. </> : null}Auto-align is line-level (words aren't timed individually). With a recording, lines snap to where singing starts; best on an isolated vocal stem (Audio mode → 🎤 Isolate vocals, or a split vocals stem). Lines marked ≈ are guesses — tap one and nudge it a beat.
+        {map && map.source === "score" ? <>Every syllable is timed from the score's lyrics{scoreLyrics && scoreLyrics.linked ? " on the recording's clock (the link)" : " at the score's tempo"}; the chords sit over the syllable sung at each change. </> : null}Auto-align is line-level (words aren't timed individually). With a recording, lines snap to where singing starts; best on an isolated vocal stem (Audio mode → <Ico n="mic" /> Isolate vocals, or a split vocals stem). Lines marked ≈ are guesses — tap one and nudge it a beat.
       </div>
     </div>
   );
@@ -3001,7 +3068,7 @@ function PracticePlayer({ C, score, getBuffer, bpm, onPlayKey }) {
   const step = (set, v, d) => set(nums[Math.max(0, Math.min(nums.length - 1, nums.indexOf(v) + d))]);
   const ch = (on, col) => ({ ...chip(C), padding: "3px 9px", borderColor: on ? col || C.amber : C.border, color: on ? col || C.amber : C.dim });
   return (
-    <div className="no-print" style={{ border: `1px solid ${C.border}`, borderRadius: 10, padding: 10, marginBottom: 10, background: C.bg, fontSize: TYPE.xs, color: C.dim }}>
+    <div className="no-print" style={{ border: `1px solid ${C.border}`, borderRadius: 12, padding: 10, marginBottom: 10, background: C.bg, fontSize: TYPE.xs, color: C.dim }}>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginBottom: 8 }}>
         <span style={{ letterSpacing: 2, fontSize: TYPE.xs }}>PRACTICE</span>
         <span>bars</span>
@@ -3011,8 +3078,8 @@ function PracticePlayer({ C, score, getBuffer, bpm, onPlayKey }) {
         <button onClick={() => setLoopOn((v) => !v)} aria-pressed={!!(loopOn)} style={ch(loopOn, C.green)}>{loopOn ? "⟲ loop" : "→ once"}</button>
         {region && <span>{(region.endSec - region.startSec).toFixed(1)} s</span>}
         {hasRec && <span style={{ display: "inline-flex", gap: 3 }}>
-          <button onClick={() => setSrc("rec")} aria-pressed={!!(src === "rec")} style={ch(src === "rec", C.cyan)}>recording</button>
-          <button onClick={() => setSrc("synth")} aria-pressed={!!(src === "synth")} style={ch(src === "synth", C.cyan)}>chart synth</button>
+          <button onClick={() => setSrc("rec")} aria-pressed={!!(src === "rec")} style={ch(src === "rec", C.amber)}>recording</button>
+          <button onClick={() => setSrc("synth")} aria-pressed={!!(src === "synth")} style={ch(src === "synth", C.amber)}>chart synth</button>
         </span>}
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginBottom: 8 }}>
@@ -3029,9 +3096,9 @@ function PracticePlayer({ C, score, getBuffer, bpm, onPlayKey }) {
         {[0, 1, 2].map((n) => <button key={n} onClick={() => setCountIn(n)} aria-pressed={!!(countIn === n)} style={ch(countIn === n)}>{n ? `${n} bar${n > 1 ? "s" : ""}` : "off"}</button>)}
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-        <button onClick={play} style={{ ...ch(playing, C.green), padding: "5px 14px", fontSize: 12, color: playing ? C.green : C.amber }}>{playing ? "■ Stop" : "▶ Practice"}</button>
-        <button onClick={() => { stop(); setWait((w) => !w); }} aria-pressed={!!(wait)} style={ch(wait, C.cyan)} title="the player waits at each note/chord until the microphone hears it">🎯 Wait for me</button>
-        <button onClick={downloadClicks} style={ch(false)} title={useRec ? "clicks on the recording's tracked beats, from 0:00 — drop it under the recording in a DAW" : "clicks for the whole chart at the chart tempo"}>⬇ Click track (WAV)</button>
+        <button onClick={play} style={{ ...ch(playing, C.green), padding: "5px 14px", fontSize: 12, color: playing ? C.green : C.amber }}>{playing ? <><Ico n="stop" />{" Stop"}</> : <><Ico n="play" />{" Practice"}</>}</button>
+        <button onClick={() => { stop(); setWait((w) => !w); }} aria-pressed={!!(wait)} style={ch(wait, C.amber)} title="the player waits at each note/chord until the microphone hears it"><Ico n="target" /> Wait for me</button>
+        <button onClick={downloadClicks} style={ch(false)} title={useRec ? "clicks on the recording's tracked beats, from 0:00 — drop it under the recording in a DAW" : "clicks for the whole chart at the chart tempo"}><Ico n="download" /> Click track (WAV)</button>
         {status && <span style={{ color: C.cyan }}>{status}</span>}
       </div>
       {wait && region && <WaitForMe C={C} targets={practiceTargets(score, region, useRec ? score.tempo : bpm)} onTarget={onPlayKey} transpose={pitch} />}
@@ -3101,7 +3168,7 @@ function WaitForMe({ C, targets, onTarget, transpose = 0 }) {
   const avg = times.length ? times.reduce((p, q) => p + q, 0) / times.length : 0;
   void names;
   return (
-    <div style={{ marginTop: 8, padding: 10, border: `1px dashed ${C.cyan}`, borderRadius: 8 }}>
+    <div style={{ marginTop: 8, padding: 10, border: `1px dashed ${C.cyan}`, borderRadius: 12 }}>
       {!tg.length ? <span>No notes in these bars.</span> : done ? (
         <span style={{ color: C.green }}>✓ All {tg.length} targets · average {avg.toFixed(2)} s each · slowest {Math.max(...times).toFixed(2)} s</span>
       ) : (
@@ -3111,7 +3178,7 @@ function WaitForMe({ C, targets, onTarget, transpose = 0 }) {
           {tg[idx + 1] && <span>then {label(tg[idx + 1])}</span>}
           <span>{idx + 1}/{tg.length}</span>
           {listening && <span style={{ color: C.cyan }}>heard: {heard || "…"}</span>}
-          <button onClick={listening ? stop : start} style={{ ...chip(C), padding: "4px 12px", borderColor: listening ? C.green : C.border, color: listening ? C.green : C.amber }}>{listening ? "■ Stop" : "🎤 Start"}</button>
+          <button onClick={listening ? stop : start} style={{ ...chip(C), padding: "4px 12px", borderColor: listening ? C.green : C.border, color: listening ? C.green : C.amber }}>{listening ? <><Ico n="stop" />{" Stop"}</> : <><Ico n="mic" />{" Start"}</>}</button>
           {!listening && idx > 0 && <button onClick={() => { setIdx(0); setTimes([]); }} style={{ ...chip(C), padding: "4px 10px" }}>restart</button>}
         </div>
       )}
@@ -3183,27 +3250,27 @@ function LiveChords({ C, useSharp }) {
   }, [out, trainer, target]); // eslint-disable-line
   const sym = out && out.symbol ? shape(out.symbol) : null;
   return (
-    <section className="panel-rise" style={{ position: "relative", background: C.panel, border: `1px solid ${C.border}`, borderRadius: 12, padding: 20, maxWidth: 640, margin: "0 auto" }}>
-      <SectionLabel C={C}>LIVE CHORDS · microphone → chord, with hysteresis</SectionLabel>
+    <section className="panel-rise" style={{ position: "relative", background: C.panel, border: `1px solid ${C.border}`, borderRadius: 16, padding: 20, maxWidth: 640, margin: "0 auto" }}>
+      <SectionLabel C={C}>LIVE CHORDS</SectionLabel>
       {trainer && target && (
         <div style={{ textAlign: "center", marginBottom: 10, fontSize: 12, color: C.dim }}>
           play <b style={{ fontFamily: "'Space Mono', monospace", fontSize: 30, color: target.hit ? C.green : C.amber }}>{target.sym}</b>{target.hit ? " ✓" : ""}
           <div style={{ marginTop: 4 }}>{stats.n} right · avg {stats.n ? (stats.total / stats.n).toFixed(2) : "—"} s{stats.last != null ? ` · last ${stats.last.toFixed(2)} s` : ""}</div>
         </div>
       )}
-      <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 10, padding: "26px 16px", textAlign: "center", marginBottom: 12 }}>
+      <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 12, padding: "26px 16px", textAlign: "center", marginBottom: 12 }}>
         <div style={{ fontFamily: "'Space Mono', monospace", fontWeight: 700, fontSize: 72, lineHeight: 1, color: sym ? C.chord : C.dim }}>{sym || (listening ? "…" : "—")}</div>
         {capo > 0 && sym && <div style={{ marginTop: 6, fontSize: TYPE.xs, color: C.dim }}>shape with capo {capo} · sounds {out.symbol}</div>}
         {out && out.alternatives && out.alternatives.length > 0 && sym && <div style={{ marginTop: 8, fontSize: TYPE.xs, color: C.dim }}>or {out.alternatives.map((a) => `${shape(a.symbol)} ${Math.round(a.confidence * 100)}%`).join(" · ")}</div>}
       </div>
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: TYPE.xs, letterSpacing: 2, color: C.dim, marginBottom: 4 }}><span>CONFIDENCE</span><span>{out && out.symbol ? `${Math.round(out.confidence * 100)}% · held ${out.stableFor.toFixed(1)} s` : "—"}</span></div>
-      <div style={{ height: 8, background: C.bg, borderRadius: 8, border: `1px solid ${C.border}`, overflow: "hidden", marginBottom: 6 }}><div style={{ width: `${(out && out.symbol ? out.confidence : 0) * 100}%`, height: "100%", background: C.cyan, transition: "width .15s" }} /></div>
+      <div style={{ height: 8, background: C.bg, borderRadius: 12, border: `1px solid ${C.border}`, overflow: "hidden", marginBottom: 6 }}><div style={{ width: `${(out && out.symbol ? out.confidence : 0) * 100}%`, height: "100%", background: C.cyan, transition: "width .15s" }} /></div>
       <div style={{ height: 4, background: C.bg, borderRadius: 4, overflow: "hidden", marginBottom: 12 }}><div style={{ width: `${level * 100}%`, height: "100%", background: C.green }} /></div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, minHeight: 28, marginBottom: 12 }}>
         {hist.map((h, i) => <span key={i} style={{ ...chip(C), padding: "3px 9px", color: i === hist.length - 1 ? C.chord : C.dim }}>{shape(h.sym)}</span>)}
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, justifyContent: "center", fontSize: TYPE.xs, color: C.dim }}>
-        <button onClick={listening ? stop : start} style={{ ...toggle(C), flex: "none", padding: "8px 22px", fontSize: 14, borderColor: listening ? C.green : C.border, color: listening ? C.green : C.text }}>{listening ? "■ Stop" : "🎤 Listen"}</button>
+        <button onClick={listening ? stop : start} style={{ ...toggle(C), flex: "none", padding: "8px 22px", fontSize: 14, borderColor: listening ? C.green : C.border, color: listening ? C.green : C.text }}>{listening ? <><Ico n="stop" />{" Stop"}</> : <><Ico n="mic" />{" Listen"}</>}</button>
         <span>capo</span>
         <button onClick={() => setCapo((c) => Math.max(0, c - 1))} style={{ ...chip(C), padding: "3px 8px" }}>−</button>
         <b style={{ minWidth: 14, textAlign: "center", color: capo ? C.amber : C.dim }}>{capo}</b>
@@ -3211,11 +3278,11 @@ function LiveChords({ C, useSharp }) {
         <select value={vocab} disabled={listening} onChange={(e) => setVocab(e.target.value)} style={{ ...chip(C), padding: "3px 6px", background: C.raised, color: C.dim }}>
           <option value="chart">Pro names</option><option value="basic">Basic names</option><option value="lite">Lite names</option>
         </select>
-        <button onClick={() => { setTrainer((t) => !t); setTarget(null); }} disabled={listening} style={{ ...chip(C), padding: "3px 9px", borderColor: trainer ? C.amber : C.border, color: trainer ? C.amber : C.dim }}>🏋 Chord trainer</button>
+        <button onClick={() => { setTrainer((t) => !t); setTarget(null); }} disabled={listening} style={{ ...chip(C), padding: "3px 9px", borderColor: trainer ? C.amber : C.border, color: trainer ? C.amber : C.dim }}><Ico n="target" /> Chord trainer</button>
         {trainer && <select value={setName} disabled={listening} onChange={(e) => setSetName(e.target.value)} style={{ ...chip(C), padding: "3px 6px", background: C.raised, color: C.dim }}>
           <option value="open">open chords</option><option value="jazz">jazz ii–V</option><option value="blues">blues</option><option value="custom">my chords…</option>
         </select>}
-        {trainer && setName === "custom" && <input value={custom} disabled={listening} onChange={(e) => setCustom(e.target.value)} placeholder="C G Am F" style={{ width: 140, background: C.raised, color: C.text, border: `1px solid ${C.border}`, borderRadius: 6, padding: "4px 6px", fontFamily: "inherit", fontSize: TYPE.xs }} />}
+        {trainer && setName === "custom" && <input value={custom} disabled={listening} onChange={(e) => setCustom(e.target.value)} placeholder="C G Am F" style={{ width: 140, background: C.raised, color: C.text, border: `1px solid ${C.border}`, borderRadius: 8, padding: "4px 6px", fontFamily: "inherit", fontSize: TYPE.xs }} />}
       </div>
       {err && <div style={{ marginTop: 12, color: C.red, fontSize: 12, textAlign: "center" }}>{err}</div>}
       <div style={{ marginTop: 14, fontSize: TYPE.xs, color: C.dim, lineHeight: 1.6, textAlign: "center" }}>
@@ -3443,18 +3510,18 @@ function NoteEditorView({ score, edit, setEdit, C, useSharp, playKey, getAudio, 
   return (
     <div onKeyDown={onKey} tabIndex={0} style={{ outline: "none" }}>
       <div className="no-print" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5, marginBottom: 6, fontSize: TYPE.xs, color: C.dim }}>
-        {[["select", "↖ Select"], ["draw", "✎ Draw"], ["erase", "⌫ Erase"]].map(([t, l]) => <button key={t} onClick={() => setTool(t)} aria-pressed={!!(tool === t)} style={chip2(tool === t)}>{l}</button>)}
+        {[["select", "Select"], ["draw", "Draw"], ["erase", "Erase"]].map(([t, l]) => <button key={t} onClick={() => setTool(t)} aria-pressed={!!(tool === t)} style={chip2(tool === t)}>{l}</button>)}
         <select value={snap} onChange={(e) => setSnap(e.target.value)} title="snap" style={{ ...chip(C), padding: "3px 6px", background: C.raised, color: C.dim }}>
           {Object.keys(EDIT_SNAPS).map((k) => <option key={k} value={k}>snap {k}</option>)}
         </select>
         <span style={{ display: "inline-flex", gap: 2 }} title="length for new notes / Set length">
           {_NE_DUR.map(([g, t, nm]) => <button key={t} onClick={() => setLen(t)} title={nm} style={{ ...chip2(len === t), padding: "1px 7px", fontSize: 14 }}>{g}</button>)}
         </span>
-        <button onClick={() => setEdit((p) => editUndo(p))} disabled={!editCanUndo(edit)} style={{ ...chip2(false), opacity: editCanUndo(edit) ? 1 : 0.4 }} title="undo (⌘Z)">↶ Undo</button>
-        <button onClick={() => setEdit((p) => editRedo(p))} disabled={!editCanRedo(edit)} style={{ ...chip2(false), opacity: editCanRedo(edit) ? 1 : 0.4 }} title="redo (⇧⌘Z)">↷ Redo</button>
+        <button onClick={() => setEdit((p) => editUndo(p))} disabled={!editCanUndo(edit)} style={{ ...chip2(false), opacity: editCanUndo(edit) ? 1 : 0.4 }} title="undo (⌘Z)"><Ico n="undo" /> Undo</button>
+        <button onClick={() => setEdit((p) => editRedo(p))} disabled={!editCanRedo(edit)} style={{ ...chip2(false), opacity: editCanRedo(edit) ? 1 : 0.4 }} title="redo (⇧⌘Z)"><Ico n="redo" /> Redo</button>
         <button onClick={() => setZoom((z) => Math.max(0.35, z / 1.4))} style={chip2(false)}>−</button>
         <button onClick={() => setZoom((z) => Math.min(4, z * 1.4))} style={chip2(false)}>+</button>
-        {getAudio && <button onClick={loadSpec} aria-pressed={!!(spec && spec.url)} style={chip2(spec && spec.url, C.cyan)} title="draw the recording's spectrogram under the notes">{spec && spec.busy ? "analysing…" : "🌈 Spectrogram"}</button>}
+        {getAudio && <button onClick={loadSpec} aria-pressed={!!(spec && spec.url)} style={chip2(spec && spec.url, C.amber)} title="draw the recording's spectrogram under the notes">{spec && spec.busy ? "analysing…" : <><Ico n="chart" />{" Spectrogram"}</>}</button>}
         {editCanUndo(edit) && <button onClick={() => { const prev = edit; setEdit(null); showToast({ text: "Note edits cleared.", action: { label: "Undo", fn: () => setEdit((cur) => cur || prev, { ifEmpty: true }) } }); }} style={chip2(false)}>Clear edits</button>}
       </div>
       <div style={{ fontSize: TYPE.xs, color: C.dim, marginBottom: 6, lineHeight: 1.5 }}>
@@ -3464,33 +3531,33 @@ function NoteEditorView({ score, edit, setEdit, C, useSharp, playKey, getAudio, 
         {spec && spec.err && <span style={{ color: C.red }}> · {spec.err}</span>}
       </div>
       {selN && (
-        <div className="no-print" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5, marginBottom: 6, padding: "6px 8px", background: C.bg, border: `1px solid ${C.border}`, borderRadius: 8, fontSize: TYPE.xs, color: C.dim }}>
+        <div className="no-print" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5, marginBottom: 6, padding: "6px 8px", background: C.bg, border: `1px solid ${C.border}`, borderRadius: 12, fontSize: TYPE.xs, color: C.dim }}>
           <b style={{ color: C.chord, fontFamily: "'Space Mono', monospace" }}>{nameOf(selN.midi)}</b>
           <span>bar {selN.bar} · beat {(selN.onTick / (EDIT_PPQ * 4 / (L.bars[selN.barIndex].timeSig[1])) + 1).toFixed(2).replace(/\.00$/, "")}</span>
           {posOf(selN) && <span>· {_NE_STR[posOf(selN).string] || posOf(selN).string + 1} string fret {posOf(selN).fret}{posOf(selN).auto ? " (auto)" : ""}</span>}
-          <span>· chord <b style={{ color: C.text }}>{selN.symbol}</b>{selN.locked ? " 🔒" : ""}</span>
+          <span>· chord <b style={{ color: C.text }}>{selN.symbol}</b>{selN.locked ? <>{" "}<Ico n="lock" /></> : ""}</span>
           <span style={{ flexBasis: "100%", height: 0 }} />
-          <button onClick={() => _nePlay([selN.midi])} style={chip2(false)}>▶</button>
+          <button onClick={() => _nePlay([selN.midi])} style={chip2(false)}><Ico n="play" /></button>
           <button onClick={() => nudgePitch(1)} style={chip2(false)} title="up a semitone (↑, ⇧↑ octave)">▲</button>
           <button onClick={() => nudgePitch(-1)} style={chip2(false)} title="down a semitone (↓)">▼</button>
-          <button onClick={() => nudgeTime(-1)} style={chip2(false)} title="earlier by the snap (←)">◀</button>
-          <button onClick={() => nudgeTime(1)} style={chip2(false)} title="later by the snap (→)">▶|</button>
+          <button onClick={() => nudgeTime(-1)} style={chip2(false)} title="earlier by the snap (←)"><Ico n="left" /></button>
+          <button onClick={() => nudgeTime(1)} style={chip2(false)} title="later by the snap (→)"><Ico n="right" />|</button>
           <button onClick={() => push({ t: "note.dur", id: selN.id, durTicks: len })} style={chip2(false)} title="set this onset's length to the chosen value">len {(_NE_DUR.find((d) => d[1] === len) || [""])[0]}</button>
           {posOf(selN) && <>
             <button onClick={() => moveString(1)} style={chip2(false)} title="same pitch, next higher string">str ↑</button>
             <button onClick={() => moveString(-1)} style={chip2(false)} title="same pitch, next lower string">str ↓</button>
             <input value={fretDraft} onChange={(e) => setFretDraft(e.target.value.replace(/[^0-9]/g, "").slice(0, 2))} onBlur={setFret} onKeyDown={(e) => { if (e.key === "Enter") setFret(); }}
-              inputMode="numeric" aria-label="fret" style={{ width: 34, background: C.raised, color: C.text, border: `1px solid ${C.border}`, borderRadius: 6, padding: "3px 4px", fontSize: TYPE.xs, fontFamily: "inherit" }} />
+              inputMode="numeric" aria-label="fret" style={{ width: 34, background: C.raised, color: C.text, border: `1px solid ${C.border}`, borderRadius: 8, padding: "3px 4px", fontSize: TYPE.xs, fontFamily: "inherit" }} />
           </>}
-          <button onClick={refinger} style={chip2(false)} title="forget the strings of this chord and let the fingering choose">🎸 auto-finger</button>
-          <button onClick={toggleLock} aria-pressed={!!(selOnset && selOnset.locked)} style={chip2(selOnset && selOnset.locked, C.green)} title="keep this chord name when its notes change">{selOnset && selOnset.locked ? "🔒 locked" : "🔓 lock chord"}</button>
-          <button onClick={() => push({ t: "note.remove", id: selN.id })} style={{ ...chip2(false), color: C.red }}>🗑</button>
+          <button onClick={refinger} style={chip2(false)} title="forget the strings of this chord and let the fingering choose"><Ico n="guitar" /> auto-finger</button>
+          <button onClick={toggleLock} aria-pressed={!!(selOnset && selOnset.locked)} style={chip2(selOnset && selOnset.locked, C.green)} title="keep this chord name when its notes change">{selOnset && selOnset.locked ? <><Ico n="lock" />{" locked"}</> : <><Ico n="unlock" />{" lock chord"}</>}</button>
+          <button onClick={() => push({ t: "note.remove", id: selN.id })} style={{ ...chip2(false), color: C.red }}><Ico n="trash" /></button>
           {posOf(selN) && <span style={{ display: "inline-flex", flexWrap: "wrap", gap: 3 }}>
-            {_NE_TECH.map(([t, l]) => <button key={t} onClick={() => toggleTech(t)} style={{ ...chip2((selN.tech || []).includes(t), C.cyan), padding: "1px 6px", fontSize: TYPE.xs }}>{l}</button>)}
+            {_NE_TECH.map(([t, l]) => <button key={t} onClick={() => toggleTech(t)} style={{ ...chip2((selN.tech || []).includes(t), C.amber), padding: "1px 6px", fontSize: TYPE.xs }}>{l}</button>)}
           </span>}
         </div>
       )}
-      <div style={{ display: "flex", border: `1px solid ${C.border}`, borderRadius: 8, overflow: "hidden", background: C.bg, maxWidth: "100%" }}>
+      <div style={{ display: "flex", border: `1px solid ${C.border}`, borderRadius: 12, overflow: "hidden", background: C.bg, maxWidth: "100%" }}>
         <svg width={KEYW} height={H} style={{ flex: "none", background: C.panel, borderRight: `1px solid ${C.border}` }}>
           {Array.from({ length: rows }, (_, i) => { const m = hi - i, blk = [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12); return (
             <g key={m}><rect x={0} y={HEAD + i * ROW} width={KEYW} height={ROW} fill={blk ? "#15151b" : "#202029"} />
@@ -3513,7 +3580,7 @@ function NoteEditorView({ score, edit, setEdit, C, useSharp, playKey, getAudio, 
               </g>);
             })}
             {L.onsets.filter((o) => vis(o.absTick, o.absTick + o.durTicks)).map((o, i) => (
-              <text key={`s${o.barIndex}.${o.eventIndex}`} x={xOf(o.absTick) + 2} y={24} fontSize={10} fontFamily="'Space Mono', monospace" fill={o.locked ? C.green : o.edited ? C.cyan : C.chord}>{o.symbol}{o.locked ? "🔒" : ""}</text>
+              <text key={`s${o.barIndex}.${o.eventIndex}`} x={xOf(o.absTick) + 2} y={24} fontSize={10} fontFamily="'Space Mono', monospace" fill={o.locked ? C.green : o.edited ? C.cyan : C.chord}>{o.symbol}{o.locked ? " ✓" : ""}</text>
             ))}
             {strings.map((k) => <line key={k} x1={0} x2={W} y1={strY(k)} y2={strY(k)} stroke="#3a3a45" />)}
             {visNotes.map((n) => {
@@ -3539,7 +3606,7 @@ function NoteEditorView({ score, edit, setEdit, C, useSharp, playKey, getAudio, 
         </div>
       </div>
       <div style={{ fontSize: TYPE.xs, color: C.dim, marginTop: 6, lineHeight: 1.5 }}>
-        Fret numbers in grey are the automatic fingering (what the tab export will write); white ones are written, cyan ones edited. An edited chord is re-named from its notes unless you 🔒 lock it. Keys: ←→ time · ↑↓ pitch (⇧ octave) · ⌫ delete · ⌘Z undo.
+        Fret numbers in grey are the automatic fingering (what the tab export will write); white ones are written, cyan ones edited. An edited chord is re-named from its notes unless you <Ico n="lock" /> lock it. Keys: ←→ time · ↑↓ pitch (<Ico n="share" /> octave) · delete · ⌘Z undo.
       </div>
     </div>
   );
@@ -3578,7 +3645,7 @@ function KeyPicker({ C, value, onChange, cands, autoKey, useSharp, semis }) {
   return (
     <select value={value || ""} onChange={(e) => onChange(e.target.value)}
       title="the key the music is WRITTEN in — only for when the analysis named it wrong. It renames, it doesn't move the chords (roman numerals, spelling, every export's key field). To play the chart in another key use Key in the toolbar."
-      style={{ ...chip(C), padding: "3px 9px", borderColor: value ? C.green : C.border, color: value ? C.green : C.dim, background: C.raised, cursor: "pointer", maxWidth: 150 }}>
+      style={{ ...chip(C), padding: "3px 9px", borderColor: value ? C.green : C.border, color: value ? C.green : C.dim, background: C.raised, cursor: "pointer", maxWidth: 220 }}>
       <option value="">{auto ? `Written in ${auto} (detected)` : "Written in: detected"}</option>
       {alts.length > 1 && (
         <optgroup label="Analysis ranked">
@@ -3592,7 +3659,7 @@ function KeyPicker({ C, value, onChange, cands, autoKey, useSharp, semis }) {
 }
 function MelodicNudge({ C, onSimplify }) {
   return (
-    <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, fontSize: TYPE.xs, color: C.amber, background: "rgba(233,162,75,0.08)", border: `1px solid ${C.amber}`, borderRadius: 8, padding: "7px 10px", marginBottom: 10 }}>
+    <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, fontSize: TYPE.xs, color: C.amber, background: "rgba(233,162,75,0.08)", border: `1px solid ${C.amber}`, borderRadius: 12, padding: "7px 10px", marginBottom: 10 }}>
       <span style={{ flex: "1 1 240px" }}>♪ Mostly single notes — this looks like a melodic line, not block chords. <b>Simplify</b> infers one chord per bar from the notes that sound.</span>
       <button onClick={onSimplify} style={{ ...chip(C), padding: "3px 10px", borderColor: C.amber, color: C.amber, fontWeight: 600 }}>Turn on Simplify</button>
     </div>
@@ -3603,7 +3670,7 @@ function MelodicNudge({ C, onSimplify }) {
 /* Section colour bands (redesign step 3): a bar that starts a section carries its label, and every bar until the next
  * section shares its colour on the barline — so verse / chorus / bridge read at a glance. Kinds from the engine's
  * `sectionKind` (numbered repeats share a colour; rehearsal letters map A verse · B chorus · C bridge). */
-const SECTION_COLORS = { intro: "#9aa0a6", verse: "#57d1d6", pre: "#c678dd", chorus: "#ff6b35", bridge: "#98c379", solo: "#e9a24b", outro: "#9aa0a6", other: "#61afef" };
+const SECTION_COLORS = { intro: "#9aa0a6", verse: "#57d1d6", pre: "#c678dd", chorus: "#ff6f1a", bridge: "#98c379", solo: "#e9a24b", outro: "#9aa0a6", other: "#61afef" };
 const sectionColor = (label) => { const k = sectionKind(label); return k ? SECTION_COLORS[k] : null; };
 
 const SECTION_NAMES = ["Intro", "Verse", "Pre-Chorus", "Chorus", "Bridge", "Solo", "Outro"];
@@ -3633,12 +3700,12 @@ function LeadSheetView({ score, C, overrides, setOverrides, editMode, editKey, s
     const keys = all && copies > 1 ? sameKeys(editKey) : [editKey];
     const ok = !draft.trim() || /^(n\.?\s*c\.?|—)$/i.test(draft.trim()) || !!chordFromWritten(draft.trim());
     return (
-      <div key={`ed${bar.number}`} data-chart-editor style={{ gridColumn: "1 / -1", margin: "2px 0 6px", padding: "8px 10px", border: `1px solid ${C.amber}`, borderRadius: 8, background: C.panel, display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+      <div key={`ed${bar.number}`} data-chart-editor style={{ gridColumn: "1 / -1", margin: "2px 0 6px", padding: "8px 10px", border: `1px solid ${C.amber}`, borderRadius: 12, background: C.panel, display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
         <span style={{ fontSize: TYPE.xs, color: C.dim }}>Bar {bar.number} · beat {beat + 1}{x ? "" : " · add a chord"}</span>
         <input autoFocus value={draft} onChange={(ev) => setDraft(ev.target.value)} placeholder={cur || "e.g. Bb7"} aria-label={`chord for bar ${bar.number} beat ${beat + 1}`}
           onKeyDown={(ev) => { if (ev.key === "Enter" && ok) commit(draft, keys); if (ev.key === "Escape") setEditKey(""); }}
           autoCapitalize="off" autoCorrect="off" spellCheck={false}
-          style={{ width: 110, background: C.bg, color: C.text, border: `1px solid ${ok ? C.border : C.red}`, borderRadius: 6, padding: "6px 8px", fontSize: 16, fontFamily: "'Space Mono', monospace" }} />
+          style={{ width: 110, background: C.bg, color: C.text, border: `1px solid ${ok ? C.border : C.red}`, borderRadius: 8, padding: "6px 8px", fontSize: 16, fontFamily: "'Space Mono', monospace" }} />
         <button disabled={!ok || !draft.trim()} onClick={() => commit(draft, keys)} style={{ ...chip(C), color: C.green, borderColor: C.green }}>✓ Use</button>
         {copies > 1 && (
           <label style={{ fontSize: TYPE.xs, color: all ? C.amber : C.dim, display: "inline-flex", alignItems: "center", gap: 4 }}>
@@ -3647,11 +3714,11 @@ function LeadSheetView({ score, C, overrides, setOverrides, editMode, editKey, s
         )}
         <span style={{ flexBasis: "100%", height: 0 }} />
         {suggest.filter((g) => g !== cur).map((g) => (
-          <button key={g} onClick={() => commit(g, keys)} style={{ ...chip(C), padding: "3px 9px", fontFamily: "'Space Mono', monospace", color: C.cyan }}>{g}</button>
+          <button key={g} onClick={() => commit(g, keys)} style={{ ...chip(C), padding: "3px 9px", fontFamily: "'Space Mono', monospace", color: C.chord }}>{g}</button>
         ))}
         <button onClick={() => commit("N.C.", keys)} style={chip(C)}>No chord</button>
-        {(edited || (x && x.e.inserted)) && <button onClick={() => commit("", keys)} style={chip(C)}>↺ {x && x.e.inserted ? "Remove" : "As read"}</button>}
-        <button onClick={() => setEditKey("")} aria-label="close the editor" style={chip(C)}>✕</button>
+        {(edited || (x && x.e.inserted)) && <button onClick={() => commit("", keys)} style={chip(C)}><Ico n="reset" /> {x && x.e.inserted ? "Remove" : "As read"}</button>}
+        <button onClick={() => setEditKey("")} aria-label="close the editor" style={chip(C)}><Ico n="close" /></button>
         {onSection && (
           <div style={{ flexBasis: "100%", display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", borderTop: `1px solid ${C.border}`, paddingTop: 6 }}>
             <span style={{ fontSize: TYPE.xs, color: C.dim }}>Section starts at bar {bar.number}:</span>
@@ -3661,7 +3728,7 @@ function LeadSheetView({ score, C, overrides, setOverrides, editMode, editKey, s
             ))}
             <input key={bar.section || ""} defaultValue={bar.section && !SECTION_NAMES.includes(bar.section) ? bar.section : ""} placeholder="other name"
               onKeyDown={(ev) => { if (ev.key === "Enter") onSection(bar.number, ev.currentTarget.value.trim()); }} onBlur={(ev) => { const v = ev.currentTarget.value.trim(); if (v && v !== bar.section) onSection(bar.number, v); }}
-              aria-label={`section name at bar ${bar.number}`} style={{ width: 110, background: C.bg, color: C.text, border: `1px solid ${C.border}`, borderRadius: 6, padding: "5px 8px", fontSize: 16 }} />
+              aria-label={`section name at bar ${bar.number}`} style={{ width: 110, background: C.bg, color: C.text, border: `1px solid ${C.border}`, borderRadius: 8, padding: "5px 8px", fontSize: 16 }} />
             {bar.section && <button onClick={() => onSection(bar.number, "")} style={chip(C)}>No section here</button>}
           </div>
         )}
@@ -3695,7 +3762,7 @@ function LeadSheetView({ score, C, overrides, setOverrides, editMode, editKey, s
                   const long = cur.length > 5 ? 11 : cur.length > 4 ? 13 : 16;
                   return (
                     <button key={i} className={isPlaying ? "tdp-now" : undefined} onClick={() => (editMode ? (setEditKey(k), setDraft("")) : (onPick(k, e), onVoicings && onVoicings([{ symbol: cur, frets: e.frets, midis: e.midis, key: k, detected: e.symbol }])))} title={editMode ? "tap to change this chord" : `beat ${e.beat + 1} · tap for its notes and guitar voicings`}
-                      style={{ gridColumn: gridCol, minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere", justifySelf: "start", textAlign: "left", background: isPlaying ? `${C.green}22` : editMode && editKey === k ? `${C.amber}22` : "transparent", borderRadius: 4, border: editMode ? `1px dashed ${editKey === k ? C.amber : C.border}` : "none", borderBottom: isSel ? `2px solid ${C.amber}` : editMode ? `1px dashed ${C.border}` : "2px solid transparent", padding: editMode ? "2px 3px" : "0 2px", cursor: "pointer", color: isPlaying ? C.green : edited ? C.green : isSel ? C.amber : C.cyan, fontFamily: "'Space Mono', monospace", fontWeight: 700, fontSize: long, lineHeight: 1.2, transition: "background .1s, color .1s, transform .09s" }}>
+                      style={{ gridColumn: gridCol, minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere", justifySelf: "start", textAlign: "left", background: isPlaying ? `${C.green}22` : editMode && editKey === k ? `${C.amber}22` : "transparent", borderRadius: 4, border: editMode ? `1px dashed ${editKey === k ? C.amber : C.border}` : "none", borderBottom: isSel ? `2px solid ${C.amber}` : editMode ? `1px dashed ${C.border}` : "2px solid transparent", padding: editMode ? "2px 3px" : "0 2px", cursor: "pointer", color: isPlaying ? C.green : edited ? C.green : isSel ? C.amber : C.chord, fontFamily: "'Space Mono', monospace", fontWeight: 700, fontSize: long, lineHeight: 1.2, transition: "background .1s, color .1s, transform .09s" }}>
                       <span style={{ display: "block", opacity: e.uncertain && !edited ? 0.55 : 1, borderBottom: e.uncertain && !edited ? `1px dashed ${C.amber}` : "none" }} title={e.uncertain && !edited ? "uncertain — see the review list" : undefined}>{cur}{edited ? <sup aria-label="edited" title="your edit" style={{ color: C.green, fontSize: TYPE.xs, marginLeft: 1, fontFamily: UI_FONT }}>✎</sup> : null}{e.uncertain && !edited ? <sup style={{ color: C.amber, fontSize: TYPE.xs }}>?</sup> : null}</span>
                       {showRoman && musicKey && <span style={{ display: "block", fontSize: TYPE.xs, fontWeight: 400, color: C.dim, marginTop: 1 }}>{nashville ? nashvilleFor(cur, musicKey) : romanFor(cur, musicKey)}</span>}
                     </button>
@@ -3735,10 +3802,10 @@ function StringShiftPanel({ systems, shifts, onBump, C }) {
   const [open, setOpen] = React.useState(false);
   const nudged = Object.keys(shifts || {}).filter((k) => shifts[k]).length;
   return (
-    <div style={{ marginTop: 12, border: `1px solid ${C.border}`, borderRadius: 10, background: C.bg }}>
+    <div style={{ marginTop: 12, border: `1px solid ${C.border}`, borderRadius: 12, background: C.bg }}>
       <button onClick={() => setOpen(!open)}
         style={{ width: "100%", background: "none", border: "none", color: C.dim, textAlign: "left", padding: "10px 12px", fontSize: TYPE.xs, cursor: "pointer", fontFamily: UI_FONT }}>
-        {open ? "▾" : "▸"} ⌥ Fix string alignment{nudged ? ` · ${nudged} system${nudged > 1 ? "s" : ""} adjusted` : ""}
+        {open ? "▾" : "▸"} Fix string alignment{nudged ? ` · ${nudged} system${nudged > 1 ? "s" : ""} adjusted` : ""}
       </button>
       {open && (
         <div style={{ padding: "0 12px 12px" }}>
@@ -3814,15 +3881,15 @@ function TabView({ tex, title, C }) {
   const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
   const status = st.phase === "loading" ? "loading the tab renderer…"
     : st.phase === "rendering" ? "drawing the tab…"
-    : st.phase === "error" ? "⚠ " + (st.message || "the tab could not be drawn")
+    : st.phase === "error" ? st.message || "The tab could not be drawn"
     : `${st.bars || 0} bars drawn`;
   const btn = (on) => ({ ...chip(C), padding: "4px 11px", borderColor: on ? C.amber : C.border, color: on ? C.amber : C.dim });
   return (
     <div ref={root} data-tab-view="" style={{ marginTop: 4 }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginBottom: 8 }}>
         <button onClick={() => { if (!ctrl.current) return; if (!pl.playing && !tabSession.current) tabSession.current = claimPlaybackSession(); ctrl.current.playPause(); }} disabled={!pl.ready} title={pl.ready ? "play the tab (tap a note to start there)" : "loading the sound font…"}
-          style={{ ...btn(pl.playing), opacity: pl.ready ? 1 : 0.5 }}>{pl.playing ? "⏸ Pause" : "▶ Play"}</button>
-        <button onClick={() => ctrl.current && ctrl.current.stop()} disabled={!pl.ready} style={{ ...btn(false), opacity: pl.ready ? 1 : 0.5 }}>■</button>
+          style={{ ...btn(pl.playing), opacity: pl.ready ? 1 : 0.5 }}>{pl.playing ? <><Ico n="pause" />{" Pause"}</> : <><Ico n="play" />{" Play"}</>}</button>
+        <button onClick={() => ctrl.current && ctrl.current.stop()} disabled={!pl.ready} style={{ ...btn(false), opacity: pl.ready ? 1 : 0.5 }}><Ico n="stop" /></button>
         <select value={speed} onChange={(e) => setSpeed(+e.target.value)} title="playback speed" style={{ ...chip(C), padding: "3px 6px" }}>
           {[0.5, 0.75, 1, 1.25].map((x) => <option key={x} value={x}>{Math.round(x * 100)}%</option>)}
         </select>
@@ -3832,7 +3899,7 @@ function TabView({ tex, title, C }) {
         <button onClick={() => setProfile("tab")} style={btn(profile === "tab")}>Tab only</button>
       </div>
       <div style={{ fontSize: TYPE.xs, color: st.phase === "error" ? C.red : C.dim, marginBottom: 6 }}>{status}{title ? ` · ${title}` : ""}</div>
-      <div ref={scroller} className="tdp-scroll" style={{ background: "#fff", borderRadius: 8, border: `1px solid ${C.border}`, maxHeight: "70vh", overflow: "auto", WebkitOverflowScrolling: "touch" }}>
+      <div ref={scroller} className="tdp-scroll" style={{ background: "#fff", borderRadius: 12, border: `1px solid ${C.border}`, maxHeight: "70vh", overflow: "auto", WebkitOverflowScrolling: "touch" }}>
         <div ref={host} style={{ minHeight: 120 }} />
       </div>
     </div>
@@ -3851,10 +3918,10 @@ function GridView({ score, C, symOf, selKey, onPick, onVoicings }) {
           if (bar.section) gridCol = sectionColor(bar.section);
           return (
             <button key={k} className="meas" onClick={() => { onPick(k, bar.events[0] || {}); if (onVoicings && bar.events.length) onVoicings(bar.events.map((e) => ({ symbol: symOf(bar, e), frets: e.frets, midis: e.midis, key: `${bar.number}.${e.beat}`, detected: e.symbol })).filter((c, i, a) => i === 0 || c.symbol !== a[i - 1].symbol)); }}
-              style={{ position: "relative", background: C.bg, border: `1px solid ${isSel ? C.amber : C.border}`, boxShadow: gridCol ? `inset 0 3px 0 ${gridCol}b0` : "none", borderRadius: 8, padding: "10px 4px 8px", cursor: "pointer", minHeight: 56, textAlign: "center" }}>
+              style={{ position: "relative", background: C.bg, border: `1px solid ${isSel ? C.amber : C.border}`, boxShadow: gridCol ? `inset 0 3px 0 ${gridCol}b0` : "none", borderRadius: 12, padding: "10px 4px 8px", cursor: "pointer", minHeight: 56, textAlign: "center" }}>
               <span style={{ position: "absolute", top: 3, left: 6, fontSize: TYPE.xs, color: C.dim }}>{bar.number}</span>
               {bar.section && <span data-section={sectionKind(bar.section)} style={{ position: "absolute", top: 3, right: 6, left: 22, textAlign: "right", fontSize: TYPE.xs, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: gridCol || C.dim, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{bar.section}</span>}
-              <div style={{ marginTop: 6, fontFamily: "'Space Mono', monospace", fontWeight: 700, fontSize: collapsed.join(" ").length > 6 ? 13 : 17, color: C.cyan, lineHeight: 1.15 }}>{collapsed.join(" ")}</div>
+              <div style={{ marginTop: 6, fontFamily: "'Space Mono', monospace", fontWeight: 700, fontSize: collapsed.join(" ").length > 6 ? 13 : 17, color: C.chord, lineHeight: 1.15 }}>{collapsed.join(" ")}</div>
             </button>
           );
         })}
@@ -4096,11 +4163,11 @@ function ChordSheet({ choices, start = 0, onClose, onRename, C, useSharp, sequen
           {stack.length > 0 && (
             <button onClick={() => setStack((s) => s.slice(0, -1))} style={{ ...chip(C), padding: "2px 9px" }}>← {stack.length > 1 ? stack[stack.length - 2] : base.symbol}</button>
           )}
-          <button ref={closeBtn} onClick={onClose} aria-label="close" style={{ marginLeft: "auto", background: C.bg, border: `1px solid ${C.amber}`, color: C.amber, borderRadius: 10, padding: "6px 14px", fontSize: 15, cursor: "pointer" }}>×</button>
+          <button ref={closeBtn} onClick={onClose} aria-label="close" style={{ marginLeft: "auto", background: C.bg, border: `1px solid ${C.amber}`, color: C.amber, borderRadius: 12, padding: "6px 14px", fontSize: 15, cursor: "pointer" }}>×</button>
         </div>
         <div style={{ padding: "0 16px 12px", borderBottom: `1px solid ${C.border}` }}>
           {reading && (
-            <div data-chord-reading style={{ marginTop: 10, background: C.bg, border: `1px solid ${C.border}`, borderRadius: 12, padding: "10px 12px" }}>
+            <div data-chord-reading style={{ marginTop: 10, background: C.bg, border: `1px solid ${C.border}`, borderRadius: 16, padding: "10px 12px" }}>
               <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap", fontSize: 12, color: C.dim }}>
                 <span style={{ color: C.text, fontWeight: 600 }}>Notes in this chord</span>
                 {reading.confidence != null && <span style={{ color: confCol(reading.confidence), fontWeight: 600 }}>{Math.round(reading.confidence * 100)}% match{reading.missing ? ` · missing ${reading.missing}` : ""}{reading.extra ? ` · +${reading.extra} extra` : ""}</span>}
@@ -4121,13 +4188,13 @@ function ChordSheet({ choices, start = 0, onClose, onRename, C, useSharp, sequen
                 </div>
               )}
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 10 }}>
-                <button onClick={hearChart} style={{ ...chip(C), padding: "4px 12px", color: heard === "chart" ? C.green : C.amber, borderColor: heard === "chart" ? C.green : C.border }}>▶ Hear it</button>
-                {canRename && !renaming && <button onClick={() => { setDraftName(tapped.symbol); setRenaming(true); }} style={{ ...chip(C), padding: "4px 12px" }}>✎ Change chord</button>}
+                <button onClick={hearChart} style={{ ...chip(C), padding: "4px 12px", color: heard === "chart" ? C.green : C.amber, borderColor: heard === "chart" ? C.green : C.border }}><Ico n="play" /> Hear it</button>
+                {canRename && !renaming && <button onClick={() => { setDraftName(tapped.symbol); setRenaming(true); }} style={{ ...chip(C), padding: "4px 12px" }}><Ico n="write" /> Change chord</button>}
                 {canRename && renaming && (
                   <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
                     <input autoFocus value={draftName} onChange={(e) => setDraftName(e.target.value)} aria-label="new chord name"
                       onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); rename(draftName); } if (e.key === "Escape") { e.stopPropagation(); setRenaming(false); } }}
-                      style={{ width: 110, background: C.raised, color: C.amber, border: `1px solid ${C.amber}`, borderRadius: 8, padding: "5px 8px", font: `700 14px ${CHORD_FONT}` }} />
+                      style={{ width: 110, background: C.raised, color: C.amber, border: `1px solid ${C.amber}`, borderRadius: 12, padding: "5px 8px", font: `700 14px ${CHORD_FONT}` }} />
                     <button onClick={() => rename(draftName)} style={{ ...chip(C), padding: "4px 12px", color: C.green, borderColor: C.green }}>Save</button>
                   </span>
                 )}
@@ -4155,7 +4222,7 @@ function ChordSheet({ choices, start = 0, onClose, onRename, C, useSharp, sequen
           )}
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 8 }}>
             {INSTRUMENT_ORDER.slice(0, 5).map((id) => (
-              <button key={id} onClick={() => setInstrument(id)} style={{ ...chip(C), padding: "2px 9px", borderColor: instrument === id ? C.cyan : C.border, color: instrument === id ? C.cyan : C.dim }}>{INSTRUMENTS[id].name}</button>
+              <button key={id} onClick={() => setInstrument(id)} style={{ ...chip(C), padding: "2px 9px", borderColor: instrument === id ? C.amber : C.border, color: instrument === id ? C.amber : C.dim }}>{INSTRUMENTS[id].name}</button>
             ))}
             {fretted && <>
               <button onClick={() => setLeftHanded(!leftHanded)} title="mirror the diagrams for a left-handed player" style={{ ...chip(C), padding: "2px 9px", borderColor: leftHanded ? C.amber : C.border, color: leftHanded ? C.amber : C.dim }}>{leftHanded ? "left-handed ✓" : "left-handed"}</button>
@@ -4165,8 +4232,8 @@ function ChordSheet({ choices, start = 0, onClose, onRename, C, useSharp, sequen
               <button onClick={() => setCapo((c) => Math.min(7, c + 1))} style={{ ...chip(C), padding: "2px 8px" }}>+</button>
             </>}
             {sequence && sequence.length > 1 && <span style={{ marginLeft: "auto", display: "inline-flex", gap: 4, alignItems: "center" }}>
-              <button onClick={() => step(-1)} disabled={seqIdx <= 0} style={{ ...chip(C), padding: "2px 9px", opacity: seqIdx <= 0 ? 0.4 : 1 }}>◀ {seqIdx > 0 ? sequence[seqIdx - 1].symbol : ""}</button>
-              <button onClick={() => step(1)} disabled={seqIdx >= sequence.length - 1} style={{ ...chip(C), padding: "2px 9px", opacity: seqIdx >= sequence.length - 1 ? 0.4 : 1 }}>next {seqIdx < sequence.length - 1 ? sequence[Math.max(0, seqIdx) + 1].symbol : ""} ▶</button>
+              <button onClick={() => step(-1)} disabled={seqIdx <= 0} style={{ ...chip(C), padding: "2px 9px", opacity: seqIdx <= 0 ? 0.4 : 1 }}><Ico n="left" /> {seqIdx > 0 ? sequence[seqIdx - 1].symbol : ""}</button>
+              <button onClick={() => step(1)} disabled={seqIdx >= sequence.length - 1} style={{ ...chip(C), padding: "2px 9px", opacity: seqIdx >= sequence.length - 1 ? 0.4 : 1 }}>next {seqIdx < sequence.length - 1 ? sequence[Math.max(0, seqIdx) + 1].symbol : ""} <Ico n="right" /></button>
             </span>}
           </div>
           {choices.length > 1 && !stack.length && (
@@ -4177,10 +4244,10 @@ function ChordSheet({ choices, start = 0, onClose, onRename, C, useSharp, sequen
             </div>
           )}
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10, flexWrap: "wrap" }}>
-            <div style={{ display: "inline-flex", border: `1px solid ${C.border}`, borderRadius: 10, overflow: "hidden" }}>
+            <div style={{ display: "inline-flex", border: `1px solid ${C.border}`, borderRadius: 12, overflow: "hidden" }}>
               {[["fingers", "Fingers"], ["intervals", "Intervals"]].map(([m, label]) => (
                 <button key={m} onClick={() => setMode(m)}
-                  style={{ border: "none", padding: "7px 14px", cursor: "pointer", font: `600 13px ${UI_FONT}`, background: mode === m ? C.cyan : C.bg, color: mode === m ? C.bg : C.dim }}>{label}</button>
+                  style={{ border: "none", padding: "7px 14px", cursor: "pointer", font: `600 13px ${UI_FONT}`, background: mode === m ? C.amber : C.bg, color: mode === m ? C.bg : C.dim }}>{label}</button>
               ))}
             </div>
             <span style={{ fontSize: 12, color: C.cyan }}>{data ? `${data.total} voicing${data.total === 1 ? "" : "s"}` : "loading…"}</span>
@@ -4209,8 +4276,8 @@ function ChordSheet({ choices, start = 0, onClose, onRename, C, useSharp, sequen
                   const on = heard === (v.frets || v.midi).join(",");
                   return (
                     <button key={g.id + i} onClick={() => audition(v)} title="tap to hear it"
-                      style={{ position: "relative", background: C.bg, border: `1.5px solid ${on ? C.green : C.border}`, borderRadius: 12, padding: "10px 8px 6px", cursor: "pointer", textAlign: "center", color: C.text }}>
-                      {v.frets && <span style={{ position: "absolute", top: 7, right: 7, background: C.chord, color: C.bg, borderRadius: 8, padding: "1px 7px", font: "700 11px 'Space Mono', monospace" }}>{badge(v)}</span>}
+                      style={{ position: "relative", background: C.bg, border: `1.5px solid ${on ? C.green : C.border}`, borderRadius: 16, padding: "10px 8px 6px", cursor: "pointer", textAlign: "center", color: C.text }}>
+                      {v.frets && <span style={{ position: "absolute", top: 7, right: 7, background: C.chord, color: C.bg, borderRadius: 12, padding: "1px 7px", font: "700 11px 'Space Mono', monospace" }}>{badge(v)}</span>}
                       <div style={{ fontSize: TYPE.xs, color: C.cyan, minHeight: 28, padding: v.frets ? "0 40px 0 4px" : "0 4px", textAlign: "left", lineHeight: 1.3 }}>{v.title || v.label || ""}{v.rootless ? " · rootless" : ""}{prevVoicing && v.distance != null ? ` · ${v.distance} st move` : ""}</div>
                       {v.frets ? <VoicingDiagram v={v} mode={mode} lib={lib} C={C} leftHanded={leftHanded} /> : <KeyboardDiagram v={v} mode={mode} C={C} />}
                       <div style={{ fontSize: TYPE.xs, color: C.dim, letterSpacing: 1 }}>{v.frets ? (leftHanded ? v.frets.slice().reverse() : v.frets).map((f) => (f < 0 ? "x" : f)).join(" ") + (v.capo ? ` · capo ${v.capo}` : "") : v.hands && v.hands.left.length && v.hands.right.length ? "LH · RH" : v.hands && v.hands.left.length ? "left hand" : "right hand"}</div>
@@ -4221,14 +4288,14 @@ function ChordSheet({ choices, start = 0, onClose, onRename, C, useSharp, sequen
             </section>
           ))}
           {subs.length > 0 && (
-            <section style={{ marginTop: 22, border: `1px solid ${C.border}`, borderRadius: 14, padding: "14px 14px 6px" }}>
+            <section style={{ marginTop: 22, border: `1px solid ${C.border}`, borderRadius: 16, padding: "14px 14px 6px" }}>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "baseline" }}>
                 <span style={{ font: "700 13px 'Space Mono', monospace", color: C.cyan, letterSpacing: 1 }}>SUBSTITUTIONS &amp; REHARMONIZATION</span>
                 <span style={{ fontSize: TYPE.xs, color: C.dim }}>tap to explore</span>
               </div>
               {subs.map((s, i) => (
                 <button key={i} onClick={() => setStack((st) => [...st, s.symbol])}
-                  style={{ display: "block", width: "100%", textAlign: "left", background: C.bg, border: `1px solid ${C.border}`, borderRadius: 10, padding: "10px 12px", margin: "10px 0", cursor: "pointer", color: C.text }}>
+                  style={{ display: "block", width: "100%", textAlign: "left", background: C.bg, border: `1px solid ${C.border}`, borderRadius: 12, padding: "10px 12px", margin: "10px 0", cursor: "pointer", color: C.text }}>
                   <span style={{ font: "700 18px 'Space Mono', monospace", color: C.amber, marginRight: 8 }}>{s.symbol}</span>
                   <span style={{ fontSize: TYPE.xs, color: C.bg, background: C.cyan, borderRadius: 999, padding: "2px 8px", textTransform: "uppercase", letterSpacing: 1, verticalAlign: "middle" }}>{s.category}</span>
                   <div style={{ fontSize: 12, color: C.dim, marginTop: 6, lineHeight: 1.5 }}>{s.reason}</div>
@@ -4237,7 +4304,7 @@ function ChordSheet({ choices, start = 0, onClose, onRename, C, useSharp, sequen
             </section>
           )}
           <div style={{ fontSize: TYPE.xs, color: C.dim, marginTop: 14, lineHeight: 1.5 }}>
-            {instrument === "guitar" ? "Standard tuning." : instrument === "piano" ? "Each hand within a 9th; ◀ / ▶ walk the chart and rank the next chord's voicings by how little the hands move." : `${INSTRUMENTS[instrument].name} in ${INSTRUMENTS[instrument].strings.map((m) => NOTE_SHARP[m % 12]).join(" ")}${capo ? `, capo ${capo} (frets above the capo)` : ""}. Every grip fits the hand (a "stretch" adds one fret).`} Tap a diagram to hear it. Guitar library shapes: tombatossals/chords-db (MIT), checked against each chord's notes; the rest are derived from the chord's intervals.
+            {instrument === "guitar" ? "Standard tuning." : instrument === "piano" ? "Each hand within a 9th; the arrows walk the chart and rank the next chord's voicings by how little the hands move." : `${INSTRUMENTS[instrument].name} in ${INSTRUMENTS[instrument].strings.map((m) => NOTE_SHARP[m % 12]).join(" ")}${capo ? `, capo ${capo} (frets above the capo)` : ""}. Every grip fits the hand (a "stretch" adds one fret).`} Tap a diagram to hear it. Guitar library shapes: tombatossals/chords-db (MIT), checked against each chord's notes; the rest are derived from the chord's intervals.
           </div>
         </div>
         </div>
@@ -4245,7 +4312,7 @@ function ChordSheet({ choices, start = 0, onClose, onRename, C, useSharp, sequen
   );
   if (wide) return (
     <aside ref={sheet} role="dialog" aria-modal="false" aria-label={`${title} — chord and voicings`} data-chord-sheet data-inspector className="tdp-inspector"
-      style={{ position: "fixed", top: 0, right: 0, bottom: 0, width: 360, boxSizing: "border-box", zIndex: 45, display: "flex", flexDirection: "column", background: C.panel, borderLeft: `1.5px solid ${C.cyan}`, boxShadow: "-12px 0 32px rgba(0,0,0,0.4)", paddingTop: "max(14px, env(safe-area-inset-top))" }}>
+      style={{ position: "fixed", top: 0, right: 0, bottom: 0, width: 360, boxSizing: "border-box", zIndex: 45, display: "flex", flexDirection: "column", background: C.panel, borderLeft: `1px solid ${C.border}`, boxShadow: "-12px 0 32px rgba(0,0,0,0.4)", paddingTop: "max(14px, env(safe-area-inset-top))" }}>
       {inner}
     </aside>
   );
@@ -4253,7 +4320,7 @@ function ChordSheet({ choices, start = 0, onClose, onRename, C, useSharp, sequen
     <div role="dialog" aria-modal="true" aria-label={`${title} — chord and voicings`} onClick={onClose} className="tdp-sheet-backdrop"
       style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(4,6,12,0.62)", display: "flex", alignItems: "flex-end", justifyContent: "center", paddingTop: "max(12px, env(safe-area-inset-top))" }}>
       <div ref={sheet} data-chord-sheet className="tdp-sheet" onClick={(e) => e.stopPropagation()}
-        style={{ width: "100%", maxWidth: 640, maxHeight: "100%", display: "flex", flexDirection: "column", background: C.panel, border: `1.5px solid ${C.cyan}`, borderBottom: "none", borderRadius: "18px 18px 0 0", overflow: "hidden", boxShadow: "0 -12px 40px rgba(0,0,0,0.5)", paddingBottom: "env(safe-area-inset-bottom)",
+        style={{ width: "100%", maxWidth: 640, maxHeight: "100%", display: "flex", flexDirection: "column", background: C.panel, border: `1px solid ${C.border}`, borderBottom: "none", borderRadius: "18px 18px 0 0", overflow: "hidden", boxShadow: "0 -12px 40px rgba(0,0,0,0.5)", paddingBottom: "env(safe-area-inset-bottom)",
           transform: dragY ? `translateY(${dragY}px)` : undefined, transition: dragging ? "none" : "transform .26s cubic-bezier(.2,.9,.3,1.12)" }}>
         {inner}
       </div>
@@ -4364,7 +4431,7 @@ function useChordChanges() { return _usePref("ttp:chordChanges", "auto", (x) => 
 /* 🎯 read chords with the trained model too — one switch for the Audio panel and the stems' Full band chart, on unless turned off */
 function useChordModel() { const [v, set] = _usePref("ttp:chordModel", "1", (x) => x === "0" || x === "1"); return [v === "1", (on) => set(on ? "1" : "0")]; }
 function ChordModelToggle({ C, on, onToggle, disabled }) {
-  return <button onClick={onToggle} disabled={disabled} aria-pressed={on} title={CHORD_MODEL_TIP} style={{ ...chip(C), padding: "5px 10px", borderColor: on ? C.green : C.border, color: on ? C.green : C.dim }}>{on ? "🎯 Chord model ✓" : "🎯 Chord model"}</button>;
+  return <button onClick={onToggle} disabled={disabled} aria-pressed={on} title={CHORD_MODEL_TIP} style={{ ...chip(C), padding: "5px 10px", borderColor: on ? C.green : C.border, color: on ? C.green : C.dim }}>{on ? <><Ico n="target" />{" Chord model ✓"}</> : <><Ico n="target" />{" Chord model"}</>}</button>;
 }
 /* → the engine opts for a decode */
 function chordReadingOpts(songKey, keyUse, changes) {
@@ -4391,7 +4458,7 @@ function ChordReadingControls({ C, songKey, onSongKey, detectedKey, keyUse, onKe
       <span style={{ marginLeft: 4 }}>Chord changes:</span>
       {CHANGE_CHOICES.map(([k, lbl, tip]) => (
         <button key={k} onClick={() => changes !== k && onChanges(k)} disabled={disabled} title={tip}
-          style={{ ...chip(C), padding: "4px 9px", borderColor: changes === k ? C.cyan : C.border, color: changes === k ? C.cyan : C.dim }}>{lbl}{changes === k ? " ✓" : ""}</button>
+          style={{ ...chip(C), padding: "4px 9px", borderColor: changes === k ? C.amber : C.border, color: changes === k ? C.amber : C.dim }}>{lbl}{changes === k ? " ✓" : ""}</button>
       ))}
     </span>
   );
@@ -4402,7 +4469,7 @@ function ChordVocabPicker({ C, value, onChange, sixNine, onSixNine, disabled }) 
       Chord names:
       {VOCAB_CHOICES.map(([k, lbl, tip]) => (
         <button key={k} onClick={() => value !== k && onChange(k)} disabled={disabled} title={tip}
-          style={{ ...chip(C), padding: "4px 9px", borderColor: value === k ? C.cyan : C.border, color: value === k ? C.cyan : C.dim }}>{lbl}{value === k ? " ✓" : ""}</button>
+          style={{ ...chip(C), padding: "4px 9px", borderColor: value === k ? C.amber : C.border, color: value === k ? C.amber : C.dim }}>{lbl}{value === k ? " ✓" : ""}</button>
       ))}
       {onSixNine && value !== "full" && value !== "lite" && (
         <label title="a heard 6/9 is written as… (a 6 is written maj7) — the tonic-major chart convention; triad = don't detect 6 or 6/9" style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
@@ -4444,17 +4511,17 @@ function ExportPanel({ exp, setExp, C, bpm, semis, copy, download, copied, downl
         <span style={{ display: "inline-flex", gap: 6 }}>
           {!exp.bytes && <button onClick={copy} style={{ ...chip(C), padding: "3px 9px", borderColor: copied ? C.green : C.border, color: copied ? C.green : C.dim }}>{copied ? "copied ✓" : "copy"}</button>}
           {share && typeof navigator !== "undefined" && navigator.share && <button onClick={share} title="send it with the share sheet (Files, Mail, AirDrop, another app)" style={{ ...chip(C), padding: "3px 9px", color: C.cyan }}>↗ share</button>}
-          <button onClick={download} title={`download as .${extOf(exp.fmt)}`} style={{ ...chip(C), padding: "3px 9px", borderColor: downloaded ? C.green : C.border, color: downloaded ? C.green : C.cyan }}>{downloaded ? "saved ✓" : "⬇ download"}</button>
+          <button onClick={download} title={`download as .${extOf(exp.fmt)}`} style={{ ...chip(C), padding: "3px 9px", borderColor: downloaded ? C.green : C.border, color: downloaded ? C.green : C.text }}>{downloaded ? "saved ✓" : <><Ico n="download" />{" download"}</>}</button>
           <button onClick={() => setExp(null)} style={{ ...chip(C), padding: "3px 9px" }}>close</button>
         </span>
       </div>
       {exp.bytes ? (
-        <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 8, padding: "12px 12px", fontSize: 12, color: C.dim, lineHeight: 1.6 }}>
-          🎹 Standard MIDI File · {exp.bytes.length.toLocaleString()} bytes · ♩={score && score.tempoMap ? "~" : ""}{Math.round(bpm * 10) / 10}{score && score.tempoMap ? ` (${score.tempoMap.length} tempo changes)` : ""}{semis ? ` · transposed ${semis > 0 ? "+" : ""}${semis} st` : ""}. Binary, so there's nothing to copy — hit <b style={{ color: C.cyan }}>⬇ download</b> to save the <b>.mid</b> and open it in any DAW or notation app.
+        <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 12, padding: "12px 12px", fontSize: 12, color: C.dim, lineHeight: 1.6 }}>
+          <Ico n="perform" /> Standard MIDI File · {exp.bytes.length.toLocaleString()} bytes · ♩={score && score.tempoMap ? "~" : ""}{Math.round(bpm * 10) / 10}{score && score.tempoMap ? ` (${score.tempoMap.length} tempo changes)` : ""}{semis ? ` · transposed ${semis > 0 ? "+" : ""}${semis} st` : ""}. Binary, so there's nothing to copy — hit <b style={{ color: C.cyan }}><Ico n="download" /> download</b> to save the <b>.mid</b> and open it in any DAW or notation app.
         </div>
       ) : (
         <textarea readOnly value={exp.text} spellCheck={false} className="tdp-scroll"
-          style={{ width: "100%", height: 120, resize: "vertical", boxSizing: "border-box", background: C.bg, color: C.text, border: `1px solid ${C.border}`, borderRadius: 8, padding: 10, fontSize: 12, lineHeight: 1.5, fontFamily: MONO_FONT, outline: "none" }} />
+          style={{ width: "100%", height: 120, resize: "vertical", boxSizing: "border-box", background: C.bg, color: C.text, border: `1px solid ${C.border}`, borderRadius: 12, padding: 10, fontSize: 12, lineHeight: 1.5, fontFamily: MONO_FONT, outline: "none" }} />
       )}
       {exp.fmt === "abc" && <div style={{ fontSize: TYPE.xs, color: C.dim, marginTop: 6, lineHeight: 1.6 }}>ABC notation 2.1 (UTF-8, <code>%abc-2.1</code> header) — real, playable notes + chord symbols, pitches written against the key signature. Copy it into any ABC player (e.g. abcjs / the editor at abcnotation.com), or download.<br />{setAbcExt && <AbcExtToggle C={C} ext={abcExt} setExt={setAbcExt} />}</div>}
       {exp.fmt === "musicxml" && <div style={{ fontSize: TYPE.xs, color: C.dim, marginTop: 6 }}>Save as <b>.musicxml</b> and open in MuseScore / Guitar Pro — carries chord symbols + notes + meter. Round-trips back into this app.</div>}
@@ -4534,9 +4601,9 @@ function LiveTuner({ C, useSharp }) {
   const inTune = pitch && Math.abs(pitch.cents) <= 5;
   const centsColor = !pitch ? C.dim : inTune ? C.green : Math.abs(pitch.cents) <= 15 ? C.amber : C.red;
   return (
-    <section className="panel-rise" style={{ position: "relative", background: C.panel, border: `1px solid ${C.border}`, borderRadius: 12, padding: 20, maxWidth: 560, margin: "0 auto" }}>
-      <SectionLabel C={C}>LIVE TUNER · monophonic (YIN pitch detection)</SectionLabel>
-      <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 10, padding: "26px 16px", textAlign: "center", marginBottom: 14 }}>
+    <section className="panel-rise" style={{ position: "relative", background: C.panel, border: `1px solid ${C.border}`, borderRadius: 16, padding: 20, maxWidth: 560, margin: "0 auto" }}>
+      <SectionLabel C={C}>TUNER</SectionLabel>
+      <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 12, padding: "26px 16px", textAlign: "center", marginBottom: 14 }}>
         <div style={{ fontFamily: "'Space Mono', monospace", fontWeight: 700, fontSize: 64, lineHeight: 1, color: pitch ? C.cyan : C.dim }}>
           {pitch ? pitch.note : listening ? "…" : "—"}
         </div>
@@ -4546,7 +4613,7 @@ function LiveTuner({ C, useSharp }) {
       </div>
 
       {/* ±50¢ tuning meter */}
-      <div style={{ position: "relative", height: 14, background: C.bg, border: `1px solid ${C.border}`, borderRadius: 8, marginBottom: 6, overflow: "hidden" }}>
+      <div style={{ position: "relative", height: 14, background: C.bg, border: `1px solid ${C.border}`, borderRadius: 12, marginBottom: 6, overflow: "hidden" }}>
         <div style={{ position: "absolute", left: "50%", top: 0, bottom: 0, width: 2, background: C.border, transform: "translateX(-50%)" }} />
         {pitch && <div style={{ position: "absolute", top: 1, bottom: 1, width: 6, borderRadius: 3, background: centsColor, left: `calc(${50 + Math.max(-50, Math.min(50, pitch.cents))}% - 3px)`, transition: "left .08s linear, background .1s" }} />}
       </div>
@@ -4554,7 +4621,7 @@ function LiveTuner({ C, useSharp }) {
 
       <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, marginBottom: 6, fontSize: 12, color: C.dim }}>
         <label htmlFor="ttp-tuner-preset">Tuning</label>
-        <select id="ttp-tuner-preset" value={presetId} onChange={(e) => setPresetId(e.target.value)} style={{ background: C.bg, color: C.text, border: `1px solid ${C.border}`, borderRadius: 6, padding: "4px 6px", fontSize: 12 }}>
+        <select id="ttp-tuner-preset" value={presetId} onChange={(e) => setPresetId(e.target.value)} style={{ background: C.bg, color: C.text, border: `1px solid ${C.border}`, borderRadius: 8, padding: "4px 6px", fontSize: 12 }}>
           {TUNER_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}{p.id === TUNER_DEFAULT ? " — default" : ""}</option>)}
         </select>
       </div>
@@ -4566,7 +4633,7 @@ function LiveTuner({ C, useSharp }) {
 
       <div style={{ textAlign: "center" }}>
         <button onClick={listening ? stop : start} style={{ ...toggle(C), display: "inline-block", flex: "none", padding: "10px 26px", fontSize: 14, ...(listening ? activeToggle(C) : inactiveToggle(C)), borderColor: listening ? C.green : C.border, color: listening ? C.green : C.text }}>
-          {listening ? "■ Stop" : "🎤 Listen"}
+          {listening ? <><Ico n="stop" />{" Stop"}</> : <><Ico n="mic" />{" Listen"}</>}
         </button>
       </div>
       {err && <div style={{ marginTop: 12, color: C.red, fontSize: 12, textAlign: "center" }}>{err}</div>}
@@ -4740,21 +4807,21 @@ function LyricsCapture({ C }) {
   const LANGS = [["en-US", "English (US)"], ["en-GB", "English (UK)"], ["es-ES", "Español"], ["fr-FR", "Français"], ["de-DE", "Deutsch"], ["it-IT", "Italiano"], ["pt-BR", "Português"], ["ja-JP", "日本語"]];
 
   return (
-    <section className="panel-rise" style={{ position: "relative", background: C.panel, border: `1px solid ${C.border}`, borderRadius: 12, padding: 20, maxWidth: 620, margin: "0 auto" }}>
-      <SectionLabel C={C}>LYRICS CAPTURE · live speech-to-text (Web Speech API)</SectionLabel>
+    <section className="panel-rise" style={{ position: "relative", background: C.panel, border: `1px solid ${C.border}`, borderRadius: 16, padding: 20, maxWidth: 620, margin: "0 auto" }}>
+      <SectionLabel C={C}>LISTEN FOR LYRICS (experimental)</SectionLabel>
       <div style={{ fontSize: 12, color: C.dim, lineHeight: 1.6, marginBottom: 14 }}>
         Play the song out loud on any speaker and tap <b>Listen</b> — this transcribes the vocals your mic hears, live. It uses your <b>browser's built-in</b> speech recognition (no model download). Best on clean, vocal-forward audio; treat the result as a draft to tidy.
       </div>
 
       {!supported ? (
-        <div style={{ fontSize: 13, color: C.amber, background: C.bg, border: `1px solid ${C.border}`, borderRadius: 10, padding: 16, lineHeight: 1.6 }}>
+        <div style={{ fontSize: 13, color: C.amber, background: C.bg, border: `1px solid ${C.border}`, borderRadius: 12, padding: 16, lineHeight: 1.6 }}>
           Live lyrics capture isn't available in this browser — the Web Speech API is unsupported here (notably <b>iOS Safari</b>). It works in <b>Chrome</b>, <b>Edge</b> and <b>desktop Safari</b>.
         </div>
       ) : (
         <>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: 14 }}>
             <button onClick={listening ? stop : start} style={{ ...toggle(C), flex: "none", padding: "9px 22px", fontSize: 14, ...(listening ? activeToggle(C) : inactiveToggle(C)), borderColor: listening ? C.red : C.amber, color: listening ? C.red : C.amber }}>
-              {listening ? "■ Stop" : "🎙️ Listen"}
+              {listening ? <><Ico n="stop" />{" Stop"}</> : <><Ico n="mic" />{" Listen"}</>}
             </button>
             <select value={lang} onChange={(e) => { setLang(e.target.value); if (listening) restart(); }} style={{ ...chip(C), padding: "7px 10px", cursor: "pointer" }}>
               {LANGS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -4771,17 +4838,17 @@ function LyricsCapture({ C }) {
           </div>
 
           {listening && quiet && (
-            <div style={{ fontSize: 12, color: C.amber, background: C.bg, border: `1px solid ${C.amber}`, borderRadius: 8, padding: "8px 12px", marginBottom: 12, lineHeight: 1.6 }}>
-              ⚠ <b>No sound is reaching the microphone.</b> The recognizer is running but has nothing to hear — check which input device your browser is using (site mic settings / OS sound input), that the mic isn't muted, and that the song is playing out loud near it.
+            <div style={{ fontSize: 12, color: C.amber, background: C.bg, border: `1px solid ${C.amber}`, borderRadius: 12, padding: "8px 12px", marginBottom: 12, lineHeight: 1.6 }}>
+              <Ico n="warn" /> <b>No sound is reaching the microphone.</b> The recognizer is running but has nothing to hear — check which input device your browser is using (site mic settings / OS sound input), that the mic isn't muted, and that the song is playing out loud near it.
             </div>
           )}
           {listening && !quiet && noWords && (
-            <div style={{ fontSize: 12, color: C.dim, background: C.bg, border: `1px solid ${C.border}`, borderRadius: 8, padding: "8px 12px", marginBottom: 12, lineHeight: 1.6 }}>
-              🎤 Sound is reaching the mic, but the recognizer hasn't caught any <i>words</i> yet — browser speech recognition is built for talking and struggles with singing over instruments. Try a vocal-forward section, turn the vocal up (or use an isolated-vocal stem), and move the speaker closer to the mic.
+            <div style={{ fontSize: 12, color: C.dim, background: C.bg, border: `1px solid ${C.border}`, borderRadius: 12, padding: "8px 12px", marginBottom: 12, lineHeight: 1.6 }}>
+              <Ico n="mic" /> Sound is reaching the mic, but the recognizer hasn't caught any <i>words</i> yet — browser speech recognition is built for talking and struggles with singing over instruments. Try a vocal-forward section, turn the vocal up (or use an isolated-vocal stem), and move the speaker closer to the mic.
             </div>
           )}
 
-          <div style={{ minHeight: 140, maxHeight: 300, overflowY: "auto", background: C.bg, border: `1px solid ${C.border}`, borderRadius: 10, padding: 14, fontSize: 14, lineHeight: 1.7, color: C.text, whiteSpace: "pre-wrap", marginBottom: 12 }}>
+          <div style={{ minHeight: 140, maxHeight: 300, overflowY: "auto", background: C.bg, border: `1px solid ${C.border}`, borderRadius: 12, padding: 14, fontSize: 14, lineHeight: 1.7, color: C.text, whiteSpace: "pre-wrap", marginBottom: 12 }}>
             {finalText ? finalText : !listening && <span style={{ color: C.dim }}>Transcribed lyrics will appear here…</span>}
             {interim && <span style={{ color: C.dim }}>{finalText ? " " : ""}{interim}</span>}
           </div>
@@ -4894,9 +4961,9 @@ function ScanReviewRow({ C, it, pg, tok, checked, onCheck, onApprove, onReject, 
   const col = it.status === "approved" ? C.green : it.status === "sure" ? C.text : C.amber;
   const badge = it.status === "approved" ? "✓" : it.status === "sure" ? `${Math.round(it.prob * 100)}%` : `${Math.round(it.prob * 100)}% ?`;
   return (
-    <div style={{ position: "relative", borderRadius: 8, overflow: "hidden", border: `1px solid ${selected || it.status === "check" ? C.amber : C.border}`, background: dx > 0 ? "rgba(30,142,62,0.25)" : dx < 0 ? "rgba(217,48,37,0.22)" : C.bg }}>
+    <div style={{ position: "relative", borderRadius: 12, overflow: "hidden", border: `1px solid ${selected || it.status === "check" ? C.amber : C.border}`, background: dx > 0 ? "rgba(30,142,62,0.25)" : dx < 0 ? "rgba(217,48,37,0.22)" : C.bg }}>
       <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 14px", fontSize: 12, color: C.text, pointerEvents: "none" }}>
-        <span style={{ opacity: dx > 20 ? 1 : 0 }}>✓ approve</span><span style={{ opacity: dx < -20 ? 1 : 0 }}>not a chord ✕</span>
+        <span style={{ opacity: dx > 20 ? 1 : 0 }}>✓ approve</span><span style={{ opacity: dx < -20 ? 1 : 0 }}>not a chord <Ico n="close" /></span>
       </div>
       <div onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setDx(0); }}
         style={{ position: "relative", display: "flex", alignItems: "center", gap: 10, padding: "6px 8px", background: C.panel, transform: `translateX(${dx}px)`, transition: dx ? "none" : "transform 0.15s", touchAction: "pan-y", cursor: "pointer", userSelect: "none" }}>
@@ -5079,12 +5146,12 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onPicked, onChart, onLinkR
     <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", padding: 8, borderTop: `1px solid ${C.amber}`, background: C.panel }}>
       <span style={{ fontSize: TYPE.xs, color: C.dim }}>{selItem ? `bar ${selItem.bar}` : "this box"}</span>
       <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && draftOk) save(draft); }} placeholder="chord, e.g. Bb7"
-        style={{ width: 110, background: C.bg, border: `1px solid ${draftOk ? C.border : C.red}`, color: C.text, borderRadius: 6, padding: "4px 8px", fontSize: 13, fontFamily: UI_FONT }} />
+        style={{ width: 110, background: C.bg, border: `1px solid ${draftOk ? C.border : C.red}`, color: C.text, borderRadius: 8, padding: "4px 8px", fontSize: 13, fontFamily: UI_FONT }} />
       <button disabled={!draftOk} onClick={() => save(draft)} style={{ ...chip(C), color: C.green }}>✓ Use</button>
       {selRead.r && selRead.r.alternatives && selRead.r.alternatives.map((a) => <button key={a} onClick={() => save(a)} style={chip(C)}>{a}</button>)}
       <button onClick={() => save("")} style={chip(C)}>not a chord</button>
-      {fix[sel] !== undefined && <button onClick={() => { const { [sel]: _, ...rest } = fix; setHist((h) => [...h.slice(-40), fix]); setFix(rest); setSel(null); }} style={chip(C)}>↺ as read</button>}
-      <button onClick={() => setSel(null)} style={chip(C)}>✕</button>
+      {fix[sel] !== undefined && <button onClick={() => { const { [sel]: _, ...rest } = fix; setHist((h) => [...h.slice(-40), fix]); setFix(rest); setSel(null); }} style={chip(C)}><Ico n="reset" /> as read</button>}
+      <button onClick={() => setSel(null)} style={chip(C)}><Ico n="close" /></button>
     </div>
   );
   const fbtn = (id, label) => <button onClick={() => setFilter(id)} style={{ ...chip(C), ...(filter === id ? { borderColor: C.amber, color: C.amber } : {}) }}>{label}</button>;
@@ -5098,8 +5165,8 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onPicked, onChart, onLinkR
       <SectionLabel C={C}>SCAN A LEAD SHEET · photo or PDF</SectionLabel>
       <input ref={fileRef} type="file" onChange={onFile} style={{ display: "none" }} />
       <button onClick={() => fileRef.current && fileRef.current.click()} disabled={!!busy}
-        style={{ width: "100%", background: C.bg, border: `1px dashed ${C.border}`, color: C.amber, borderRadius: 10, padding: "22px 12px", fontSize: 14, cursor: busy ? "default" : "pointer", fontFamily: UI_FONT }}>
-        {busy || "⬆  Upload a photo, screenshot or scanned PDF of a lead sheet"}
+        style={{ width: "100%", background: C.bg, border: `1px dashed ${C.border}`, color: C.amber, borderRadius: 12, padding: "22px 12px", fontSize: 14, cursor: busy ? "default" : "pointer", fontFamily: UI_FONT }}>
+        {busy || <><Ico n="upload" />{"  Upload a photo, screenshot or scanned PDF of a lead sheet"}</>}
       </button>
       {/^reading chords/.test(busy) && <div style={{ marginTop: 6 }}><JobCancel C={C} model={window.TTP_CHORD_OCR} stall={ocrStall} label="the chord reader" /></div>}
       {/* UX review #8: one line of purpose; the rest folds away */}
@@ -5126,27 +5193,27 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onPicked, onChart, onLinkR
             ? <span style={{ color: C.green }}> · read from the PDF's text layer{doc && doc.rebuilt ? <span style={{ color: C.amber }}> — {doc.rebuilt} chord{doc.rebuilt === 1 ? "" : "s"} rebuilt from ♭ / ♯ the PDF draws as shapes (marked below)</span> : " (exact — no OCR)"}{doc && doc.tempo ? ` · ♩=${doc.tempo}` : ""}{doc && doc.tuning ? ` · tuning ${doc.tuning}` : ""} </span>
             : <span> · read as {readWith === "hand" ? "hand-copied" : "printed"}{autoPick ? (autoPick.asked ? " (auto: both readers tried)" : " (auto)") : ""} </span>}
           {restoredN > 0 && <span style={{ color: C.green }}> · {restoredN} earlier correction{restoredN > 1 ? "s" : ""} restored </span>}
-          {imgsRef.current && <button onClick={reread} disabled={!!busy} style={{ ...chip(C), marginLeft: 4 }}>{readWith === "text" ? "↻ Read with OCR instead" : `↻ Read again as ${other === "hand" ? "hand-copied (Real Book)" : "printed"}`}</button>}
-          {readWith !== "text" && textRef.current && <button onClick={() => showText(textRef.current)} disabled={!!busy} style={{ ...chip(C), marginLeft: 4 }}>↻ Read the PDF's text</button>}
+          {imgsRef.current && <button onClick={reread} disabled={!!busy} style={{ ...chip(C), marginLeft: 4 }}>{readWith === "text" ? <><Ico n="loop" />{" Read with OCR instead"}</> : <><Ico n="loop" />{` Read again as ${other === "hand" ? "hand-copied (Real Book)" : "printed"}`}</>}</button>}
+          {readWith !== "text" && textRef.current && <button onClick={() => showText(textRef.current)} disabled={!!busy} style={{ ...chip(C), marginLeft: 4 }}><Ico n="loop" /> Read the PDF's text</button>}
         </div>
       )}
       {items.length > 0 && (
-        <div style={{ marginTop: 10, border: `1px solid ${C.border}`, borderRadius: 10, padding: 8, background: C.bg }}>
+        <div style={{ marginTop: 10, border: `1px solid ${C.border}`, borderRadius: 12, padding: 8, background: C.bg }}>
           <div data-review-progress style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
             <span style={{ fontSize: 13, fontWeight: 700, color: todo ? C.text : C.green }}>{todo ? `Reviewed ${n.approved} of ${items.length}` : `✓ All ${items.length} chords approved`}</span>
             <span aria-hidden style={{ flex: 1, height: 6, borderRadius: 3, background: C.border, overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: `${Math.round((100 * n.approved) / Math.max(1, items.length))}%`, background: C.green, transition: "width .2s" }} /></span>
           </div>
           {!todo && (
-            <div data-review-done style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", padding: "8px 10px", border: `1px solid ${C.green}`, borderRadius: 8, marginBottom: 8, background: `${C.green}12` }}>
+            <div data-review-done style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", padding: "8px 10px", border: `1px solid ${C.green}`, borderRadius: 12, marginBottom: 8, background: `${C.green}12` }}>
               <span style={{ fontSize: 12, color: C.text, flex: "1 1 200px" }}>The chart below is ready — every chord checked.</span>
               <button onClick={() => proRef.current && proRef.current()} style={{ ...chip(C), padding: "6px 14px", borderColor: C.amber, color: C.amber, fontWeight: 700 }}>Open in Chord Sheet Maker Pro</button>
-              {onLinkRecording && <button onClick={onLinkRecording} title="optional: play it with a recording — your chords stay, the recording gives the timing" style={{ ...chip(C), padding: "6px 12px", borderColor: C.cyan, color: C.cyan }}>🎧 Link a recording (optional)</button>}
+              {onLinkRecording && <button onClick={onLinkRecording} title="optional: play it with a recording — your chords stay, the recording gives the timing" style={{ ...chip(C), padding: "6px 12px", borderColor: C.cyan, color: C.cyan }}><Ico n="listen" /> Link a recording (optional)</button>}
             </div>
           )}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
             {fbtn("todo", `To review (${todo})`)}{fbtn("approved", `Approved (${n.approved})`)}{fbtn("all", `All (${items.length})`)}
             <span style={{ flex: 1 }} />
-            <button onClick={undo} disabled={!hist.length} style={{ ...chip(C), opacity: hist.length ? 1 : 0.4 }}>↶ Undo</button>
+            <button onClick={undo} disabled={!hist.length} style={{ ...chip(C), opacity: hist.length ? 1 : 0.4 }}><Ico n="undo" /> Undo</button>
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginTop: 8 }}>
             {todo > 0 && n.check === 0 && <button onClick={() => approve(items.filter((x) => x.status !== "approved").map((x) => x.key))} style={{ ...chip(C), color: C.green, borderColor: C.green, fontWeight: 700 }}>✓ Looks right — approve all {todo}</button>}
@@ -5155,7 +5222,7 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onPicked, onChart, onLinkR
             <button onClick={() => { const q = {}; for (const it of shown) if (it.status !== "approved") q[it.key] = true; setPicked(q); }} style={chip(C)}>Select shown</button>
             {pickedKeys.length > 0 && <>
               <button onClick={() => approve(pickedKeys)} style={{ ...chip(C), color: C.green, borderColor: C.green }}>✓ Approve selected ({pickedKeys.length})</button>
-              <button onClick={() => reject(pickedKeys)} style={chip(C)}>✕ Not chords ({pickedKeys.length})</button>
+              <button onClick={() => reject(pickedKeys)} style={chip(C)}><Ico n="close" /> Not chords ({pickedKeys.length})</button>
               <button onClick={() => setPicked({})} style={chip(C)}>Clear</button>
             </>}
           </div>
@@ -5172,9 +5239,9 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onPicked, onChart, onLinkR
           </div>
         </div>
       )}
-      {sel && !shown.some((it) => it.key === sel) && editor && <div style={{ marginTop: 8, border: `1px solid ${C.amber}`, borderRadius: 8, overflow: "hidden" }}>{editor}</div>}
+      {sel && !shown.some((it) => it.key === sel) && editor && <div style={{ marginTop: 8, border: `1px solid ${C.amber}`, borderRadius: 12, overflow: "hidden" }}>{editor}</div>}
       {pages && pages.map((p, pi) => (
-        <div key={pi} style={{ position: "relative", marginTop: 12, border: `1px solid ${C.border}`, borderRadius: 6, overflow: "hidden", background: "#fff" }}>
+        <div key={pi} style={{ position: "relative", marginTop: 12, border: `1px solid ${C.border}`, borderRadius: 8, overflow: "hidden", background: "#fff" }}>
           <img src={p.preview} alt={`page ${pi + 1}`} style={{ width: "100%", display: "block" }} />
           {p.layout.tokens.map((t, i) => {
             const k = `${pi}.${i}`, r = readsOf(p, pi)[i], unsure = r && !r.fixed && r.prob < 0.8;
@@ -5195,7 +5262,7 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onPicked, onChart, onLinkR
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: 10, fontSize: TYPE.xs, color: C.dim }}>
               <button onClick={onLinkRecording}
                 title="have a recording of this song? link it to this chart: the chords are read from the recording WITH the chart as evidence, on the recording's timing, and every place they disagree is listed"
-                style={{ ...chip(C), padding: "4px 12px", borderColor: C.cyan, color: C.cyan }}>🎧 Link a recording →</button>
+                style={{ ...chip(C), padding: "4px 12px", borderColor: C.cyan, color: C.cyan }}><Ico n="listen" /> Link a recording →</button>
               <span>optional — play this chart with a recording: your chords stay, the recording gives the timing</span>
             </div>
           )}
@@ -5213,8 +5280,8 @@ function LyricsPanel({ C, useSharp, incoming }) {
   return (
     <div style={{ maxWidth: 620, margin: "0 auto" }}>
       <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
-        <button role="tab" aria-selected={sub === "import"} onClick={() => setSub("import")} style={{ ...toggle(C), ...(sub === "import" ? activeToggle(C) : inactiveToggle(C)) }}>📄 Import chords / ChordPro</button>
-        <button role="tab" aria-selected={sub === "live"} onClick={() => setSub("live")} style={{ ...toggle(C), ...(sub === "live" ? activeToggle(C) : inactiveToggle(C)) }}>🎙️ Live capture</button>
+        <button role="tab" aria-selected={sub === "import"} onClick={() => setSub("import")} style={{ ...toggle(C), ...(sub === "import" ? activeToggle(C) : inactiveToggle(C)) }}><Ico n="page" /> Import chords / ChordPro</button>
+        <button role="tab" aria-selected={sub === "live"} onClick={() => setSub("live")} style={{ ...toggle(C), ...(sub === "live" ? activeToggle(C) : inactiveToggle(C)) }}><Ico n="mic" /> Live capture</button>
       </div>
       {sub === "live" ? <LyricsCapture C={C} /> : <LyricsImport C={C} useSharp={useSharp} incoming={incoming} />}
     </div>
@@ -5358,15 +5425,15 @@ function LyricsImport({ C, useSharp = true, incoming }) {
   };
 
   return (
-    <section className="panel-rise" style={{ position: "relative", background: C.panel, border: `1px solid ${C.border}`, borderRadius: 12, padding: 20 }}>
-      <SectionLabel C={C}>IMPORT · CHORDS-OVER-LYRICS or CHORDPRO → LYRICS-ONLY SHEET</SectionLabel>
+    <section className="panel-rise" style={{ position: "relative", background: C.panel, border: `1px solid ${C.border}`, borderRadius: 16, padding: 20 }}>
+      <SectionLabel C={C}>LYRICS ONLY · from a chord sheet or ChordPro</SectionLabel>
       <div style={{ fontSize: 12, color: C.dim, lineHeight: 1.6, marginBottom: 12 }}>
         Paste a song from <b>ultimate-guitar.com</b> (chords-over-lyrics) or drop in a <b>ChordPro</b> file — the chords are stripped and the words are re-arranged into a clean, printable <b>lyrics-only</b> sheet with section headers. Everything stays on your device.
       </div>
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: 10 }}>
         <label style={{ ...chip(C), padding: "6px 14px", cursor: "pointer", color: C.amber, borderColor: C.amber }}>
-          ⬆ Upload text / ChordPro
+          <Ico n="upload" /> Upload text / ChordPro
           <input type="file" onChange={onFile} style={{ display: "none" }} />
         </label>
         <button onClick={loadExample} style={{ ...chip(C), padding: "6px 14px" }}>Load example</button>
@@ -5379,12 +5446,12 @@ function LyricsImport({ C, useSharp = true, incoming }) {
         onChange={(e) => setRaw(e.target.value)}
         placeholder={"Paste chords-over-lyrics or ChordPro here…\n\n       C            G\nThere's a bright golden haze on the meadow"}
         spellCheck={false}
-        style={{ width: "100%", boxSizing: "border-box", minHeight: 120, resize: "vertical", background: C.bg, border: `1px solid ${C.border}`, borderRadius: 10, padding: 12, fontSize: 12.5, lineHeight: 1.5, color: C.text, fontFamily: MONO_FONT, marginBottom: 14 }}
+        style={{ width: "100%", boxSizing: "border-box", minHeight: 120, resize: "vertical", background: C.bg, border: `1px solid ${C.border}`, borderRadius: 12, padding: 12, fontSize: 12.5, lineHeight: 1.5, color: C.text, fontFamily: MONO_FONT, marginBottom: 14 }}
       />
 
       {parsed && parsed.sections.length > 0 ? (
         <>
-          <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 10, padding: "22px 20px", marginBottom: 12, maxHeight: 460, overflowY: "auto" }}>
+          <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 12, padding: "22px 20px", marginBottom: 12, maxHeight: 460, overflowY: "auto" }}>
             {parsed.title && <div style={{ textAlign: "center", fontWeight: 700, fontSize: 17, color: C.text, marginBottom: 4, textDecoration: "underline" }}>{parsed.title}</div>}
             {parsed.subtitle && <div style={{ textAlign: "center", fontSize: 12, color: C.dim, marginBottom: 10 }}>{parsed.subtitle}</div>}
             {parsed.sections.map((sec, si) => (
@@ -5402,16 +5469,16 @@ function LyricsImport({ C, useSharp = true, incoming }) {
             <button onClick={copy} style={{ ...chip(C), padding: "6px 14px", color: copied ? C.green : C.text, borderColor: copied ? C.green : C.border }}>{copied ? "✓ Copied" : "Copy lyrics"}</button>
             <button onClick={download} style={{ ...chip(C), padding: "6px 14px" }}>Download .txt</button>
             <button onClick={sendToPerform} title="Open these lyrics in Chord Sheet Maker Pro's auto-scrolling Perform Lyrics stage view"
-              style={{ ...chip(C), padding: "6px 14px", color: sentPerf ? C.green : C.amber, borderColor: sentPerf ? C.green : C.amber, fontWeight: 600 }}>{sentPerf ? "opening Pro ✓" : "🎤 Perform on Chord Sheet Maker Pro"}</button>
+              style={{ ...chip(C), padding: "6px 14px", color: sentPerf ? C.green : C.amber, borderColor: sentPerf ? C.green : C.amber, fontWeight: 600 }}>{sentPerf ? "opening Pro ✓" : <><Ico n="mic" />{" Perform on Chord Sheet Maker Pro"}</>}</button>
             <button onClick={clear} style={{ ...chip(C), padding: "6px 14px", color: C.dim }}>Clear</button>
           </div>
         </>
       ) : raw.trim() ? (
-        <div style={{ fontSize: 12, color: C.dim, background: C.bg, border: `1px solid ${C.border}`, borderRadius: 10, padding: 16 }}>
+        <div style={{ fontSize: 12, color: C.dim, background: C.bg, border: `1px solid ${C.border}`, borderRadius: 12, padding: 16 }}>
           No lyric lines found — this looks like it's all chords, tab or directives. Paste a section that has words under the chords.
         </div>
       ) : (
-        <div style={{ fontSize: 12, color: C.dim, background: C.bg, border: `1px solid ${C.border}`, borderRadius: 10, padding: 16 }}>
+        <div style={{ fontSize: 12, color: C.dim, background: C.bg, border: `1px solid ${C.border}`, borderRadius: 12, padding: 16 }}>
           The formatted, chords-removed lyric sheet will appear here.
         </div>
       )}
@@ -5467,7 +5534,7 @@ function StaffView({ events, activeIdx, C, useSharp }) {
       <div style={{ fontSize: TYPE.xs, letterSpacing: 2, color: C.dim, marginBottom: 4 }}>
         STAFF · {layout.clef === "bass" ? "BASS CLEF" : "TREBLE CLEF"} (auto from register)
       </div>
-      <div ref={boxRef} className="tdp-scroll" style={{ overflowX: "auto", background: C.bg, border: `1px solid ${C.border}`, borderRadius: 10, marginBottom: 10 }}>
+      <div ref={boxRef} className="tdp-scroll" style={{ overflowX: "auto", background: C.bg, border: `1px solid ${C.border}`, borderRadius: 12, marginBottom: 10 }}>
         <svg width={width} height={height} style={{ display: "block" }}>
           {[0, 2, 4, 6, 8].map((s) => <line key={s} x1={6} y1={yOf(s)} x2={width - 6} y2={yOf(s)} stroke={C.border} strokeWidth={1} />)}
           <text x={10} y={layout.clef === "bass" ? yOf(6) + STEP : yOf(2)} fontSize={40} fill={C.dim} dominantBaseline="middle">{layout.clef === "bass" ? "𝄢" : "𝄞"}</text>
@@ -5518,8 +5585,8 @@ function useBeatGrid(tracked, firstSound) {
     let last = null;
     try { last = JSON.parse(localStorage.getItem(BEAT_INFLIGHT) || "null"); localStorage.removeItem(BEAT_INFLIGHT); } catch (_) { last = null; }
     if (!last || !(Date.now() - (last.t || 0) < 6 * 3600e3)) return "";
-    return `Last time, 🥁 Find bar 1 didn't finish — the page reloaded while ${beatStageText(last)}${last.sec ? ` (${(last.sec / 60).toFixed(1)} min of audio)` : ""}. ` +
-      "On an iPhone or iPad that is iOS ending the page for memory. Try it right after loading the song, before ✂ Split, ⚖ A/B clarity or 🎸 Guitar → Tab — or on a shorter clip.";
+    return `Last time, Find bar 1 didn't finish — the page reloaded while ${beatStageText(last)}${last.sec ? ` (${(last.sec / 60).toFixed(1)} min of audio)` : ""}. ` +
+      "On an iPhone or iPad that is iOS ending the page for memory. Try it right after loading the song, before Split, A/B clarity or Guitar → Tab — or on a shorter clip.";
   });
   const src = useMemo(() => (learned && useLearned ? learned : tracked && tracked.length ? { beats: tracked, downbeats: null } : null), [learned, useLearned, tracked]);
   // tempo-map tolerance: Muscriptor's 25 ms for beat_this's precise beats, 50 ms for the built-in
@@ -5585,9 +5652,9 @@ function TempoBarsPanel({ C, bg, pos, onFindBars, canFindBars, label = "TEMPO & 
   const sec2 = (t) => { const a = Math.abs(t); return `${t < 0 ? "−" : ""}${Math.floor(a / 60)}:${(a % 60).toFixed(2).padStart(5, "0")}`; };
   const changed = JSON.stringify(timing) !== JSON.stringify(NO_TIMING);
   const nMap = grid.tempoMap ? grid.tempoMap.length : 0;
-  const seg = (on) => ({ ...chip(C), padding: "3px 9px", borderColor: on ? C.cyan : C.border, color: on ? C.cyan : C.dim });
+  const seg = (on) => ({ ...chip(C), padding: "3px 9px", borderColor: on ? C.amber : C.border, color: on ? C.amber : C.dim });
   return (
-    <div style={{ border: `1px solid ${C.border}`, borderRadius: 10, padding: 10, marginBottom: 10, fontSize: TYPE.xs, color: C.dim }}>
+    <div style={{ border: `1px solid ${C.border}`, borderRadius: 12, padding: 10, marginBottom: 10, fontSize: TYPE.xs, color: C.dim }}>
       <div style={{ letterSpacing: 2, marginBottom: 4 }}>{label}</div>
       <div style={{ lineHeight: 1.6, marginBottom: 8 }}>
         {!grid.detected ? <>No beat detected — set <b>♩=</b> so the bars line up.</>
@@ -5613,21 +5680,21 @@ function TempoBarsPanel({ C, bg, pos, onFindBars, canFindBars, label = "TEMPO & 
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
         <span>Bar line at <b style={{ color: C.text }}>{sec2(fd)}</b></span>
-        <button onClick={() => set({ firstDownbeat: timelineNudge(grid.timeline, fd, -1) })} title="move the bar lines one beat earlier" style={{ ...chip(C), padding: "3px 8px" }}>◀ beat</button>
-        <button onClick={() => set({ firstDownbeat: timelineNudge(grid.timeline, fd, 1) })} title="move the bar lines one beat later" style={{ ...chip(C), padding: "3px 8px" }}>beat ▶</button>
+        <button onClick={() => set({ firstDownbeat: timelineNudge(grid.timeline, fd, -1) })} title="move the bar lines one beat earlier" style={{ ...chip(C), padding: "3px 8px" }}><Ico n="left" /> beat</button>
+        <button onClick={() => set({ firstDownbeat: timelineNudge(grid.timeline, fd, 1) })} title="move the bar lines one beat later" style={{ ...chip(C), padding: "3px 8px" }}>beat <Ico n="right" /></button>
         {pos != null && <button onClick={() => set({ firstDownbeat: pos })} title="pause playback on a downbeat (the “1” of a bar), then tap" style={{ ...chip(C), padding: "3px 9px", color: C.amber }}>Bar 1 here ({sec2(pos)})</button>}
         {learned ? (
           <>
-            <button onClick={() => setUseLearned(true)} style={seg(useLearned)} title="beats + downbeats from the beat_this model">🥁 beat_this</button>
+            <button onClick={() => setUseLearned(true)} style={seg(useLearned)} title="beats + downbeats from the beat_this model"><Ico n="drums" /> beat_this</button>
             <button onClick={() => setUseLearned(false)} style={seg(!useLearned)} title="the built-in (no-model) beat tracker">built-in</button>
           </>
         ) : canFindBars && (
           <button onClick={onFindBars} disabled={!!prog} title="learned beat + DOWNBEAT tracker (beat_this, ≈ 22 MB, downloaded once; runs on this device) — finds bar 1 and the meter by itself" style={{ ...chip(C), padding: "3px 10px", color: C.green }}>
-            {prog ? `🥁 Finding bars… ${beatStageText(prog)}` : "🥁 Find bar 1 (ML)"}
+            {prog ? <><Ico n="drums" />{` Finding bars… ${beatStageText(prog)}`}</> : <><Ico n="drums" />{" Find bar 1 (ML)"}</>}
           </button>
         )}
         {prog && <JobCancel C={C} model={window.TTP_BEAT_MODEL} stall={bg.stall} label="the beat model" />}
-        {changed && <button onClick={() => setTiming(NO_TIMING)} style={{ ...chip(C), padding: "3px 9px" }}>↺ Back to the detected grid</button>}
+        {changed && <button onClick={() => setTiming(NO_TIMING)} style={{ ...chip(C), padding: "3px 9px" }}><Ico n="reset" /> Back to the detected grid</button>}
       </div>
       {err && <div style={{ color: C.red || C.amber, marginTop: 6 }}>{err}</div>}
     </div>
@@ -5687,9 +5754,9 @@ function CheckByEar({ C, score, getBuffer, onStart }) {
   };
   return (
     <span style={{ display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: 6, fontSize: TYPE.xs, color: C.dim }}>
-      <button onClick={start} title="the recording in your LEFT ear, the chart in your RIGHT — hear a wrong chord or a bar line in the wrong place at once" style={{ ...chip(C), padding: "4px 12px", borderColor: on ? C.green : C.border, color: on ? C.green : C.cyan }}>{on ? "■ Stop check" : "🎧 Check by ear"}</button>
-      <button onClick={() => setSplit(true)} style={{ ...chip(C), padding: "3px 8px", borderColor: split ? C.cyan : C.border, color: split ? C.cyan : C.dim }} title="recording left, chart right">L | R</button>
-      <button onClick={() => setSplit(false)} style={{ ...chip(C), padding: "3px 8px", borderColor: !split ? C.cyan : C.border, color: !split ? C.cyan : C.dim }} title="both in the middle, with a balance slider">Mix</button>
+      <button onClick={start} title="the recording in your LEFT ear, the chart in your RIGHT — hear a wrong chord or a bar line in the wrong place at once" style={{ ...chip(C), padding: "4px 12px", borderColor: on ? C.green : C.border, color: on ? C.green : C.cyan }}>{on ? <><Ico n="stop" />{" Stop check"}</> : <><Ico n="listen" />{" Check by ear"}</>}</button>
+      <button onClick={() => setSplit(true)} style={{ ...chip(C), padding: "3px 8px", borderColor: split ? C.amber : C.border, color: split ? C.amber : C.dim }} title="recording left, chart right">L | R</button>
+      <button onClick={() => setSplit(false)} style={{ ...chip(C), padding: "3px 8px", borderColor: !split ? C.amber : C.border, color: !split ? C.amber : C.dim }} title="both in the middle, with a balance slider">Mix</button>
       {!split && <input type="range" min={0} max={1} step={0.05} value={bal} onChange={(e) => setBal(+e.target.value)} title="recording ↔ chart" style={{ width: 90 }} />}
     </span>
   );
@@ -5738,7 +5805,7 @@ function ScoreTabPanel({ C, r, parts, part, onPart, follow, onFollow, onSeek, fm
   }, [r]);
   const nm = (m) => _NOTE_NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
   return (
-    <div style={{ fontSize: TYPE.xs, color: C.dim, marginBottom: 8, lineHeight: 1.6, border: `1px solid ${C.cyan}`, borderRadius: 8, padding: "8px 10px" }}>
+    <div style={{ fontSize: TYPE.xs, color: C.dim, marginBottom: 8, lineHeight: 1.6, border: `1px solid ${C.cyan}`, borderRadius: 12, padding: "8px 10px" }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
         <span style={{ fontSize: TYPE.xs, letterSpacing: 2 }}>TAB FROM THE SCORE</span>
         {parts.length > 1 && (
@@ -5751,11 +5818,11 @@ function ScoreTabPanel({ C, r, parts, part, onPart, follow, onFollow, onSeek, fm
         <span>Tab follows:</span>
         {Object.entries(LINK_FOLLOW).map(([k, v]) => (
           <button key={k} onClick={() => onFollow(k)} title={k === "recording" ? "only the notes heard; strings from the score where they agree" : k === "balanced" ? "the notes heard, plus score notes the model missed but faintly heard" : "the score's notes on the recording's timing (extra notes left out)"}
-            style={{ ...chip(C), padding: "2px 8px", borderColor: follow === k ? C.cyan : C.border, color: follow === k ? C.cyan : C.dim }}>{v.label}</button>
+            style={{ ...chip(C), padding: "2px 8px", borderColor: follow === k ? C.amber : C.border, color: follow === k ? C.amber : C.dim }}>{v.label}</button>
         ))}
       </div>
       <div style={{ marginTop: 4 }}>
-        🎸 <b style={{ color: C.text }}>{r.partNames.join(" + ")}</b>: <b style={{ color: C.green }}>{s.matched}</b> of {s.scoreNotes} score notes heard{s.recovered ? <>, <b style={{ color: C.green }}>{s.recovered}</b> found again in the model's quieter onsets</> : null} ({pct(s.agreement)}) · strings and frets <b>from the score</b> for those · {s.extra} heard note{s.extra === 1 ? "" : "s"} not in the part {follow === "score" ? "left out" : "kept, fingered around them"} · {s.missed} score note{s.missed === 1 ? "" : "s"} not heard{follow === "score" ? " (written in from the score)" : ""}{r.capo ? ` · capo ${r.capo} (the recording is ${r.transpose} semitone${Math.abs(r.transpose) === 1 ? "" : "s"} up)` : r.transpose < 0 ? ` · tuned down ${-r.transpose}` : ""}.
+        <Ico n="guitar" /> <b style={{ color: C.text }}>{r.partNames.join(" + ")}</b>: <b style={{ color: C.green }}>{s.matched}</b> of {s.scoreNotes} score notes heard{s.recovered ? <>, <b style={{ color: C.green }}>{s.recovered}</b> found again in the model's quieter onsets</> : null} ({pct(s.agreement)}) · strings and frets <b>from the score</b> for those · {s.extra} heard note{s.extra === 1 ? "" : "s"} not in the part {follow === "score" ? "left out" : "kept, fingered around them"} · {s.missed} score note{s.missed === 1 ? "" : "s"} not heard{follow === "score" ? " (written in from the score)" : ""}{r.capo ? ` · capo ${r.capo} (the recording is ${r.transpose} semitone${Math.abs(r.transpose) === 1 ? "" : "s"} up)` : r.transpose < 0 ? ` · tuned down ${-r.transpose}` : ""}.
       </div>
       {byBar.length > 0 && (
         <div style={{ marginTop: 6 }}>
@@ -5764,7 +5831,7 @@ function ScoreTabPanel({ C, r, parts, part, onPart, follow, onFollow, onSeek, fm
             {byBar.map((b) => (
               <button key={b.bar} onClick={() => onSeek(b.t)} title={`${b.missed.length ? "not heard: " + b.missed.map(nm).join(" ") : ""}${b.missed.length && b.extra.length ? " · " : ""}${b.extra.length ? "heard, not in the part: " + b.extra.map(nm).join(" ") : ""}`}
                 style={{ ...chip(C), padding: "1px 7px", fontSize: TYPE.xs, borderColor: C.amber, color: C.amber }}>
-                ▶ {b.bar}{b.sourceBar && b.sourceBar !== b.bar ? ` (${b.sourceBar})` : ""} · {fmt(b.t)}{b.missed.length ? ` −${b.missed.length}` : ""}{b.extra.length ? ` +${b.extra.length}` : ""}
+                <Ico n="play" /> {b.bar}{b.sourceBar && b.sourceBar !== b.bar ? ` (${b.sourceBar})` : ""} · {fmt(b.t)}{b.missed.length ? ` −${b.missed.length}` : ""}{b.extra.length ? ` +${b.extra.length}` : ""}
               </button>
             ))}
           </div>
@@ -5783,12 +5850,12 @@ function ScoreLinkPanel({ C, file, res, busy, follow, onFollow, onPick, openName
   const bars = lk && lk.bars ? lk.bars.filter((b) => b.matched) : [];
   const pct = (x) => `${Math.round(100 * (x || 0))}%`;
   return (
-    <div style={{ marginBottom: 14, border: `1px solid ${file ? C.cyan : C.border}`, borderRadius: 10, padding: "10px 12px", background: C.raised, fontSize: TYPE.xs, lineHeight: 1.6 }}>
+    <div style={{ marginBottom: 14, border: `1px solid ${file ? C.cyan : C.border}`, borderRadius: 12, padding: "10px 12px", background: C.raised, fontSize: TYPE.xs, lineHeight: 1.6 }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
         <span style={{ fontSize: TYPE.xs, letterSpacing: 2, color: C.dim }}>{isSheet ? "SHEET" : "SCORE"}</span>
         {/* No `accept` filter — iOS greys out .gp/.gpx/.ptb (no UTI); the engine detects the format from the bytes. */}
         <label style={{ ...chip(C), padding: "4px 12px", cursor: busy ? "default" : "pointer", borderColor: file ? C.border : C.cyan, color: file ? C.dim : C.cyan }}>
-          📎 {file ? "Link another score" : "Link a score"}
+          <Ico n="link" /> {file ? "Link another score" : "Link a score"}
           <input type="file" onChange={onPick} disabled={busy} style={{ display: "none" }} />
         </label>
         {openName && (!file || file.name !== openName) && (
@@ -5803,22 +5870,22 @@ function ScoreLinkPanel({ C, file, res, busy, follow, onFollow, onPick, openName
           <span style={{ color: C.dim }}>Chords follow:</span>
           {Object.entries(LINK_FOLLOW).map(([k, v]) => (
             <button key={k} onClick={() => onFollow(k)} disabled={busy} title={followTip(k, v)} aria-pressed={follow === k}
-              style={{ ...chip(C), padding: "3px 8px", borderColor: follow === k ? C.cyan : C.border, color: follow === k ? C.cyan : C.dim }}>{followLabel(k, v)}</button>
+              style={{ ...chip(C), padding: "3px 8px", borderColor: follow === k ? C.amber : C.border, color: follow === k ? C.amber : C.dim }}>{followLabel(k, v)}</button>
           ))}
         </span>}
-        {file && <button onClick={onUnlink} disabled={busy} style={{ ...chip(C), padding: "3px 8px", color: C.dim }}>✕ Unlink</button>}
+        {file && <button onClick={onUnlink} disabled={busy} style={{ ...chip(C), padding: "3px 8px", color: C.dim }}><Ico n="close" /> Unlink</button>}
       </div>
       {!file && <div style={{ color: C.dim, marginTop: 6 }}>Have this song as a <b>MusicXML / Guitar Pro / Power Tab / MIDI</b> file? Link it.</div>}
       {!file && <HowItWorks C={C} folded>The chords are read from the recording <b>with the score as evidence</b>, the bars become the score's bars on the recording's own tempo (rubato included), the score's sections come along, and every place the recording plays something else is listed for review.</HowItWorks>}
-      {file && !lk && <div style={{ color: C.dim, marginTop: 6 }}>📄 <b style={{ color: C.text }}>{file.name}</b> · {file.chart ? "chord chart from Scan" : `${file.parts.length} part${file.parts.length === 1 ? "" : "s"}`} · {file.bars} bars{file.tempo ? ` · ♩=${file.tempo}` : ""} — {hasAudio ? (busy ? "linking…" : "ready") : "upload the recording above to link it"}.</div>}
-      {lk && !lk.ok && <div style={{ color: C.amber, marginTop: 6 }}>⚠ Couldn't link {file ? file.name : "the score"}: {lk.reason}</div>}
+      {file && !lk && <div style={{ color: C.dim, marginTop: 6 }}><Ico n="page" /> <b style={{ color: C.text }}>{file.name}</b> · {file.chart ? "chord chart from Scan" : `${file.parts.length} part${file.parts.length === 1 ? "" : "s"}`} · {file.bars} bars{file.tempo ? ` · ♩=${file.tempo}` : ""} — {hasAudio ? (busy ? "linking…" : "ready") : "upload the recording above to link it"}.</div>}
+      {lk && !lk.ok && <div style={{ color: C.amber, marginTop: 6 }}><Ico n="warn" /> Couldn't link {file ? file.name : "the score"}: {lk.reason}</div>}
       {lk && lk.ok && res.failed && (
-        <div style={{ color: C.amber, marginTop: 6 }}>⚠ <b>Weak match</b> ({pct(lk.confidence)}{lk.runnerUp ? `; next best key ${pct(lk.runnerUp.confidence)}` : ""}) — is this the same song and arrangement? The chart below is the <b>recording alone</b>.
+        <div style={{ color: C.amber, marginTop: 6 }}><Ico n="warn" /> <b>Weak match</b> ({pct(lk.confidence)}{lk.runnerUp ? `; next best key ${pct(lk.runnerUp.confidence)}` : ""}) — is this the same song and arrangement? The chart below is the <b>recording alone</b>.
           {" "}<button onClick={onForce} style={{ ...chip(C), padding: "1px 8px", borderColor: C.amber, color: C.amber }}>Link anyway</button></div>
       )}
       {lk && lk.ok && !res.failed && (
         <div style={{ marginTop: 6, color: C.dim }}>
-          📄 <b style={{ color: C.text }}>{file && file.name}</b> linked — {word} bars {bars.length ? `${bars[0].index + 1}–${bars[bars.length - 1].index + 1}` : "–"} ↔ {fmt(lk.coverage.audioFrom)}–{fmt(lk.coverage.audioTo)} of the recording · ♩≈<b style={{ color: C.amber }}>{Math.round(lk.tempo)}</b>{lk.scoreTempo ? ` (score says ${lk.scoreTempo})` : ""}
+          <Ico n="page" /> <b style={{ color: C.text }}>{file && file.name}</b> linked — {word} bars {bars.length ? `${bars[0].index + 1}–${bars[bars.length - 1].index + 1}` : "–"} ↔ {fmt(lk.coverage.audioFrom)}–{fmt(lk.coverage.audioTo)} of the recording · ♩≈<b style={{ color: C.amber }}>{Math.round(lk.tempo)}</b>{lk.scoreTempo ? ` (score says ${lk.scoreTempo})` : ""}
           {" · "}{lk.transpose ? <b style={{ color: C.amber }}>recording is {lk.transpose > 0 ? "+" : ""}{lk.transpose} semitone{Math.abs(lk.transpose) === 1 ? "" : "s"} from the {word} (capo / transposed) — the chart is in the recording's key</b> : "same key"}
           {" · "}match <b style={{ color: C.green }}>{pct(lk.confidence)}</b>{lk.runnerUp ? <span title="similarity at the best WRONG transposition — the gap is how sure the link is"> (next best key {pct(lk.runnerUp.confidence)})</span> : null}
           {lk.form && lk.form.jumps && lk.form.jumps.length > 0 && <>
@@ -5830,9 +5897,9 @@ function ScoreLinkPanel({ C, file, res, busy, follow, onFollow, onPick, openName
               : <>The recording plays the same chords throughout.</>}
             {onSheetOffset && <span style={{ display: "inline-flex", alignItems: "center", gap: 4, marginLeft: 6 }}>
               Chords early or late?
-              <button onClick={() => onSheetOffset(sheetOffset - 1)} disabled={busy} aria-label="move the sheet's chords one beat earlier" style={{ ...chip(C), padding: "1px 8px" }}>◀ beat</button>
+              <button onClick={() => onSheetOffset(sheetOffset - 1)} disabled={busy} aria-label="move the sheet's chords one beat earlier" style={{ ...chip(C), padding: "1px 8px" }}><Ico n="left" /> beat</button>
               <b style={{ color: sheetOffset ? C.amber : C.dim, minWidth: 26, textAlign: "center" }}>{sheetOffset > 0 ? "+" : ""}{sheetOffset}</b>
-              <button onClick={() => onSheetOffset(sheetOffset + 1)} disabled={busy} aria-label="move the sheet's chords one beat later" style={{ ...chip(C), padding: "1px 8px" }}>beat ▶</button>
+              <button onClick={() => onSheetOffset(sheetOffset + 1)} disabled={busy} aria-label="move the sheet's chords one beat later" style={{ ...chip(C), padding: "1px 8px" }}>beat <Ico n="right" /></button>
             </span>}
           </> : res.agreement != null && <>
             <br />The recording agrees with the {word} <b style={{ color: C.green }}>{pct(res.agreement)}</b> of the time{res.disagreements ? <> — <b style={{ color: C.amber }}>{res.disagreements}</b> chord{res.disagreements === 1 ? "" : "s"} differ: they're in the review list with the {word}'s chord one tap away.</> : "."}
@@ -5925,7 +5992,7 @@ function GuitarTabPanel({ C, useSharp, gtrNotes, gtrOnset, bg, bpb, sections, na
         <ScoreTabPanel C={C} r={gtrLinked} parts={gtrLinkParts} part={gtrLinkPart} onPart={setGtrLinkPart} follow={linkFollow} onFollow={setLinkFollow} onSeek={onSeek} fmt={fmt} useSharp={useSharp} />
       ) : (
       <div style={{ fontSize: TYPE.xs, color: C.dim, marginBottom: 6, lineHeight: 1.6 }}>
-        🎸 <b style={{ color: C.text }}>{gtrNotes.length} notes</b> from the guitar model{from ? <> · read from <b style={{ color: C.text }}>{from}</b></> : null} · strings <b>inferred</b> (fingerScore — playable, not necessarily the player's) · bars come from <b>Tempo &amp; bars</b> above · <b>AlphaTex (tab)</b> exports every note with its string.
+        <Ico n="guitar" /> <b style={{ color: C.text }}>{gtrNotes.length} notes</b> from the guitar model{from ? <> · read from <b style={{ color: C.text }}>{from}</b></> : null} · strings <b>inferred</b> (fingerScore — playable, not necessarily the player's) · bars come from <b>Tempo &amp; bars</b> above · <b>AlphaTex (tab)</b> exports every note with its string.
         {linkedNow && !gtrLinkParts.length && <> · the linked score has no guitar part to take strings from.</>}
       </div>
       )}
@@ -5941,14 +6008,14 @@ function GuitarTabPanel({ C, useSharp, gtrNotes, gtrOnset, bg, bpb, sections, na
         {gtrCapo > 0 && <span>frets relative to the capo</span>}
       </div>}
       {!gtrLinked && gtrSuggest && gtrSuggest.id !== gtrTuning && (
-        <div style={{ fontSize: TYPE.xs, color: C.amber, border: `1px dashed ${C.amber}`, borderRadius: 6, padding: "5px 8px", marginBottom: 6, lineHeight: 1.5 }}>
+        <div style={{ fontSize: TYPE.xs, color: C.amber, border: `1px dashed ${C.amber}`, borderRadius: 8, padding: "5px 8px", marginBottom: 6, lineHeight: 1.5 }}>
           Detected: <b>{gtrSuggest.label}</b> ({Math.round((gtrSuggest.confidence || 0.6) * 100)}%) — {gtrSuggest.standard.unplayable} note{gtrSuggest.standard.unplayable === 1 ? "" : "s"} sit below standard tuning's low E.{" "}
           <button aria-label={`Use ${gtrSuggest.label}`} onClick={() => { setGtrUndo({ tuning: gtrTuning, capo: gtrCapo }); setGtrTuning(gtrSuggest.id); }} style={{ ...chip(C), padding: "2px 9px", borderColor: C.amber, color: C.amber }}>Apply</button>
           <span style={{ color: C.dim }}> (a full mix's bass can do this too — keep standard if the guitar is in standard)</span>
         </div>
       )}
       {!gtrLinked && gtrDetect && gtrDetect.capo && gtrDetect.capo.capo !== gtrCapo && (
-        <div style={{ fontSize: TYPE.xs, color: C.amber, border: `1px dashed ${C.amber}`, borderRadius: 6, padding: "5px 8px", marginBottom: 6, lineHeight: 1.5 }}>
+        <div style={{ fontSize: TYPE.xs, color: C.amber, border: `1px dashed ${C.amber}`, borderRadius: 8, padding: "5px 8px", marginBottom: 6, lineHeight: 1.5 }}>
           Sounds like <b>capo {gtrDetect.capo.capo}</b> ({Math.round(gtrDetect.capo.confidence * 100)}%) — {Math.round(gtrDetect.capo.openShare * 100)}% of the notes fall on its open strings (vs {Math.round(gtrDetect.capo.openShare0 * 100)}% without).{" "}
           <button aria-label={`Use capo ${gtrDetect.capo.capo}`} onClick={() => { setGtrUndo({ tuning: gtrTuning, capo: gtrCapo }); setGtrCapo(gtrDetect.capo.capo); }} style={{ ...chip(C), padding: "2px 9px", borderColor: C.amber, color: C.amber }}>Apply</button>
         </div>
@@ -5983,7 +6050,7 @@ function CleanUpCard({ C, state, stall, busy, playing, heard, canCompare, onClea
   const btn = (on, colour) => ({ ...chip(C), padding: "5px 12px", ...(on ? { borderColor: colour || C.amber, color: colour || C.amber } : { borderColor: C.border, color: C.text }) });
   const wait = busy ? { opacity: 0.5, cursor: "default" } : null;
   const list = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
-  const box = (colour, children) => <div data-clean-up={state.at} role={state.at === "work" ? undefined : "status" /* not every percent aloud */} style={{ fontSize: 12, color: C.dim, marginBottom: 12, padding: "8px 12px", background: C.raised, border: `1px solid ${colour}`, borderRadius: 8, lineHeight: 1.6 }}>{children}</div>;
+  const box = (colour, children) => <div data-clean-up={state.at} role={state.at === "work" ? undefined : "status" /* not every percent aloud */} style={{ fontSize: 12, color: C.dim, marginBottom: 12, padding: "8px 12px", background: C.raised, border: `1px solid ${colour}`, borderRadius: 12, lineHeight: 1.6 }}>{children}</div>;
   const row = { display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 };
   if (state.at === "offer") return box(C.amber, <>
     <span><b style={{ color: C.text }}>This recording has {list(state.faults.map((f) => f.text))}.</b> That makes chords and notes harder to read. Cleaning up fixes it and reads the recording again; you can compare and undo.</span>
@@ -6000,9 +6067,9 @@ function CleanUpCard({ C, state, stall, busy, playing, heard, canCompare, onClea
   return box(C.green, <>
     <span><b style={{ color: C.green }}>Cleaned up</b> — {list(state.done)}. {state.unread ? "The chart still shows the reading from before." : "Everything here now reads the cleaned recording."}{state.later ? " The tab and voices below were read before; run them again to use it." : ""}</span>
     <div style={row}>
-      {canCompare && [["clean", "Cleaned"], ["orig", "Original"]].map(([k, lbl]) => { const on = playing && heard === k; return <button key={k} aria-pressed={on} onClick={() => onHear(k)} style={btn(on, C.green)}>{on ? "■" : "▶"} {lbl}</button>; })}
+      {canCompare && [["clean", "Cleaned"], ["orig", "Original"]].map(([k, lbl]) => { const on = playing && heard === k; return <button key={k} aria-pressed={on} onClick={() => onHear(k)} style={btn(on, C.green)}>{on ? <Ico n="stop" /> : <Ico n="play" />} {lbl}</button>; })}
       <button onClick={onUndo} disabled={busy} style={{ ...btn(false), ...wait }}>Use the original</button>
-      <button onClick={onSave} style={btn(false)}>⬇ Cleaned WAV</button>
+      <button onClick={onSave} style={btn(false)}><Ico n="download" /> Cleaned WAV</button>
     </div>
   </>);
 }
@@ -6541,7 +6608,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
    * scoreToVocalMidi); this is only the download glue. */
   const exportVocalScore = (fmt) => {
     try {
-      if (!vocalParts.length) { setErr("Run 🎼 Voices (ML) first."); return; }
+      if (!vocalParts.length) { setErr("Run Voices (ML) first."); return; }
       const title = (name || "Vocals").replace(/\.[^.]+$/, "");
       const opts = { key: vocalKey, tempo: bpm, title, beatsPerBar: bpb, beatType: bpb === 6 ? 8 : 4,
         grid: vsGrid, legatoBeats: vsLegato ? 0.5 : 0, barsPerSystem: 4, sections };
@@ -6549,7 +6616,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
       if (fmt === "musicxml") { data = scoreToMultipartMusicXML(vocalParts, opts); mime = "application/vnd.recordare.musicxml+xml;charset=utf-8"; ext = "musicxml"; }
       else if (fmt === "abc") { data = scoreToMultipartABC(vocalParts, opts); mime = abcMimeFor(abcExt); ext = abcExt; }
       else if (fmt === "abc-copy") {
-        navigator.clipboard.writeText(scoreToMultipartABC(vocalParts, opts)).then(() => { setAbcCopied(true); setTimeout(() => setAbcCopied(false), 1500); }).catch(() => setErr("Copy failed — use ⬇ ABC instead."));
+        navigator.clipboard.writeText(scoreToMultipartABC(vocalParts, opts)).then(() => { setAbcCopied(true); setTimeout(() => setAbcCopied(false), 1500); }).catch(() => setErr("Copy failed — use ABC instead."));
         return;
       }
       else {
@@ -6693,14 +6760,14 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
   const hasFile = !!name;   // UX review #8: reading settings appear once there is a recording to read
 
   return (
-    <section className="panel-rise" style={{ position: "relative", background: C.panel, border: `1px solid ${C.border}`, borderRadius: 12, padding: 18 }}>
-      <SectionLabel C={C}>AUDIO → CHART · isolated-stem recognition (experimental)</SectionLabel>
+    <section className="panel-rise" style={{ position: "relative", background: C.panel, border: `1px solid ${C.border}`, borderRadius: 16, padding: 18 }}>
+      <SectionLabel C={C}>AUDIO TO CHART (experimental)</SectionLabel>
       {/* UX review #8: one line of purpose, then the ways to bring a recording in; the rest folds away, and the reading
           settings appear once there is a file to read */}
       <div data-purpose style={{ fontSize: 13, color: C.dim, marginBottom: 10 }}>Chords, notes, drums, tab or stems from a recording — best on one isolated instrument.</div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: 14 }}>
         <label style={{ ...toggle(C), flex: "none", padding: "8px 16px", cursor: "pointer", borderColor: C.amber, color: C.amber }}>
-          ⬆ Upload audio / video
+          <Ico n="upload" /> Upload audio / video
           {/* NO accept filter on purpose: iOS maps accept→UTIs and GREYS OUT valid
               audio files (MP3/M4A/WAV), leaving only video selectable. decodeAudioData
               validates the file instead — same lesson as the Guitar Pro upload. */}
@@ -6708,16 +6775,16 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
         </label>
         <LiveCapture C={C} onCaptured={onCaptured} disabled={busy} />
         <span style={{ display: "inline-flex", gap: 4 }}>
-          {[["chords", "Chords (guitar/piano)"], ["notes", "Notes (bass/lead)"], ["drums", "🥁 Drums"]].map(([k, lbl]) => (
-            <button key={k} onClick={() => switchKind(k)} disabled={busy} style={{ ...chip(C), padding: "5px 10px", borderColor: kind === k ? C.cyan : C.border, color: kind === k ? C.cyan : C.dim }}>{lbl}</button>
+          {[["chords", "Chords (guitar/piano)"], ["notes", "Notes (bass/lead)"], ["drums", "Drums"]].map(([k, lbl]) => (
+            <button key={k} onClick={() => switchKind(k)} disabled={busy} style={{ ...chip(C), padding: "5px 10px", borderColor: kind === k ? C.amber : C.border, color: kind === k ? C.amber : C.dim }}>{lbl}</button>
           ))}
         </span>
         {hasFile && kind !== "drums" && <button onClick={toggleIsolate} disabled={busy} title="isolate the center channel (where vocals usually sit) before analysing — for scoring sung harmony from a full mix"
-          style={{ ...chip(C), padding: "5px 10px", borderColor: isolate ? C.green : C.border, color: isolate ? C.green : C.dim }}>{isolate ? "🎤 Vocals isolated ✓" : "🎤 Isolate vocals"}</button>}
+          style={{ ...chip(C), padding: "5px 10px", borderColor: isolate ? C.green : C.border, color: isolate ? C.green : C.dim }}>{isolate ? <><Ico n="mic" />{" Vocals isolated ✓"}</> : <><Ico n="mic" />{" Isolate vocals"}</>}</button>}
         {hasFile && kind === "chords" && <ChordVocabPicker C={C} value={vocab} onChange={(v) => setVocab(v)} sixNine={sixNine} onSixNine={(v) => setSixNine(v)} disabled={busy} />}
         {hasFile && kind === "chords" && <ChordModelToggle C={C} on={chordML} onToggle={() => setChordML(!chordML)} disabled={busy} />}
         {pendingRead && (
-          <div role="alert" data-pending-read style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", margin: "8px 0 12px", padding: "8px 12px", background: C.panel, border: `1px solid ${C.amber}`, borderRadius: 8, fontSize: 12, color: C.dim }}>
+          <div role="alert" data-pending-read style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", margin: "8px 0 12px", padding: "8px 12px", background: C.panel, border: `1px solid ${C.amber}`, borderRadius: 12, fontSize: 12, color: C.dim }}>
             <span>{pendingRead.label}: reading the recording again replaces the chart and removes your {chordEdits} chord edit{chordEdits === 1 ? "" : "s"}.{pendingRead.stale ? " Until then the chart shows the previous reading." : ""}</span>
             <span style={{ display: "flex", gap: 6 }}>
               <button onClick={() => { const g = pendingRead.go; setPendingRead(null); g(); }} style={{ ...toggle(C), padding: "4px 12px", flex: "none" }}>Read again</button>
@@ -6727,22 +6794,22 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
         )}
         {hasFile && kind === "chords" && <ChordReadingControls C={C} songKey={songKey} onSongKey={setSongKey} detectedKey={beatInfo && !songKey ? beatInfo.key : null} keyUse={keyUse} onKeyUse={setKeyUse} changes={changes} onChanges={setChanges} disabled={busy} useSharp={useSharp} />}
         {hasFile && kind === "chords" && <button onClick={voices} disabled={busy} title="per-VOICE note transcription (the actual sung notes, not just a chord) via a pluggable ML model — for dense vocal harmony"
-          style={{ ...chip(C), padding: "5px 10px", borderColor: mlScore ? C.green : C.border, color: mlScore ? C.green : C.dim }}>🎼 Voices (ML)</button>}
+          style={{ ...chip(C), padding: "5px 10px", borderColor: mlScore ? C.green : C.border, color: mlScore ? C.green : C.dim }}><Ico n="chart" /> Voices (ML)</button>}
         {hasFile && kind !== "drums" && <button onClick={guitarTab} disabled={busy} title="guitar (or any plucked-string) stem → every note + the string it's on, as an editable tab chart (ML note model ≈ 25 MB, downloaded once; runs on this device)"
-          style={{ ...chip(C), padding: "5px 10px", borderColor: gtrNotes && gtrNotes.length ? C.green : C.border, color: gtrNotes && gtrNotes.length ? C.green : C.dim }}>🎸 Guitar → Tab (ML)</button>}
+          style={{ ...chip(C), padding: "5px 10px", borderColor: gtrNotes && gtrNotes.length ? C.green : C.border, color: gtrNotes && gtrNotes.length ? C.green : C.dim }}><Ico n="guitar" /> Guitar → Tab (ML)</button>}
         {ref.current.stereo && kind !== "drums" && <button onClick={runAB} disabled={busy || ab === "busy"} title="does isolating the center actually clean up THIS file's harmony? compares chroma clarity of the mix vs. the isolated center"
-          style={{ ...chip(C), padding: "5px 10px", borderColor: C.border, color: C.dim }}>{ab === "busy" ? "measuring…" : "⚖ A/B clarity"}</button>}
+          style={{ ...chip(C), padding: "5px 10px", borderColor: C.border, color: C.dim }}>{ab === "busy" ? "measuring…" : <><Ico n="balance" />{" A/B clarity"}</>}</button>}
         {hasFile && !(cleanUp && cleanUp.at !== "offer") && <button onClick={runCleanUp} disabled={reading} title="remove mains hum, strong steady noise, clipped peaks and channel faults, then read the recording again — tone and level stay as they are, and you can compare and undo"
           style={{ ...chip(C), padding: "5px 10px", borderColor: C.border, color: C.dim }}>Clean up</button>}
         {name && <span style={{ fontSize: TYPE.xs, color: C.dim, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 180 }}>{name}{dur ? ` · ${fmt(dur)}` : ""}</span>}
       </div>
 
       <HowItWorks C={C} folded>
-        Upload a <b>clean, isolated instrument stem</b> (one guitar / piano / bass) — an <b>audio file</b> (MP3/M4A/WAV) <b>or a video</b> (MP4/MOV; the audio track is extracted). Decoded + analysed entirely on your device; nothing is uploaded. <b>Clean up</b> removes mains hum, strong steady noise and clipped peaks first (offered by itself when hum is loud enough to spoil the reading). Chordal stems → a chord chart (export / send to Pro); a single-note stem (bass/lead) → notes; a <b>drum</b> recording → <b>🥁 Drums</b> (a groove chart + drum MIDI / notation — no chords). For a <b>full stereo mix</b>, tap <b>🎤 Isolate vocals</b> to center-extract the vocal (where lead + backing harmony usually sit) before charting — the zero-download karaoke trick.
-        <br />No file? <b>🖥 Capture a tab</b> records a song playing in another browser tab (desktop Chrome/Edge — tick “Share tab audio”), or <b>🎙 Record</b> from the mic. Have a <b>full mix</b>? <b>✂ Split this mix into stems</b> below charts every instrument.
-        <br /><span style={{ color: C.dim }}>Already have real stems? A <b>ListenHub / Mureka</b> <code>listenhub music stem --audio song.mp3</code> split (per-instrument stems) drops straight in here — that separated stem is the cleanest possible input. <b>⚖ A/B clarity</b> tells you whether the separation actually helped before you commit to charting it.</span>
+        Upload a <b>clean, isolated instrument stem</b> (one guitar / piano / bass) — an <b>audio file</b> (MP3/M4A/WAV) <b>or a video</b> (MP4/MOV; the audio track is extracted). Decoded + analysed entirely on your device; nothing is uploaded. <b>Clean up</b> removes mains hum, strong steady noise and clipped peaks first (offered by itself when hum is loud enough to spoil the reading). Chordal stems → a chord chart (export / send to Pro); a single-note stem (bass/lead) → notes; a <b>drum</b> recording → <b><Ico n="drums" /> Drums</b> (a groove chart + drum MIDI / notation — no chords). For a <b>full stereo mix</b>, tap <b><Ico n="mic" /> Isolate vocals</b> to center-extract the vocal (where lead + backing harmony usually sit) before charting — the zero-download karaoke trick.
+        <br />No file? <b><Ico n="screen" /> Capture a tab</b> records a song playing in another browser tab (desktop Chrome/Edge — tick “Share tab audio”), or <b><Ico n="mic" /> Record</b> from the mic. Have a <b>full mix</b>? <b><Ico n="split" /> Split this mix into stems</b> below charts every instrument.
+        <br /><span style={{ color: C.dim }}>Already have real stems? A <b>ListenHub / Mureka</b> <code>listenhub music stem --audio song.mp3</code> split (per-instrument stems) drops straight in here — that separated stem is the cleanest possible input. <b><Ico n="balance" /> A/B clarity</b> tells you whether the separation actually helped before you commit to charting it.</span>
       </HowItWorks>
-      {busy && !(cleanUp && cleanUp.at === "work") && <div style={{ fontSize: 13, color: C.amber, marginBottom: 12 }}>{kind === "drums" ? `⏳ Reading the drums…${drumProg && drumProg.total ? ` ${Math.round((100 * drumProg.done) / drumProg.total)}%` : ""}` : gtrProg ? `⏳ Transcribing guitar… ${gtrProg.total ? `${gtrProg.done}/${gtrProg.total} × 10 s` : "loading the model"}` : mlProg != null ? `⏳ Reading the notes… ${mlProg > 0 ? `${Math.round(100 * mlProg)}%` : "loading the model"}` : chordProg ? `⏳ Listening with the chord model… ${chordProg.total ? `${Math.round((100 * chordProg.done) / chordProg.total)}%` : "loading"}` : "⏳ Analyzing… (FFT over the whole stem)"}{kind === "drums" && drumML ? <JobCancel C={C} model={window.TTP_DRUM_MODEL} stall={jobStall} label="the drum model" /> : gtrProg ? <JobCancel C={C} model={window.TTP_GUITAR_MODEL} stall={jobStall} label="the guitar model" /> : mlProg != null ? <JobCancel C={C} model={window.TTP_NOTE_MODEL} stall={jobStall} label="the note model" /> : chordProg ? <JobCancel C={C} model={window.TTP_CHORD_MODEL} stall={jobStall} label="the chord model" verb="Skip" /> : null}</div>}
+      {busy && !(cleanUp && cleanUp.at === "work") && <div style={{ fontSize: 13, color: C.amber, marginBottom: 12 }}>{kind === "drums" ? <><Ico n="wait" />{` Reading the drums…${drumProg && drumProg.total ? ` ${Math.round((100 * drumProg.done) / drumProg.total)}%` : ""}`}</> : gtrProg ? <><Ico n="wait" />{` Transcribing guitar… ${gtrProg.total ? `${gtrProg.done}/${gtrProg.total} × 10 s` : "loading the model"}`}</> : mlProg != null ? <><Ico n="wait" />{` Reading the notes… ${mlProg > 0 ? `${Math.round(100 * mlProg)}%` : "loading the model"}`}</> : chordProg ? <><Ico n="wait" />{` Listening with the chord model… ${chordProg.total ? `${Math.round((100 * chordProg.done) / chordProg.total)}%` : "loading"}`}</> : <><Ico n="wait" />{" Analyzing… (FFT over the whole stem)"}</>}{kind === "drums" && drumML ? <JobCancel C={C} model={window.TTP_DRUM_MODEL} stall={jobStall} label="the drum model" /> : gtrProg ? <JobCancel C={C} model={window.TTP_GUITAR_MODEL} stall={jobStall} label="the guitar model" /> : mlProg != null ? <JobCancel C={C} model={window.TTP_NOTE_MODEL} stall={jobStall} label="the note model" /> : chordProg ? <JobCancel C={C} model={window.TTP_CHORD_MODEL} stall={jobStall} label="the chord model" verb="Skip" /> : null}</div>}
       {chordNote && kind === "chords" && !busy && <div role="status" style={{ fontSize: 12, color: C.dim, marginBottom: 12 }}>{chordNote}</div>}
       {err && <div style={{ fontSize: 12, color: C.red, marginBottom: 12 }}>{err}</div>}
 
@@ -6751,9 +6818,9 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
 
       {/* 🥁 the recording sounds like drums: offer the drum reader (the chord decoder names drums' pitch as chords) */}
       {kind === "chords" && !busy && drumLike != null && drumLike >= 0.6 && (
-        <div style={{ fontSize: 12, color: C.text, marginBottom: 12, padding: "8px 12px", background: C.raised, border: `1px solid ${C.amber}`, borderRadius: 8, lineHeight: 1.6 }}>
-          🥁 <b>This sounds like a drum recording</b> ({Math.round(100 * drumLike)} % of its energy is percussive). Chords read from drums are just the drums' pitch, not harmony.{" "}
-          <button onClick={() => switchKind("drums")} style={{ ...chip(C), padding: "3px 10px", borderColor: C.amber, color: C.amber }}>🥁 Read it as drums</button>
+        <div style={{ fontSize: 12, color: C.text, marginBottom: 12, padding: "8px 12px", background: C.raised, border: `1px solid ${C.amber}`, borderRadius: 12, lineHeight: 1.6 }}>
+          <Ico n="drums" /> <b>This sounds like a drum recording</b> ({Math.round(100 * drumLike)} % of its energy is percussive). Chords read from drums are just the drums' pitch, not harmony.{" "}
+          <button onClick={() => switchKind("drums")} style={{ ...chip(C), padding: "3px 10px", borderColor: C.amber, color: C.amber }}><Ico n="drums" /> Read it as drums</button>
         </div>
       )}
 
@@ -6768,10 +6835,10 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
         const helps = ab.iso - ab.mix > 0.02;
         const pct = ab.mix > 0 ? Math.round(((ab.iso - ab.mix) / ab.mix) * 100) : 0;
         return (
-          <div style={{ fontSize: 12, color: C.dim, marginBottom: 12, padding: "8px 12px", background: C.raised, border: `1px solid ${helps ? C.green : C.border}`, borderRadius: 8, lineHeight: 1.6 }}>
+          <div style={{ fontSize: 12, color: C.dim, marginBottom: 12, padding: "8px 12px", background: C.raised, border: `1px solid ${helps ? C.green : C.border}`, borderRadius: 12, lineHeight: 1.6 }}>
             <b style={{ color: C.text }}>Harmony clarity</b> — mix <b style={{ color: C.amber }}>{ab.mix.toFixed(3)}</b> · isolated <b style={{ color: helps ? C.green : C.amber }}>{ab.iso.toFixed(3)}</b> ({pct >= 0 ? "+" : ""}{pct}%).{" "}
             {helps
-              ? <span style={{ color: C.green }}>Isolation cleans up the harmony here — worth using 🎤. (If it's still not clean enough, that's the case where a heavy ML separator might pay off.)</span>
+              ? <span style={{ color: C.green }}>Isolation cleans up the harmony here — worth using <Ico n="mic" />. (If it's still not clean enough, that's the case where a heavy ML separator might pay off.)</span>
               : <span>Isolation isn't improving clarity on this file — the vocal may not be centered, or it's already clean. A heavy ML separator likely wouldn't help either.</span>}
           </div>
         );
@@ -6790,7 +6857,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
           <DrumChartView C={C} hits={drumRes.hits} model={drumRes.method === "oaf-drums"} timeline={tl} bpm={bpm} bpb={bpb} base={(name || "song").replace(/\.[^.]+$/, "").replace(/[^\w.-]+/g, "_") || "song"} note={drumRes.note}>
             <button onClick={() => { const v = !drumML; setDrumML(v); try { localStorage.setItem("ttp:drumModel", v ? "1" : "0"); } catch (_) {} runDrums(v); }} disabled={busy}
               title="read the drums with the drum model (Magenta Onsets & Frames drums, trained on real kits): kick · snare · toms · hi-hat · ride · crash with velocities — a 4.9 MB download the first time"
-              style={{ ...chip(C), padding: "4px 12px", borderColor: drumML ? C.green : C.border, color: drumML ? C.green : C.dim }}>{drumML ? "🥁 drum model ✓" : "🥁 drum model"}</button>
+              style={{ ...chip(C), padding: "4px 12px", borderColor: drumML ? C.green : C.border, color: drumML ? C.green : C.dim }}>{drumML ? <><Ico n="drums" />{" drum model ✓"}</> : <><Ico n="drums" />{" drum model"}</>}</button>
           </DrumChartView>
         </div>
       )}
@@ -6801,15 +6868,15 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
       {mlScore && (
         <div style={{ marginBottom: 14 }}>
           <div style={{ fontSize: TYPE.xs, color: C.green, marginBottom: 6, lineHeight: 1.6 }}>
-            🎼 Per-voice note transcription (ML) — the actual sung notes, editable + exportable like any chart.
-            {mlNotes && mlNotes.length > 0 && <> <span style={{ color: C.dim }}>Voices split by pitch register (highest = voice 1). Rare voice crossings show as swaps — use ✎ Edit to fix.</span></>}
+            <Ico n="chart" /> Per-voice note transcription (ML) — the actual sung notes, editable + exportable like any chart.
+            {mlNotes && mlNotes.length > 0 && <> <span style={{ color: C.dim }}>Voices split by pitch register (highest = voice 1). Rare voice crossings show as swaps — use <Ico n="write" /> Edit to fix.</span></>}
           </div>
           {ref.current.mlRaw && (
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: 8, fontSize: TYPE.xs }}>
               <span style={{ color: C.dim }} title="basic-pitch's default threshold is tuned for a prominent lead; quiet backing harmonies need a lower threshold. Re-derived instantly (no re-inference).">Sensitivity:</span>
               {["lead", "balanced", "full"].map((k) => (
                 <button key={k} onClick={() => { setSens(k); applySens(k); }}
-                  style={{ ...chip(C), padding: "3px 9px", borderColor: sens === k ? C.cyan : C.border, color: sens === k ? C.cyan : C.dim }}>
+                  style={{ ...chip(C), padding: "3px 9px", borderColor: sens === k ? C.amber : C.border, color: sens === k ? C.amber : C.dim }}>
                   {SENS[k].label}
                 </button>
               ))}
@@ -6844,16 +6911,16 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
             </div>
           )}
           {vocalParts.length > 0 && (
-            <div style={{ border: `1px solid ${C.border}`, borderRadius: 6, padding: 10, marginBottom: 10, fontSize: TYPE.xs }}>
+            <div style={{ border: `1px solid ${C.border}`, borderRadius: 8, padding: 10, marginBottom: 10, fontSize: TYPE.xs }}>
               <div style={{ color: C.cyan, marginBottom: 6 }}>
-                📄 Vocal score — {vocalParts.length} {vocalParts.length === 1 ? "staff" : "staves"}, every part on its own line for rehearsal
+                <Ico n="page" /> Vocal score — {vocalParts.length} {vocalParts.length === 1 ? "staff" : "staves"}, every part on its own line for rehearsal
                 {voiceSuggest && voiceSuggest.count !== voiceCount && <span style={{ color: C.amber }}> · this stem sings up to {voiceSuggest.count} parts together</span>}
               </div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: 6 }}>
                 <span style={{ color: C.dim }} title="Range: S/A/T/B from each line's tessitura (choir). Lead + harmonies: how bands name parts — the lead goes on the top staff.">Parts:</span>
                 {[["range", "Range (S·A·T·B)"], ["harmony", "Lead + harmonies"], ["numbered", "Voice 1–N"]].map(([k, lbl]) => (
                   <button key={k} onClick={() => setPartNaming(k)}
-                    style={{ ...chip(C), padding: "3px 9px", borderColor: partNaming === k ? C.cyan : C.border, color: partNaming === k ? C.cyan : C.dim }}>{lbl}</button>
+                    style={{ ...chip(C), padding: "3px 9px", borderColor: partNaming === k ? C.amber : C.border, color: partNaming === k ? C.amber : C.dim }}>{lbl}</button>
                 ))}
                 {partNaming === "harmony" && voiceCount > 1 && (
                   <select value={leadVoice} onChange={(e) => setLeadVoice(+e.target.value)} title="which line carries the melody — it moves to the top staff"
@@ -6884,31 +6951,31 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
                     <span style={{ color: C.text }}>{r.name}</span>
                     <span style={{ color: C.dim }}> · {r.typeName} range · sings {r.lowName}–{r.highName} (mostly {r.tessitura[0]}–{r.tessitura[1]})</span>
                     {r.ok ? <span style={{ color: C.green }}> ✓ within {r.rangeName}</span>
-                      : <span style={{ color: C.amber }}> ⚠ {r.above ? `${r.above} above` : ""}{r.above && r.below ? ", " : ""}{r.below ? `${r.below} below` : ""} {r.rangeName}</span>}
+                      : <span style={{ color: C.amber }}> <Ico n="warn" /> {r.above ? `${r.above} above` : ""}{r.above && r.below ? ", " : ""}{r.below ? `${r.below} below` : ""} {r.rangeName}</span>}
                   </div>
                 ))}
               </div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
                 <button onClick={() => exportVocalScore("musicxml")}
                   title="ALL parts as ONE bracketed choral score (MusicXML) — opens in MuseScore / Sibelius / Finale / Dorico; sections become rehearsal marks"
-                  style={{ ...chip(C), padding: "3px 9px", borderColor: C.cyan, color: C.cyan }}>⬇ Vocal score (MusicXML)</button>
+                  style={{ ...chip(C), padding: "3px 9px", borderColor: C.border, color: C.text }}><Ico n="download" /> Vocal score (MusicXML)</button>
                 <button onClick={() => exportVocalScore("abc")} title={`all parts as one multi-voice ABC notation file (.${abcExt}, UTF-8)`}
-                  style={{ ...chip(C), padding: "3px 9px", borderColor: C.border, color: C.dim }}>⬇ ABC</button>
+                  style={{ ...chip(C), padding: "3px 9px", borderColor: C.border, color: C.dim }}><Ico n="download" /> ABC</button>
                 <button onClick={() => exportVocalScore("abc-copy")} title="copy the multi-voice ABC text — paste into abcnotation.com / abcjs / any ABC app"
                   style={{ ...chip(C), padding: "3px 9px", borderColor: abcCopied ? C.green : C.border, color: abcCopied ? C.green : C.dim }}>{abcCopied ? "ABC copied ✓" : "⧉ Copy ABC"}</button>
                 <button onClick={() => exportVocalScore("midi")} title="rehearsal MIDI: one named track per part (Choir Aahs), balanced"
-                  style={{ ...chip(C), padding: "3px 9px", borderColor: C.border, color: C.dim }}>⬇ Rehearsal MIDI</button>
+                  style={{ ...chip(C), padding: "3px 9px", borderColor: C.border, color: C.dim }}><Ico n="download" /> Rehearsal MIDI</button>
                 <button onClick={() => { try { const hands = pianoScoreFromNotes(mlNotes || []); _saveText(`${(name || "piano").replace(/\.[^.]+$/, "").replace(/[^\w.-]+/g, "_")}-piano.musicxml`, scoreToPianoMusicXML(hands, { timeline: bg.grid.timeline, bpm, beatsPerBar: bpb, tempo: bpm, title: name || "Piano" }), "application/vnd.recordare.musicxml+xml"); } catch (_) {} }}
                   title="the ML notes as a PIANO grand staff (treble + bass, hands split at an adaptive hinge) — for a piano / keys stem"
-                  style={{ ...chip(C), padding: "3px 9px", borderColor: C.border, color: C.dim }}>⬇ Piano grand staff</button>
+                  style={{ ...chip(C), padding: "3px 9px", borderColor: C.border, color: C.dim }}><Ico n="download" /> Piano grand staff</button>
                 {vocalParts.length > 1 && (
                   <button onClick={() => exportVocalScore("midi-part")} title="learning track: every part audible, the displayed part loud + centred"
-                    style={{ ...chip(C), padding: "3px 9px", borderColor: C.amber, color: C.amber }}>⬇ Learning track: {voiceLabel(voiceIdx)}</button>
+                    style={{ ...chip(C), padding: "3px 9px", borderColor: C.amber, color: C.amber }}><Ico n="download" /> Learning track: {voiceLabel(voiceIdx)}</button>
                 )}
               </div>
               <div style={{ marginTop: 6 }}><AbcExtToggle C={C} ext={abcExt} setExt={setAbcExt} /></div>
               <div style={{ color: C.dim, marginTop: 6 }}>
-                Set the song's real ♩= above and run 🔎 Detect sections first — bars and rehearsal marks follow them. Parts open as a bracketed choir system; extract individual parts in your notation app.
+                Set the song's real ♩= above and run <Ico n="search" /> Detect sections first — bars and rehearsal marks follow them. Parts open as a bracketed choir system; extract individual parts in your notation app.
               </div>
             </div>
           )}
@@ -6946,7 +7013,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
       {kind === "chords" && audioScore && (
         <>
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, marginBottom: 8, fontSize: TYPE.xs, color: C.dim }}>
-            <button onClick={() => play()} style={{ ...chip(C), padding: "4px 12px", borderColor: playing ? C.green : C.border, color: playing ? C.green : C.amber }}>{playing ? "■ Stop stem" : "▶ Play stem"}</button>
+            <button onClick={() => play()} style={{ ...chip(C), padding: "4px 12px", borderColor: playing ? C.green : C.border, color: playing ? C.green : C.amber }}>{playing ? <><Ico n="stop" />{" Stop stem"}</> : <><Ico n="play" />{" Play stem"}</>}</button>
             <span>{fmt(pos)} / {fmt(dur)}</span>
             <WaveformScrubber peaks={peaks} dur={dur} pos={pos} onSeek={(t) => play(t)} marks={sections.map((x) => x.startSec)} fmt={fmt} C={C} />
             <CheckByEar C={C} score={audioScore} getBuffer={() => ref.current.audioBuf} onStart={stopPlay} />
@@ -6956,14 +7023,14 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
             </span>
           </div>
           {beatInfo && beatInfo.fullRecord && (
-            <div style={{ fontSize: TYPE.xs, color: C.textDim, border: `1px solid ${C.border}`, borderRadius: 8, padding: "7px 10px", marginBottom: 8, lineHeight: 1.6 }}>
+            <div style={{ fontSize: TYPE.xs, color: C.textDim, border: `1px solid ${C.border}`, borderRadius: 12, padding: "7px 10px", marginBottom: 8, lineHeight: 1.6 }}>
               <b>Read as a full record</b> (bass and drums in the mix): the parts of the song that repeat were read together, with fewer passing changes. On real records the root is right about {beatInfo.usedModel ? "seven times in ten" : "two thirds of the time"}, so check it by ear. Linking a score is the best way to firm up the chords; splitting the mix hardly changes them.
             </div>
           )}
           {beatInfo && beatInfo.adapted && (
-            <div style={{ fontSize: TYPE.xs, color: C.amber, background: `${C.amber}12`, border: `1px solid ${C.amber}55`, borderRadius: 8, padding: "7px 10px", marginBottom: 8, lineHeight: 1.6 }}>
-              ⚠ <b>Weak chord evidence</b> ({Math.round(100 * (beatInfo.evidence || 0))}% average confidence) — this sounds like a <b>full mix</b> (vocals, drums, bass and horns over the chords), so the chords were read more steadily: at least a beat each, fewer changes.
-              {" "}Check it by ear, or link a score. ✂ Splitting the mix (below) gives you each instrument's part, but on real records the chords come out about the same.
+            <div style={{ fontSize: TYPE.xs, color: C.amber, background: `${C.amber}12`, border: `1px solid ${C.amber}55`, borderRadius: 12, padding: "7px 10px", marginBottom: 8, lineHeight: 1.6 }}>
+              <Ico n="warn" /> <b>Weak chord evidence</b> ({Math.round(100 * (beatInfo.evidence || 0))}% average confidence) — this sounds like a <b>full mix</b> (vocals, drums, bass and horns over the chords), so the chords were read more steadily: at least a beat each, fewer changes.
+              {" "}Check it by ear, or link a score. <Ico n="split" /> Splitting the mix (below) gives you each instrument's part, but on real records the chords come out about the same.
               {songKey ? null : <> Knowing the key? Pick <b>Song key</b> above — the chords are re-read in it.</>}
             </div>
           )}
@@ -6975,7 +7042,7 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
             keyOverride={songKey} setKeyOverride={(k) => setSongKey(k || "")}
             getAudio={() => (ref.current.cur ? { samples: ref.current.cur, sr: ref.current.sr } : null)} getBuffer={() => ref.current.audioBuf || null} />
           <div style={{ fontSize: TYPE.xs, color: C.dim, marginTop: 10, lineHeight: 1.6 }}>
-            Decoded with <b>SynHarmonics v2</b> (note-level NNLS transcription, tuning compensation, inversions + slash chords, calibrated confidence). Faded chords with a <b style={{ color: C.amber }}>?</b> are the uncertain ones — fix them from the review list or <b>✎ Edit</b>, check the bar lines with <b>🎧 Check by ear</b>, then <b>CSMPN</b> / <b>→ Chord Sheet Maker Pro</b> to send it on. Dense voicings / heavy bleed still mislabel.
+            Faded chords with a <b style={{ color: C.amber }}>?</b> are the ones to check: fix them in the review list or with <b><Ico n="write" /> Edit</b>, and test the bar lines with <b><Ico n="listen" /> Check by ear</b>. Dense chords, or other instruments bleeding in, can still get the wrong name.
           </div>
         </>
       )}
@@ -6984,15 +7051,15 @@ function AudioImport({ C, useSharp, incoming, scoreFile, linkAsk, scanChart, sca
       {kind === "notes" && !!noteEvents.length && (
         <>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
-            <button onClick={() => play()} style={{ ...chip(C), padding: "5px 14px", borderColor: playing ? C.green : C.border, color: playing ? C.green : C.amber }}>{playing ? "■ Stop" : "▶ Play"}</button>
+            <button onClick={() => play()} style={{ ...chip(C), padding: "5px 14px", borderColor: playing ? C.green : C.border, color: playing ? C.green : C.amber }}>{playing ? <><Ico n="stop" />{" Stop"}</> : <><Ico n="play" />{" Play"}</>}</button>
             <span style={{ fontSize: TYPE.xs, color: C.dim }}>{fmt(pos)} / {fmt(dur)} · {noteEvents.length} notes</span>
             <WaveformScrubber peaks={peaks} dur={dur} pos={pos} onSeek={(t) => play(t)} marks={sections.map((x) => x.startSec)} fmt={fmt} C={C} />
           </div>
           <StaffView events={noteEvents} activeIdx={activeIdx} C={C} useSharp={useSharp} />
           <div className="tdp-scroll" style={{ display: "flex", flexWrap: "wrap", gap: 6, maxHeight: 360, overflow: "auto", paddingRight: 4 }}>
             {noteEvents.map((e, i) => (
-              <div key={i} title={`${fmt(e.startSec)} · ${e.durSec.toFixed(2)}s`} style={{ minWidth: 54, textAlign: "center", padding: "8px 6px", borderRadius: 8, border: `1px solid ${i === activeIdx ? C.amber : C.border}`, background: i === activeIdx ? `${C.amber}18` : C.bg }}>
-                <div style={{ fontFamily: "'Space Mono', monospace", fontWeight: 700, fontSize: 15, color: i === activeIdx ? C.amber : C.cyan }}>{e.label}</div>
+              <div key={i} title={`${fmt(e.startSec)} · ${e.durSec.toFixed(2)}s`} style={{ minWidth: 54, textAlign: "center", padding: "8px 6px", borderRadius: 12, border: `1px solid ${i === activeIdx ? C.amber : C.border}`, background: i === activeIdx ? `${C.amber}18` : C.bg }}>
+                <div style={{ fontFamily: "'Space Mono', monospace", fontWeight: 700, fontSize: 15, color: i === activeIdx ? C.amber : C.chord }}>{e.label}</div>
                 <div style={{ fontSize: TYPE.xs, color: C.dim, marginTop: 2 }}>{fmt(e.startSec)}</div>
               </div>
             ))}
@@ -7086,11 +7153,11 @@ function LiveCapture({ C, onCaptured, disabled }) {
   return (
     <span style={{ display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
       {rec ? (
-        <button onClick={stop} style={{ ...chip(C), padding: "5px 12px", color: C.red || C.amber, borderColor: C.red || C.amber }}>■ Stop &amp; analyse · {mmss(elapsed)}</button>
+        <button onClick={stop} style={{ ...chip(C), padding: "5px 12px", color: C.red || C.amber, borderColor: C.red || C.amber }}><Ico n="stop" /> Stop &amp; analyse · {mmss(elapsed)}</button>
       ) : (
         <>
-          {canTab && <button onClick={() => start("tab")} disabled={disabled} title="Play the song in another browser tab (YouTube, a streaming site…), share that tab with “Share tab audio” ticked, then stop to analyse. Desktop Chrome/Edge." style={{ ...chip(C), padding: "5px 10px" }}>🖥 Capture a tab</button>}
-          {canMic && <button onClick={() => start("mic")} disabled={disabled} title="Record from the microphone (e.g. the song playing on a speaker), then stop to analyse." style={{ ...chip(C), padding: "5px 10px" }}>🎙 Record</button>}
+          {canTab && <button onClick={() => start("tab")} disabled={disabled} title="Play the song in another browser tab (YouTube, a streaming site…), share that tab with “Share tab audio” ticked, then stop to analyse. Desktop Chrome/Edge." style={{ ...chip(C), padding: "5px 10px" }}><Ico n="screen" /> Capture a tab</button>}
+          {canMic && <button onClick={() => start("mic")} disabled={disabled} title="Record from the microphone (e.g. the song playing on a speaker), then stop to analyse." style={{ ...chip(C), padding: "5px 10px" }}><Ico n="mic" /> Record</button>}
         </>
       )}
       {msg && <span style={{ fontSize: TYPE.xs, color: C.amber }}>{msg}</span>}
@@ -7121,7 +7188,7 @@ const _STEM_KIND_HOW = { notes: "pitch line", chords: "harmony", drums: "kick ·
 function StemsVsScore({ C, rows, name }) {
   const pct = (x) => `${Math.round(100 * (x || 0))}%`;
   return (
-    <div style={{ fontSize: TYPE.xs, color: C.dim, lineHeight: 1.6, border: `1px solid ${C.cyan}`, borderRadius: 8, padding: "8px 10px", marginBottom: 8 }}>
+    <div style={{ fontSize: TYPE.xs, color: C.dim, lineHeight: 1.6, border: `1px solid ${C.cyan}`, borderRadius: 12, padding: "8px 10px", marginBottom: 8 }}>
       <div style={{ fontSize: TYPE.xs, letterSpacing: 2, marginBottom: 4 }}>STEMS VS THE SCORE{name ? ` · ${name}` : ""}</div>
       {rows.map((r) => (
         <div key={r.role} style={{ marginBottom: 3 }}>
@@ -7179,7 +7246,7 @@ function SavedSplitCard({ C, saved, busy, isOpen, replaceWith, onResume, onOpen,
   const size = saved.bytes ? `${Math.max(1, Math.round(saved.bytes / 1e6))} MB` : "";
   const name = <b style={{ color: C.text, overflowWrap: "anywhere" }}>{splitName(saved)}</b>;
   const box = (main, text, row) => (
-    <div data-saved-split={at} role="status" style={{ fontSize: TYPE.sm, color: C.dim, lineHeight: 1.5, marginBottom: 8, padding: "8px 12px", background: C.raised, border: `1px solid ${main ? C.amber : C.border}`, borderRadius: 8 }}>
+    <div data-saved-split={at} role="status" style={{ fontSize: TYPE.sm, color: C.dim, lineHeight: 1.5, marginBottom: 8, padding: "8px 12px", background: C.raised, border: `1px solid ${main ? C.amber : C.border}`, borderRadius: 12 }}>
       <div>{text}</div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>{row}</div>
     </div>
@@ -7321,8 +7388,8 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
         else {
           const all = Object.values(byRole), mix = new Float32Array(Math.max(...all.map((a) => a.length)));
           for (const a of all) for (let i = 0; i < a.length; i++) mix[i] += a[i];
-          setBusy("🎯 Listening with the chord model…"); setModelBusy(true);
-          const got = await readChordEvidence(mix, asr, { transfer: true, onProgress: (done, total) => setBusy(`🎯 Listening with the chord model… ${Math.round((100 * done) / total)}%`) });
+          setBusy("Listening with the chord model…"); setModelBusy(true);
+          const got = await readChordEvidence(mix, asr, { transfer: true, onProgress: (done, total) => setBusy(`Listening with the chord model… ${Math.round((100 * done) / total)}%`) });
           setModelBusy(false); setBandNote(got.note);
           chordModel = got.model; heardBy.current = chordModel ? { t, model: chordModel } : { t: null };
           setBusy("Charting every instrument…");
@@ -7337,10 +7404,10 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
       setDrumNote("");
       const model = typeof window !== "undefined" ? window.TTP_DRUM_MODEL : null;
       if (drumML && typeof model === "function" && r.charts.some((c) => c.kind === "drums") && t.list.some((x) => x.role === "drums")) {
-        setBusy("🥁 Reading the drums with the drum model…");
+        setBusy("Reading the drums with the drum model…");
         try {
           const pcm = stemMono(t.list.filter((x) => x.role === "drums"));
-          const d = await model(pcm, sr, { transfer: true, beats: r.beats, bpm: r.bpm, onProgress: (done, total) => setBusy(`🥁 Reading the drums with the drum model… ${Math.round((100 * done) / total)}%`) });
+          const d = await model(pcm, sr, { transfer: true, beats: r.beats, bpm: r.bpm, onProgress: (done, total) => setBusy(`Reading the drums with the drum model… ${Math.round((100 * done) / total)}%`) });
           const hits = d.events.map((e) => ({ t: e.t_raw, type: e.piece, velocity: e.velocity, ghost: e.is_ghost, prob: e.confidence }));
           setRes((cur) => (cur === r ? { ...r, charts: r.charts.map((c) => (c.kind === "drums" ? { ...c, hits, model: d.method } : c)) } : cur));
           setDrumNote(`Drum model: ${hits.length} hits${d.flags && d.flags.length ? ` · ${d.flags.length} low-confidence stretch${d.flags.length > 1 ? "es" : ""} left out` : ""}.`);
@@ -7416,7 +7483,7 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
       ? " That is Safari's WebAssembly engine mis-running ONNX Runtime (a known WebKit bug), not a memory problem. Update iOS / Safari (Settings → General → Software Update) and reload, or import stems from Moises/Demucs."
       : memLike && isSaved ? " That is usually a lack of memory. What is finished is saved: close other tabs, reload the page and tap Resume."
       : memLike
-      ? (!low ? " Turn on 📱 Low-memory mode and try again, or import stems from Moises/Demucs."
+      ? (!low ? " Turn on Low-memory mode and try again, or import stems from Moises/Demucs."
         : /backend|wasm/i.test(raw) ? " The browser couldn't set aside memory for the separator. Reload the page, load the song and split it straight away (before Isolate vocals, A/B clarity or other analyses), and close other tabs — or import stems from Moises/Demucs."
         : " Long songs need a lot of memory on a phone — try a shorter clip, or import stems from Moises/Demucs.")
       : /fetch|network|Load failed|NetworkError|huggingface|jsdelivr|HTTP/i.test(raw)
@@ -7547,7 +7614,7 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
     stop(); setErr("");
     if (!res && !(await analyse(tracks))) return;         // the tab's bars come from the stems' shared beat grid
     const pick = tabPick, sr = tracks.sampleRate, seq = takeSeq.current;
-    holdAwake("tab"); setBusy(`🎸 Writing the tab from ${pick.label}…`); setGtabProg({ done: 0, total: 0 }); setGtabStall(0);
+    holdAwake("tab"); setBusy(`Writing the tab from ${pick.label}…`); setGtabProg({ done: 0, total: 0 }); setGtabStall(0);
     try {
       const pcm = await resampleOffThread(stemMono(pick.tracks), sr, 16000, { transfer: true });
       _releaseEngineWorker();                             // its heap isn't held while the guitar model runs
@@ -7670,19 +7737,19 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
   };
 
   return (
-    <div id="ttp-stems" style={{ border: `1px solid ${C.border}`, borderRadius: 10, padding: 12, marginBottom: 14 }}>
+    <div id="ttp-stems" style={{ border: `1px solid ${C.border}`, borderRadius: 12, padding: 12, marginBottom: 14 }}>
       <div style={{ fontSize: TYPE.xs, color: C.dim, letterSpacing: 2, marginBottom: 6 }}>STEMS → PER-INSTRUMENT CHARTS</div>
       <div style={{ fontSize: TYPE.sm, color: C.dim, marginBottom: 8 }}>Split a <b>full mix</b> into instruments, or import stems you already have.</div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: 8 }}>
-        <button onClick={() => split()} disabled={!!busy} style={{ ...chip(C), padding: "5px 12px", color: C.amber, borderColor: C.amber }}>✂ Split this mix into stems</button>
-        <label style={{ ...chip(C), padding: "5px 12px", cursor: "pointer" }}>📂 Import stems
+        <button onClick={() => split()} disabled={!!busy} style={{ ...chip(C), padding: "5px 12px", color: C.amber, borderColor: C.amber }}><Ico n="split" /> Split this mix into stems</button>
+        <label style={{ ...chip(C), padding: "5px 12px", cursor: "pointer" }}><Ico n="open" /> Import stems
           <input type="file" multiple onChange={importStems} style={{ display: "none" }} />
         </label>
         {(appStems || !!stemsAsk) && <button onClick={openAppStems} disabled={!!busy} title="the last finished split in the Stem Splitter app on this device, read straight from this browser's storage (nothing is uploaded, and the app's own files are left as they are)" style={{ ...chip(C), padding: "5px 12px", color: C.cyan }}>Open Stem Splitter tracks</button>}
-        <button onClick={() => setCompact(!compact)} disabled={!!busy} title="A smaller version of the same separator that fits a phone's memory — about 2 dB less separation per stem" style={{ ...chip(C), padding: "5px 12px", color: compact ? C.green || C.cyan : C.dim, borderColor: compact ? C.green || C.cyan : C.border }}>📱 Low-memory {compact ? "on" : "off"}</button>
-        <button onClick={() => setFast(!fast)} disabled={!!busy} title="Overlap the model's windows 25 % instead of 50 %: about a third less time for slightly less separation (~0.5–0.9 dB). On by default on older iPhones/iPads." style={{ ...chip(C), padding: "5px 12px", color: fast ? C.green || C.cyan : C.dim, borderColor: fast ? C.green || C.cyan : C.border }}>⚡ Faster {fast ? "on" : "off"}</button>
+        <button onClick={() => setCompact(!compact)} disabled={!!busy} title="A smaller version of the same separator that fits a phone's memory — about 2 dB less separation per stem" style={{ ...chip(C), padding: "5px 12px", color: compact ? C.green || C.cyan : C.dim, borderColor: compact ? C.green || C.cyan : C.border }}><Ico n="phone" /> Low-memory {compact ? "on" : "off"}</button>
+        <button onClick={() => setFast(!fast)} disabled={!!busy} title="Overlap the model's windows 25 % instead of 50 %: about a third less time for slightly less separation (~0.5–0.9 dB). On by default on older iPhones/iPads." style={{ ...chip(C), padding: "5px 12px", color: fast ? C.green || C.cyan : C.dim, borderColor: fast ? C.green || C.cyan : C.border }}><Ico n="bolt" /> Faster {fast ? "on" : "off"}</button>
         {busy && <span style={{ fontSize: TYPE.xs, color: C.cyan }}>{busy}{stage && !(prog && prog.done) ? ` · ${STEM_STAGE_TEXT[stage] || stage}` : ""}{prog && prog.total ? ` ${Math.round((100 * prog.done) / prog.total)}%` : ""}{prog && prog.total ? (() => { const eta = progressEta(prog, Date.now()); return eta == null ? " · estimating time left…" : eta < 60 ? " · under a minute left" : ` · ~${Math.round(eta / 60)} min left`; })() : ""}</span>}
-        {busy && stage && <button onClick={cancelSplit} title={saving && saving.ok ? "Stops here and keeps what is finished; Resume goes on from there" : undefined} style={{ ...chip(C), padding: "3px 10px", color: C.red || C.amber }}>{saving && saving.ok ? "Pause" : "✕ Cancel"}</button>}
+        {busy && stage && <button onClick={cancelSplit} title={saving && saving.ok ? "Stops here and keeps what is finished; Resume goes on from there" : undefined} style={{ ...chip(C), padding: "3px 10px", color: C.red || C.amber }}>{saving && saving.ok ? "Pause" : <><Ico n="close" />{" Cancel"}</>}</button>}
         {modelBusy && <JobCancel C={C} model={window.TTP_CHORD_MODEL} stall={0} label="the chord model" verb="Skip" />}
       </div>
       {busy && saving && <div data-split-saving={saving.ok ? "yes" : "no"} style={{ fontSize: TYPE.xs, color: saving.ok ? C.dim : C.amber, marginBottom: 8, lineHeight: 1.5 }}>{saving.ok
@@ -7690,13 +7757,13 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
         : <>This split isn't being saved: {saving.why}. Keep this page open until it finishes.</>}</div>}
       {!busy && <SavedSplitCard C={C} saved={saved} busy={!!busy} isOpen={!!(tracks && tracks.saved)} replaceWith={replaceAsk ? sourceName || "this song" : ""}
         onResume={() => resumeSplit(saved)} onOpen={openSaved} onDelete={deleteSaved} onLook={look} onReplace={() => split(true)} onKeep={() => setReplaceAsk(false)} />}
-      <HowItWorks C={C} folded>Vocals · drums · bass · other (guitar/keys), split on your device. Moises and similar apps can export guitar and piano separately — import those stems instead. Every chart shares one beat grid, so bars line up across instruments. <b>🎸 Guitar → Tab</b> under the tracks writes the tab from the guitar track instead of the full mix.</HowItWorks>
+      <HowItWorks C={C} folded>Vocals · drums · bass · other (guitar/keys), split on your device. Moises and similar apps can export guitar and piano separately — import those stems instead. Every chart shares one beat grid, so bars line up across instruments. <b><Ico n="guitar" /> Guitar → Tab</b> under the tracks writes the tab from the guitar track instead of the full mix.</HowItWorks>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginBottom: 8, fontSize: TYPE.xs, color: C.dim }}>
         <span>Split:</span>
         {[0, 30, 60, 90].map((sec) => (
-          <button key={sec} onClick={() => setSectionSec(sec)} disabled={!!busy} style={{ ...chip(C), padding: "3px 9px", color: sectionSec === sec ? C.cyan : C.dim, borderColor: sectionSec === sec ? C.cyan : C.border }}>{sec ? `${sec} s` : "Whole song"}</button>
+          <button key={sec} onClick={() => setSectionSec(sec)} disabled={!!busy} style={{ ...chip(C), padding: "3px 9px", color: sectionSec === sec ? C.amber : C.dim, borderColor: sectionSec === sec ? C.amber : C.border }}>{sec ? `${sec} s` : "Whole song"}</button>
         ))}
-        {sectionSec > 0 && <label style={{ display: "flex", alignItems: "center", gap: 4 }}>from <input value={sectionFrom} onChange={(ev) => setSectionFrom(ev.target.value)} disabled={!!busy} inputMode="decimal" style={{ width: 52, background: C.raised, color: C.text || C.cyan, border: `1px solid ${C.border}`, borderRadius: 6, padding: "2px 6px", fontSize: TYPE.xs }} /></label>}
+        {sectionSec > 0 && <label style={{ display: "flex", alignItems: "center", gap: 4 }}>from <input value={sectionFrom} onChange={(ev) => setSectionFrom(ev.target.value)} disabled={!!busy} inputMode="decimal" style={{ width: 52, background: C.raised, color: C.text || C.cyan, border: `1px solid ${C.border}`, borderRadius: 8, padding: "2px 6px", fontSize: TYPE.xs }} /></label>}
         {sectionSec > 0 && <span>— a section finishes far sooner on an older device; its charts cover just that part.</span>}
       </div>
       {busy && stage && prog && prog.tAt && (() => {
@@ -7721,20 +7788,20 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
               ) : null}
               <button onClick={() => toggleSet(solo, setSolo, tr.role)} style={{ ...chip(C), padding: "2px 8px", color: solo.has(tr.role) ? C.amber : C.dim }}>S</button>
               <button onClick={() => toggleSet(mute, setMute, tr.role)} style={{ ...chip(C), padding: "2px 8px", color: mute.has(tr.role) ? C.red || C.amber : C.dim }}>M</button>
-              <button onClick={() => saveBytes(encodeWav16([tr.L, tr.R || tr.L], tracks.sampleRate), `${base}-${tr.role}.wav`, "audio/wav")} style={{ ...chip(C), padding: "2px 8px" }}>⬇ WAV</button>
+              <button onClick={() => saveBytes(encodeWav16([tr.L, tr.R || tr.L], tracks.sampleRate), `${base}-${tr.role}.wav`, "audio/wav")} style={{ ...chip(C), padding: "2px 8px" }}><Ico n="download" /> WAV</button>
             </div>
           ))}
           <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: TYPE.xs }}>
-            <button onClick={play} style={{ ...chip(C), padding: "4px 12px", color: playing ? C.green : C.amber }}>{playing ? "■ Stop" : "▶ Play stems"}</button>
+            <button onClick={play} style={{ ...chip(C), padding: "4px 12px", color: playing ? C.green : C.amber }}>{playing ? <><Ico n="stop" />{" Stop"}</> : <><Ico n="play" />{" Play stems"}</>}</button>
             <span style={{ color: C.dim }}>{fmt(pos)} · S = solo · M = mute (live)</span>
-            {tracks.imported && <button onClick={() => analyse(tracks)} disabled={!!busy} style={{ ...chip(C), padding: "4px 12px", color: C.green }}>♫ Chart these stems</button>}
+            {tracks.imported && <button onClick={() => analyse(tracks)} disabled={!!busy} style={{ ...chip(C), padding: "4px 12px", color: C.green }}><Ico n="perform" /> Chart these stems</button>}
             {tracks.device && <span style={{ color: C.dim }}>separated on {tracks.device === "webgpu" ? "GPU" : "CPU"}{tracks.compact ? " · low-memory model" : ""}{tracks.fast ? " · faster" : ""}{tracks.offsetSec ? ` · section from ${fmt(tracks.offsetSec)}` : ""}</span>}
           </div>
           {!!tabTracks.length && (
             <div data-stem-tab="" style={{ display: "grid", gap: 4, borderTop: `1px solid ${C.border}`, paddingTop: 8, fontSize: TYPE.xs, color: C.dim }}>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
                 <button onClick={writeTab} disabled={!!busy || !tabPick} title="every note + the string it's on, as an editable tab chart, read from one separated track (ML note model ≈ 25 MB, downloaded once; runs on this device)"
-                  style={{ ...chip(C), padding: "4px 12px", color: C.green, borderColor: gtab ? C.green : C.border }}>🎸 Guitar → Tab (ML)</button>
+                  style={{ ...chip(C), padding: "4px 12px", color: C.green, borderColor: gtab ? C.green : C.border }}><Ico n="guitar" /> Guitar → Tab (ML)</button>
                 <label style={{ display: "flex", alignItems: "center", gap: 6 }}>from
                   <select value={tabFrom} onChange={(ev) => setTabFrom(ev.target.value)} disabled={!!busy} aria-label="Track to write the tab from" style={{ ...chip(C), padding: "3px 8px", background: C.raised, maxWidth: 260 }}>
                     <option value="auto">{tabAuto ? `Auto: ${tabAuto.roles.map(tabRoleName).join(" + ")}` : "Pick a track"}</option>
@@ -7752,13 +7819,13 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
       {res && (
         <>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginBottom: 8 }}>
-            {gtab && <button onClick={() => setTab("gtab")} style={{ ...chip(C), padding: "4px 10px", borderColor: showTab ? C.cyan : C.border, color: showTab ? C.cyan : C.dim }}>Guitar tab</button>}
+            {gtab && <button onClick={() => setTab("gtab")} style={{ ...chip(C), padding: "4px 10px", borderColor: showTab ? C.amber : C.border, color: showTab ? C.amber : C.dim }}>Guitar tab</button>}
             {res.charts.map((c) => (
-              <button key={c.role} onClick={() => setTab(c.role)} title={partsFor(c.role) ? `score part: ${partsFor(c.role)}` : undefined} style={{ ...chip(C), padding: "4px 10px", borderColor: tab === c.role ? C.cyan : C.border, color: tab === c.role ? C.cyan : C.dim }}>{c.name}{partsFor(c.role) ? <span style={{ color: C.dim }}> · {partsFor(c.role).length > 22 ? partsFor(c.role).slice(0, 20) + "…" : partsFor(c.role)}</span> : null}</button>
+              <button key={c.role} onClick={() => setTab(c.role)} title={partsFor(c.role) ? `score part: ${partsFor(c.role)}` : undefined} style={{ ...chip(C), padding: "4px 10px", borderColor: tab === c.role ? C.amber : C.border, color: tab === c.role ? C.amber : C.dim }}>{c.name}{partsFor(c.role) ? <span style={{ color: C.dim }}> · {partsFor(c.role).length > 22 ? partsFor(c.role).slice(0, 20) + "…" : partsFor(c.role)}</span> : null}</button>
             ))}
             {setVocab && <ChordVocabPicker C={C} value={vocab} onChange={setVocab} sixNine={sixNine} onSixNine={setSixNine} disabled={!!busy} />}
             <ChordModelToggle C={C} on={chordML} onToggle={() => setChordML(!chordML)} disabled={!!busy} />
-            <button onClick={saveAllParts} disabled={!!busy} title="every chart as files in one zip: MusicXML + MIDI + CSMPN per part, AlphaTex tab for guitar and bass, a full score and a multi-track MIDI" style={{ ...chip(C), padding: "4px 12px", color: C.green }}>⬇ All parts (zip)</button>
+            <button onClick={saveAllParts} disabled={!!busy} title="every chart as files in one zip: MusicXML + MIDI + CSMPN per part, AlphaTex tab for guitar and bass, a full score and a multi-track MIDI" style={{ ...chip(C), padding: "4px 12px", color: C.green }}><Ico n="download" /> All parts (zip)</button>
             <button onClick={sendPartsToPro} disabled={!!busy} title="open the band chart in Chord Sheet Maker Pro and file every instrument's chart in its song library" style={{ ...chip(C), padding: "4px 12px", color: C.cyan }}>→ Chord Sheet Maker Pro (all parts)</button>
           </div>
           {vsScore && <StemsVsScore C={C} rows={vsScore} name={linkName} />}
@@ -7777,7 +7844,7 @@ function StemsPanel({ C, useSharp, vocab, setVocab, sixNine, setSixNine, reading
           {chart && chart.kind === "drums" && (
             <DrumChartView C={C} hits={chart.hits} model={chart.model} timeline={bg.grid.timeline} bpm={bpm} bpb={bpb} base={base} fullKit={fullKit} note={drumNote}>
                 <button onClick={() => { const v = !drumML; setDrumML(v); try { localStorage.setItem("ttp:drumModel", v ? "1" : "0"); } catch (_) {} }} title="read the drums with the drum model (Magenta Onsets & Frames drums, trained on real kits): kick · snare · toms · hi-hat · ride · crash with velocities — a 4.9 MB download the first time"
-                style={{ ...chip(C), padding: "4px 12px", borderColor: drumML ? C.green : C.border, color: drumML ? C.green : C.dim }}>{drumML ? "🥁 drum model ✓" : "🥁 drum model"}</button>
+                style={{ ...chip(C), padding: "4px 12px", borderColor: drumML ? C.green : C.border, color: drumML ? C.green : C.dim }}>{drumML ? <><Ico n="drums" />{" drum model ✓"}</> : <><Ico n="drums" />{" drum model"}</>}</button>
               {!drumML && <button onClick={() => { const v = !fullKit; setFullKit(v); try { localStorage.setItem("ttp:fullKit", v ? "1" : "0"); } catch (_) {} }} title="re-chart the stems to name toms, open hi-hat, crash and ride (else kick · snare · hi-hat)"
                 style={{ ...chip(C), padding: "4px 12px", borderColor: fullKit ? C.green : C.border, color: fullKit ? C.green : C.dim }}>{fullKit ? "full kit ✓" : "full kit"}</button>}
             </DrumChartView>
@@ -7821,17 +7888,17 @@ function DrumChartView({ C, hits, model, timeline, bpm, bpb, base, fullKit, note
           <div key={b.number} style={{ display: "grid", gridTemplateColumns: "28px 1fr", gap: 2 }}>
             <span style={{ color: C.dim, gridRow: "span 9" }}>{b.number}</span>
             {[["C", b.crash], ["R", b.ride], ["O", b.openHat], ["H", b.hat], ["S", b.snare], ["T1", b.tomHigh], ["T2", b.tomMid], ["FT", b.tomLow], ["K", b.kick]].filter(([lab, row]) => row && (/[HSK]/.test(lab[0]) && lab.length === 1 || row.includes("x"))).map(([lab, row]) => (
-              <span key={lab} style={{ letterSpacing: 2, color: lab === "K" ? C.amber : lab === "S" ? C.cyan : C.dim }}>{lab} {row.replace(/(.{4})/g, "$1 ").trim()}</span>
+              <span key={lab} style={{ letterSpacing: 2, color: lab === "K" ? C.amber : lab === "S" ? C.amber : C.dim }}>{lab} {row.replace(/(.{4})/g, "$1 ").trim()}</span>
             ))}
           </div>
         ))}
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
-        <button onClick={() => _downloadBytes(fullKit || model ? drumKitToMidi(placed, { bpm }) : drumHitsToMidi(placed, { bpm }), `${base}-drums.mid`, "audio/midi")} style={{ ...chip(C), padding: "4px 12px" }}>⬇ Drums MIDI</button>
+        <button onClick={() => _downloadBytes(fullKit || model ? drumKitToMidi(placed, { bpm }) : drumHitsToMidi(placed, { bpm }), `${base}-drums.mid`, "audio/midi")} style={{ ...chip(C), padding: "4px 12px" }}><Ico n="download" /> Drums MIDI</button>
         <button onClick={() => _downloadBytes(new TextEncoder().encode(drumHitsToMusicXML(beatHits(), { beatsPerBar: bpb, tempo: bpm, title: `${base} — drums` })), `${base}-drums.musicxml`, "application/vnd.recordare.musicxml+xml")}
-          title="a percussion staff: hands stems-up, feet stems-down, GM drum sounds — opens in MuseScore / Sibelius / Dorico" style={{ ...chip(C), padding: "4px 12px" }}>⬇ Drum notation (MusicXML)</button>
+          title="a percussion staff: hands stems-up, feet stems-down, GM drum sounds — opens in MuseScore / Sibelius / Dorico" style={{ ...chip(C), padding: "4px 12px" }}><Ico n="download" /> Drum notation (MusicXML)</button>
         <button onClick={() => _downloadBytes(new TextEncoder().encode(drumHitsToAsciiTab(beatHits(), { beatsPerBar: bpb, title: `${base} — drums` })), `${base}-drums.txt`, "text/plain")}
-          style={{ ...chip(C), padding: "4px 12px" }}>⬇ Drum tab (.txt)</button>
+          style={{ ...chip(C), padding: "4px 12px" }}><Ico n="download" /> Drum tab (.txt)</button>
         {children}
       </div>
       <div style={{ fontSize: TYPE.xs, color: C.dim, marginTop: 6 }}>{model
@@ -7877,10 +7944,10 @@ function CorrectionsNote({ C }) {
   const clear = () => { const keep = corrLoad(); corrClear(); showToast({ text: "Correction log cleared.", action: { label: "Undo", fn: () => { try { localStorage.setItem(CORR_KEY, JSON.stringify(keep)); } catch (_) {} for (const f of _corrListeners) f(); } } }); };
   return (
     <div style={{ fontSize: TYPE.xs, color: C.dim, margin: "4px 0 8px", lineHeight: 1.5 }} data-corrections>
-      📝 Your corrections on this device: <b style={{ color: C.text }}>{changed.length}</b>
+      <Ico n="write" /> Your corrections on this device: <b style={{ color: C.text }}>{changed.length}</b>
       {top && <> · most common: <b style={{ color: sys.length ? C.amber : C.text }}>{top.describe}</b> ({top.count}×{top.songs > 1 ? `, ${top.songs} songs` : ""}{top.examples.length ? `, e.g. ${top.examples.slice(0, 2).join(", ")}` : ""})</>}
       {sys.length ? <> — a pattern the reader keeps getting wrong.</> : null}{" "}
-      <button onClick={exportLog} style={{ ...chip(C), padding: "1px 8px" }} aria-label="Export the correction log">⬇ Export</button>{" "}
+      <button onClick={exportLog} style={{ ...chip(C), padding: "1px 8px" }} aria-label="Export the correction log"><Ico n="download" /> Export</button>{" "}
       <button onClick={clear} style={{ ...chip(C), padding: "1px 8px" }} aria-label="Clear the correction log">Clear</button>
     </div>
   );
@@ -7896,7 +7963,7 @@ function ChordReview({ events, C, fmt, onSeek, onCommit, auto, onAuto, onRemove,
   const pct = (p) => `${Math.round(100 * (p || 0))}%`;
   const autoBtn = onAuto ? (
     <button onClick={onAuto} title="Auto: every uncertain chord takes the decoder's best match automatically (still listed here, so you can change it)"
-      style={{ ...chip(C), padding: "2px 10px", borderColor: auto ? C.green : C.border, color: auto ? C.green : C.dim }}>{auto ? "⚡ Auto ✓" : "⚡ Auto"}</button>
+      style={{ ...chip(C), padding: "2px 10px", borderColor: auto ? C.green : C.border, color: auto ? C.green : C.dim }}>{auto ? <><Ico n="bolt" />{" Auto ✓"}</> : <><Ico n="bolt" />{" Auto"}</>}</button>
   ) : null;
   // chords shorter than a beat — almost always a passing note / drum hit read as a chord
   const shortN = beatSec ? (events || []).filter((e) => e && e.durSec < 0.95 * beatSec && !e.reviewed).length : 0;
@@ -7916,22 +7983,22 @@ function ChordReview({ events, C, fmt, onSeek, onCommit, auto, onAuto, onRemove,
   const pick = (i, sym) => { setChoice((c) => ({ ...c, [i]: sym })); setSel((s0) => new Set(s0).add(i)); };
   const commit = (idx) => onCommit(idx.map((i) => ({ index: i, symbol: choice[i] != null ? choice[i] : events[i].symbol })));
   return (
-    <div style={{ border: `1px dashed ${(pending ? C.amber : C.green)}66`, borderRadius: 8, padding: "8px 10px", marginBottom: 10, background: `${pending ? C.amber : C.green}0d` }}>
+    <div style={{ border: `1px dashed ${(pending ? C.amber : C.green)}66`, borderRadius: 12, padding: "8px 10px", marginBottom: 10, background: `${pending ? C.amber : C.green}0d` }}>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: TYPE.xs, marginBottom: 6 }}>
         {autoBtn}
         <span style={{ color: pending ? C.amber : C.green }}>
           {pending ? (sheetRows
-            ? <>🎧 The recording sounds different from your sheet in <b>{pending}</b> place{pending === 1 ? "" : "s"} — listen; your sheet's chord stays unless you pick the other.</>
-            : <>⚠ <b>{pending}</b> of {scored || events.length} chords uncertain — listen, choose, commit.</>) : null}
-          {autoN ? <>{pending ? " · " : ""}⚡ <b>{autoN}</b> auto-resolved with the best match — change any below.</> : null}
+            ? <><Ico n="listen" /> The recording sounds different from your sheet in <b>{pending}</b> place{pending === 1 ? "" : "s"} — listen; your sheet's chord stays unless you pick the other.</>
+            : <><Ico n="warn" /> <b>{pending}</b> of {scored || events.length} chords uncertain — listen, choose, commit.</>) : null}
+          {autoN ? <>{pending ? " · " : ""}<Ico n="bolt" /> <b>{autoN}</b> auto-resolved with the best match — change any below.</> : null}
         </span>
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
         <button onClick={() => setSel(allSel ? new Set() : new Set(rows.map(({ i }) => i)))} style={{ ...chip(C), padding: "2px 10px" }}>{allSel ? "☐ Clear" : "☑ Select all"}</button>
-        <button onClick={() => commit([...sel])} disabled={!sel.size} style={{ ...chip(C), padding: "2px 10px", color: sel.size ? C.cyan : C.dim, opacity: sel.size ? 1 : 0.6 }}>✓ Commit selected ({sel.size})</button>
+        <button onClick={() => commit([...sel])} disabled={!sel.size} style={{ ...chip(C), padding: "2px 10px", color: sel.size ? C.amber : C.dim, opacity: sel.size ? 1 : 0.6 }}>✓ Commit selected ({sel.size})</button>
         <button onClick={() => commit(rows.map(({ i }) => i))} style={{ ...chip(C), padding: "2px 10px", color: C.green }}>✓✓ Commit all ({rows.length})</button>
         {onRemove && <button onClick={() => onRemove([...sel])} disabled={!sel.size} title="delete the selected chords — the chord before each one rings on through its time"
-          style={{ ...chip(C), padding: "2px 10px", color: sel.size ? C.red : C.dim, opacity: sel.size ? 1 : 0.6 }}>✕ Delete selected ({sel.size})</button>}
+          style={{ ...chip(C), padding: "2px 10px", color: sel.size ? C.red : C.dim, opacity: sel.size ? 1 : 0.6 }}><Ico n="close" /> Delete selected ({sel.size})</button>}
         {mergeBtn}
       </div>
       <div style={{ display: "grid", gap: 6 }}>
@@ -7941,17 +8008,17 @@ function ChordReview({ events, C, fmt, onSeek, onCommit, auto, onAuto, onRemove,
           return (
             <div key={i} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, fontSize: 12 }}>
               <input type="checkbox" checked={sel.has(i)} onChange={() => toggle(i)} aria-label={`select chord at ${fmt(e.startSec)}`} />
-              <button onClick={() => onSeek(e.startSec)} title="play from here" style={{ ...chip(C), padding: "2px 8px" }}>▶ {fmt(e.startSec)}</button>
+              <button onClick={() => onSeek(e.startSec)} title="play from here" style={{ ...chip(C), padding: "2px 8px" }}><Ico n="play" /> {fmt(e.startSec)}</button>
               <span title="how long this chord lasts" style={{ fontSize: TYPE.xs, color: beatSec && e.durSec < 0.95 * beatSec ? C.amber : C.dim, minWidth: 34 }}>{e.durSec < 10 ? e.durSec.toFixed(1) : Math.round(e.durSec)}s</span>
               {e.autoResolved ? <span style={{ fontSize: TYPE.xs, color: C.green }}>auto</span> : null}
               {cands.map((a) => (
                 <button key={a.symbol} onClick={() => pick(i, a.symbol)} title={a.symbol === e.symbol ? `keep ${a.symbol}` : `use ${a.symbol}`}
-                  style={{ ...chip(C), padding: "2px 8px", fontFamily: "'Space Mono', monospace", fontWeight: a.symbol === cur ? 700 : 400, color: a.symbol === cur ? C.cyan : C.dim, borderColor: a.symbol === cur ? C.cyan : C.border }}>
-                  {a.symbol} <span style={{ fontWeight: 400, color: a.fromScore || a.sheet ? C.cyan : C.dim }}>{a.sheet ? "📄 your sheet" : a.fromScore ? `📄 ${scoreWord}` : a.heard ? `🎧 heard ${pct(a.prob)}` : pct(a.prob)}</span>
+                  style={{ ...chip(C), padding: "2px 8px", fontFamily: "'Space Mono', monospace", fontWeight: a.symbol === cur ? 700 : 400, color: a.symbol === cur ? C.amber : C.dim, borderColor: a.symbol === cur ? C.amber : C.border }}>
+                  {a.symbol} <span style={{ fontWeight: 400, color: a.fromScore || a.sheet ? C.cyan : C.dim }}>{a.sheet ? <><Ico n="page" />{" your sheet"}</> : a.fromScore ? <><Ico n="page" />{` ${scoreWord}`}</> : a.heard ? <><Ico n="listen" />{` heard ${pct(a.prob)}`}</> : pct(a.prob)}</span>
                 </button>
               ))}
               {onRemove && <button onClick={() => onRemove([i])} title="delete this chord — the chord before it rings on through its time" aria-label={`delete chord at ${fmt(e.startSec)}`}
-                style={{ ...chip(C), padding: "2px 8px", color: C.red }}>✕</button>}
+                style={{ ...chip(C), padding: "2px 8px", color: C.red }}><Ico n="close" /></button>}
             </div>
           );
         })}
@@ -7970,16 +8037,16 @@ function ChordReview({ events, C, fmt, onSeek, onCommit, auto, onAuto, onRemove,
 function SectionEditor({ C, sections, names, barOf, pos, dur, busy, sens, onSens, onDetect, onRename, onRemove, onNudge, onAddAt, onSeek, fmt, useLyr, onUseLyr, lyrInfo }) {
   const active = sections.findIndex((s) => pos >= s.startSec && pos < s.endSec);
   return (
-    <div style={{ marginBottom: 14, border: `1px solid ${C.border}`, borderRadius: 10, padding: "10px 12px", background: C.raised }}>
+    <div style={{ marginBottom: 14, border: `1px solid ${C.border}`, borderRadius: 12, padding: "10px 12px", background: C.raised }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: sections.length ? 8 : 0 }}>
         <span style={{ fontSize: TYPE.xs, letterSpacing: 2, color: C.dim }}>SECTIONS</span>
         <button onClick={onDetect} disabled={busy} title="find the song's structure in the audio (self-similarity + novelty), then correct it here"
           style={{ ...chip(C), padding: "4px 12px", borderColor: sections.length ? C.green : C.amber, color: busy ? C.dim : sections.length ? C.green : C.amber }}>
-          {busy ? "listening…" : sections.length ? "⟳ Re-detect" : "🔎 Detect sections"}</button>
+          {busy ? "listening…" : sections.length ? <><Ico n="loop" />{" Re-detect"}</> : <><Ico n="search" />{" Detect sections"}</>}</button>
         <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
           {["coarse", "balanced", "fine"].map((k) => (
             <button key={k} onClick={() => onSens(k)} disabled={busy} title="how finely to cut the song — structure is subjective, so this is yours to set"
-              style={{ ...chip(C), padding: "3px 8px", borderColor: sens === k ? C.cyan : C.border, color: sens === k ? C.cyan : C.dim }}>{SECTION_SENSITIVITY[k].label}</button>
+              style={{ ...chip(C), padding: "3px 8px", borderColor: sens === k ? C.amber : C.border, color: sens === k ? C.amber : C.dim }}>{SECTION_SENSITIVITY[k].label}</button>
           ))}
         </span>
         <button onClick={() => onAddAt(pos)} title="start a new section at the playhead (also how you enter a structure you looked up elsewhere)"
@@ -7989,19 +8056,19 @@ function SectionEditor({ C, sections, names, barOf, pos, dur, busy, sens, onSens
           style={{ ...chip(C), padding: "4px 10px", ...(useLyr ? activeToggle(C) : inactiveToggle(C)) }}>{useLyr ? "✓ " : ""}Use lyrics</button>}
       </div>
       {useLyr && lyrInfo && <div style={{ fontSize: TYPE.xs, color: C.dim, marginBottom: 6 }}>
-        Named from {lyrInfo.lines} lyric lines in {lyrInfo.from}{lyrInfo.labelled ? " (the sheet's own section names)" : ""} — check the boundaries with ▶.</div>}
+        Named from {lyrInfo.lines} lyric lines in {lyrInfo.from}{lyrInfo.labelled ? " (the sheet's own section names)" : ""} — check the boundaries with <Ico n="play" />.</div>}
       {useLyr && !lyrInfo && sections.length > 0 && <div style={{ fontSize: TYPE.xs, color: C.dim, marginBottom: 6 }}>
-        Named from the audio only. Paste the lyrics in the chart's Lyrics view and align them, or link a score with lyrics, then ⟳ Re-detect: repeated words mark the chorus.</div>}
+        Named from the audio only. Paste the lyrics in the chart's Lyrics view and align them, or link a score with lyrics, then <Ico n="loop" /> Re-detect: repeated words mark the chorus.</div>}
       {sections.length > 0 && (
         <div className="tdp-scroll" style={{ maxHeight: 260, overflow: "auto" }}>
           {sections.map((s, i) => (
             <div key={i} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, padding: "4px 0", borderTop: i ? `1px solid ${C.border}` : "none",
               background: i === active ? `${C.amber}14` : "transparent" }}>
               <button onClick={() => onSeek(s.startSec)} title="play the stem from here"
-                style={{ ...chip(C), padding: "2px 8px", color: i === active ? C.amber : C.cyan, borderColor: i === active ? C.amber : C.border }}>▶</button>
+                style={{ ...chip(C), padding: "2px 8px", color: i === active ? C.amber : C.cyan, borderColor: i === active ? C.amber : C.border }}><Ico n="play" /></button>
               <span style={{ fontFamily: "'Space Mono', monospace", fontSize: TYPE.xs, color: C.dim, minWidth: 42 }}>{fmt(s.startSec)}</span>
               <input value={s.label} onChange={(e) => onRename(i, e.target.value)} aria-label={`section ${i + 1} name`}
-                style={{ width: 108, background: C.bg, border: `1px solid ${C.border}`, borderRadius: 6, color: C.text, padding: "3px 6px", fontSize: 12, fontFamily: "inherit" }} />
+                style={{ width: 108, background: C.bg, border: `1px solid ${C.border}`, borderRadius: 8, color: C.text, padding: "3px 6px", fontSize: 12, fontFamily: "inherit" }} />
               <select value="" onChange={(e) => { if (e.target.value) onRename(i, e.target.value); }} aria-label="preset name"
                 style={{ ...chip(C), padding: "3px 4px", background: C.raised, cursor: "pointer", width: 34 }}>
                 <option value="">▾</option>
@@ -8010,8 +8077,8 @@ function SectionEditor({ C, sections, names, barOf, pos, dur, busy, sens, onSens
               <span style={{ fontSize: TYPE.xs, color: C.dim, minWidth: 76 }}>bar {barOf(s.startSec)}–{Math.max(barOf(s.startSec), barOf(s.endSec) - 1)}</span>
               <span style={{ fontSize: TYPE.xs, color: C.dim, minWidth: 30 }}>{Math.round(s.endSec - s.startSec)}s</span>
               {i > 0 && <>
-                <button onClick={() => onNudge(i, -1)} title="move this boundary one bar earlier" style={{ ...chip(C), padding: "2px 7px" }}>◀</button>
-                <button onClick={() => onNudge(i, 1)} title="move this boundary one bar later" style={{ ...chip(C), padding: "2px 7px" }}>▶|</button>
+                <button onClick={() => onNudge(i, -1)} title="move this boundary one bar earlier" style={{ ...chip(C), padding: "2px 7px" }}><Ico n="left" /></button>
+                <button onClick={() => onNudge(i, 1)} title="move this boundary one bar later" style={{ ...chip(C), padding: "2px 7px" }}><Ico n="right" />|</button>
                 <button onClick={() => onRemove(i)} title="merge into the section above" style={{ ...chip(C), padding: "2px 7px", color: C.red }}>⤒</button>
               </>}
               {s.letter && s.letter !== "?" && <span title="repetition group — sections sharing a letter were detected as the same part"
@@ -8070,10 +8137,10 @@ function ToastHost({ C }) {
     <div className="no-print tdp-toasts" aria-live="polite" style={{ position: "fixed", left: 0, right: 0, bottom: "calc(16px + env(safe-area-inset-bottom, 0px))", zIndex: 60, display: "flex", flexDirection: "column", alignItems: "center", gap: 8, padding: "0 12px", pointerEvents: "none" }}>
       {list.map((t) => (
         <div key={t.id} role={t.tone === "error" ? "alert" : "status"} data-toast={t.tone}
-          style={{ pointerEvents: "auto", maxWidth: 520, width: "100%", boxSizing: "border-box", display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", background: C.raised || C.panel, color: C.text, border: `1px solid ${col(t.tone)}`, borderRadius: 12, boxShadow: "0 8px 28px rgba(0,0,0,.45)", fontSize: 13, lineHeight: 1.45 }}>
+          style={{ pointerEvents: "auto", maxWidth: 520, width: "100%", boxSizing: "border-box", display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", background: C.raised || C.panel, color: C.text, border: `1px solid ${col(t.tone)}`, borderRadius: 16, boxShadow: "0 8px 28px rgba(0,0,0,.45)", fontSize: 13, lineHeight: 1.45 }}>
           <span style={{ flex: 1, minWidth: 0 }}>{t.text}</span>
           {t.action && <button onClick={() => end(t.id, "action")} style={{ ...toggle(C), flex: "none", padding: "6px 14px", ...activeToggle(C) }}>{t.action.label}</button>}
-          <button aria-label="Dismiss" onClick={() => end(t.id, "close")} style={{ ...toggle(C), flex: "none", padding: "6px 10px" }}>✕</button>
+          <button aria-label="Dismiss" onClick={() => end(t.id, "close")} style={{ ...toggle(C), flex: "none", padding: "6px 10px" }}><Ico n="close" /></button>
         </div>
       ))}
     </div>
@@ -8092,7 +8159,7 @@ function InlineField({ C, label, initial, onSave, onCancel, saveLabel = "Save" }
       <label style={{ display: "flex", alignItems: "center", gap: 6, flex: "1 1 220px", fontSize: 12, color: C.dim }}>
         {label}
         <input ref={inp} value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); onCancel(); } }}
-          style={{ flex: 1, minWidth: 0, background: C.raised, color: C.text, border: `1px solid ${C.border}`, borderRadius: 6, padding: "6px 8px", fontSize: 14, fontFamily: UI_FONT }} />
+          style={{ flex: 1, minWidth: 0, background: C.raised, color: C.text, border: `1px solid ${C.border}`, borderRadius: 8, padding: "6px 8px", fontSize: 14, fontFamily: UI_FONT }} />
       </label>
       <button type="submit" style={{ ...toggle(C), flex: "none", padding: "6px 14px", ...activeToggle(C) }}>{saveLabel}</button>
       <button type="button" onClick={onCancel} style={{ ...toggle(C), flex: "none", padding: "6px 14px" }}>Cancel</button>
@@ -8129,7 +8196,7 @@ function WaveformScrubber({ peaks, dur, pos, onSeek, marks, fmt, C }) {
     <div ref={wrap} data-waveform role="slider" tabIndex={0} aria-label="Play from here (recording position)" aria-valuemin={0} aria-valuemax={Math.round(dur)} aria-valuenow={Math.round(pos || 0)} aria-valuetext={label}
       onClick={(e) => at(e.clientX)}
       onKeyDown={(e) => { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); onSeek(Math.max(0, Math.min(dur - 0.05, (pos || 0) + (e.key === "ArrowLeft" ? -5 : 5)))); } }}
-      style={{ position: "relative", flex: "1 1 220px", minWidth: 160, height: 44, cursor: "pointer", touchAction: "manipulation", borderRadius: 6, background: C.bg, border: `1px solid ${C.border}`, overflow: "hidden" }}>
+      style={{ position: "relative", flex: "1 1 220px", minWidth: 160, height: 44, cursor: "pointer", touchAction: "manipulation", borderRadius: 8, background: C.bg, border: `1px solid ${C.border}`, overflow: "hidden" }}>
       <svg viewBox={`0 0 ${n} 40`} preserveAspectRatio="none" width="100%" height="100%" aria-hidden="true" style={{ position: "absolute", inset: 0, display: "block" }}>
         <path d={d} stroke={C.border} strokeWidth="0.62" />
         <clipPath id={cid}><rect x="0" y="0" width={(frac * n).toFixed(2)} height="40" /></clipPath>
@@ -8144,7 +8211,7 @@ function WaveformScrubber({ peaks, dur, pos, onSeek, marks, fmt, C }) {
 function SectionLabel({ children, C, style }) { return <div style={{ fontSize: TYPE.xs, letterSpacing: 2.5, color: C.dim, margin: "0 0 8px", ...style }}>{children}</div>; }
 function Control({ label, children, C }) { return (<div><div style={{ fontSize: TYPE.xs, letterSpacing: 2, color: C.dim, marginBottom: 5 }}>{label}</div>{children}</div>); }
 function Field({ k, v, C, color }) {
-  return (<div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 8, padding: "8px 10px" }}>
+  return (<div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 12, padding: "8px 10px" }}>
     <div style={{ fontSize: TYPE.xs, letterSpacing: 2, color: C.dim }}>{k}</div>
     <div style={{ fontSize: 18, color: color || C.text, marginTop: 2 }}>{v}</div></div>);
 }
@@ -8165,9 +8232,11 @@ function LedRow({ mask, labels, C, litColor, dbMask }) {
 
 /* ---- inline style atoms --------------------------------------------------- */
 const chip = (C) => ({ background: C.bg, border: `1px solid ${C.border}`, color: C.dim, borderRadius: 999, padding: "4px 10px", fontSize: TYPE.xs, cursor: "pointer", fontFamily: UI_FONT });
-const toggle = (C) => ({ flex: 1, background: C.bg, border: `1px solid ${C.border}`, color: C.dim, borderRadius: 6, padding: "7px 4px", fontSize: 12, cursor: "pointer", fontFamily: UI_FONT });
+const toggle = (C) => ({ flex: 1, background: C.bg, border: `1px solid ${C.border}`, color: C.dim, borderRadius: 8, padding: "7px 4px", fontSize: 12, cursor: "pointer", fontFamily: UI_FONT });
+/* the one main button on a screen: brand fill, dark text — the landing page's button */
+const primary = (C) => ({ background: C.amber, border: `1px solid ${C.amber}`, color: C.bg, borderRadius: 12, padding: "12px 24px", fontSize: TYPE.md, fontWeight: 700, cursor: "pointer", fontFamily: UI_FONT });
 const activeToggle = (C) => ({ borderColor: C.amber, color: C.amber, boxShadow: `inset 0 0 12px ${C.amber}22` });
 /* the same keys, unselected: React DELETES a style key that disappears, and deleting borderColor under the `border`
  * shorthand drops the colour to the browser's default (white in dark mode) — the "visited tab" look (UX review #16) */
 const inactiveToggle = (C) => ({ borderColor: C.border, boxShadow: "none" });
-const stepper = (C) => ({ width: 30, background: C.bg, border: `1px solid ${C.border}`, color: C.text, borderRadius: 6, padding: "6px 0", fontSize: 14, cursor: "pointer", fontFamily: UI_FONT });
+const stepper = (C) => ({ width: 30, background: C.bg, border: `1px solid ${C.border}`, color: C.text, borderRadius: 8, padding: "6px 0", fontSize: 14, cursor: "pointer", fontFamily: UI_FONT });

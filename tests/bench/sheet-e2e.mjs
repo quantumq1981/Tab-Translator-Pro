@@ -108,7 +108,7 @@ for (const [label, opts] of [["phone", { ...devices["iPhone 13"] }], ["iPad", { 
 
   // ---- Change chord + Undo, and "could also be"
   await firstChord.click(); await page.waitForTimeout(600);
-  await dlg.getByRole("button", { name: "✎ Change chord" }).click();
+  await dlg.getByRole("button", { name: "Change chord" }).click();
   await dlg.getByRole("textbox", { name: "new chord name" }).fill("F#13"); await page.keyboard.press("Enter"); await page.waitForTimeout(400);
   const renamed = (await page.locator(".tdp-bar button").first().innerText()).split("\n")[0].trim();
   const toast = page.getByRole("status").filter({ hasText: "F#13" });
@@ -125,10 +125,10 @@ for (const [label, opts] of [["phone", { ...devices["iPhone 13"] }], ["iPad", { 
   await page.getByRole("status").getByRole("button", { name: "Undo" }).first().click().catch(() => {}); await page.waitForTimeout(300);
 
   // ---- playhead glow + tactile press
-  await page.getByRole("button", { name: "▶ Play" }).first().click(); await page.waitForTimeout(1600);
+  await page.getByRole("button", { name: "Play" }).first().click(); await page.waitForTimeout(1600);
   const glow = await page.evaluate(() => { const n = document.querySelector(".tdp-now"); return n ? { name: n.innerText.split("\n")[0], shadow: getComputedStyle(n, "::after").boxShadow } : null; });
   ok(L("the sounding chord carries the playhead glow"), glow && CHORD_RE.test(glow.name.replace(/\*$/, "")) && /rgba/.test(glow.shadow), glow);
-  await page.getByRole("button", { name: /■ Stop/ }).first().click().catch(() => {}); await page.waitForTimeout(200);
+  await page.getByRole("button", { name: /Stop/ }).first().click().catch(() => {}); await page.waitForTimeout(200);
   const tab = page.getByRole("tab", { name: "Chart", exact: true }); const tb = await tab.boundingBox();
   await page.mouse.move(tb.x + tb.width / 2, tb.y + tb.height / 2); await page.mouse.down(); await page.waitForTimeout(200);
   const pressed = await tab.evaluate((el) => getComputedStyle(el).transform);
@@ -153,7 +153,7 @@ for (const [label, opts] of [["phone", { ...devices["iPhone 13"] }], ["iPad", { 
   await wv.click({ position: { x: wb.width * 0.5, y: wb.height / 2 } }); await page.waitForTimeout(900);
   const now = await wv.getAttribute("aria-valuenow");
   ok(L("tapping the waveform plays from there"), +now >= 5 && +now <= 8, { now });
-  await page.getByRole("button", { name: /■ Stop stem/ }).first().click().catch(() => {});
+  await page.getByRole("button", { name: /Stop stem/ }).first().click().catch(() => {});
   if (shots) await wv.screenshot({ path: path.join(shots, `${label}-waveform.png`) });
   ok(L("no page errors"), !logs.length, logs.slice(0, 4));
   await ctx.close();

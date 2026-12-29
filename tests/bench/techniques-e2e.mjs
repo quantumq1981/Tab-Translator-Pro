@@ -5,7 +5,7 @@
 import fs from "node:fs"; import path from "node:path"; import os from "node:os";
 import { startApp, arg } from "./e2e-app.mjs";
 /* redesign step 2: exports live in the chart's ⇪ Share menu, chord-name / arrangement / practice controls in ⚙ Settings */
-const openChartPanel = async (scope, which) => { const b = scope.getByRole("button", { name: which === "share" ? "⇪ Share" : /^⚙ Settings/ }).first(); if ((await b.getAttribute("aria-expanded")) !== "true") { await b.click(); await new Promise((r) => setTimeout(r, 200)); } };
+const openChartPanel = async (scope, which) => { const b = scope.getByRole("button", { name: which === "share" ? "Share" : /^Settings/ }).first(); if ((await b.getAttribute("aria-expanded")) !== "true") { await b.click(); await new Promise((r) => setTimeout(r, 200)); } };
 const OUT = arg("out", process.cwd());
 globalThis.DOMParser = (await import("@xmldom/xmldom")).DOMParser;
 const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
@@ -18,7 +18,7 @@ const wav = path.join(os.tmpdir(), `ttp-line-${process.pid}.wav`); fs.writeFileS
 const app = await startApp(); const { page, ok } = app;
 await page.getByRole("tab", { name: "Audio", exact: true }).click();
 await page.locator('input[type="file"]:not([multiple])').first().setInputFiles(wav);
-const btn = page.getByRole("button", { name: "🎸 Guitar → Tab (ML)" });
+const btn = page.getByRole("button", { name: "Guitar → Tab (ML)" });
 await btn.waitFor({ timeout: 120000 });
 await page.waitForFunction(() => !document.body.innerText.includes("⏳ Analyzing"), null, { timeout: 300000 });
 const t0 = Date.now(); await btn.click();

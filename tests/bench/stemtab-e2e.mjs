@@ -10,7 +10,7 @@ const eng = await L.loadEngine(), W = +arg("width", "390");
 const wavs = (d) => fs.readdirSync(d).filter((f) => /\.wav$/i.test(f)).map((f) => path.join(d, f));
 const app = await startApp({ width: W, height: W < 600 ? 844 : 1180 }), { page, ok } = app;
 await page.getByRole("tab", { name: "Audio", exact: true }).click({ timeout: 60000 });
-const panel = page.locator("#ttp-stems"), row = panel.locator("[data-stem-tab]"), pick = row.getByLabel("Track to write the tab from"), btn = row.getByRole("button", { name: "🎸 Guitar → Tab (ML)" });
+const panel = page.locator("#ttp-stems"), row = panel.locator("[data-stem-tab]"), pick = row.getByLabel("Track to write the tab from"), btn = row.getByRole("button", { name: "Guitar → Tab (ML)" });
 const load = async (d) => { await panel.locator('input[type="file"]').setInputFiles(wavs(d)); await page.waitForFunction(() => !/Decoding stems/.test(document.body.innerText), null, { timeout: 60000 }); await row.waitFor({ timeout: 60000 }); };
 const idle = () => page.waitForFunction(() => { const b = [...document.querySelectorAll("#ttp-stems [data-stem-tab] button")].find((x) => /Guitar → Tab/.test(x.textContent)); return b && !b.disabled; }, null, { timeout: 240000 });
 
@@ -34,9 +34,9 @@ if (arg("good")) {
   await panel.getByRole("button", { name: "Basic", exact: true }).click(); await page.waitForTimeout(300);
   await page.waitForFunction(() => !/Charting every instrument|Reading the drums/.test(document.querySelector("#ttp-stems").innerText), null, { timeout: 90000 }); await idle();
   ok("changing the chord names re-charts the stems and leaves the tab alone", (await head.count()) === 1 && (await tune.inputValue()) === "dropD");
-  const [dl] = await Promise.all([page.waitForEvent("download"), panel.getByRole("button", { name: "⬇ All parts (zip)" }).click()]);
+  const [dl] = await Promise.all([page.waitForEvent("download"), panel.getByRole("button", { name: "All parts (zip)" }).click()]);
   const names = eng._zipEntries(new Uint8Array(fs.readFileSync(await dl.path()))).map((e) => e.name);
-  ok("⬇ All parts carries the tab", names.some((n) => /Guitar_tab\.alphatex$/.test(n)) && names.includes("full_score.musicxml"), names.filter((n) => /tab|full/.test(n)));
+  ok("All parts carries the tab", names.some((n) => /Guitar_tab\.alphatex$/.test(n)) && names.includes("full_score.musicxml"), names.filter((n) => /tab|full/.test(n)));
   // the player's own pick
   await pick.selectOption({ index: (await pick.locator("option").allInnerTexts()).findIndex((t) => /piano/i.test(t)) });
   await btn.click(); await page.waitForTimeout(300); await idle();

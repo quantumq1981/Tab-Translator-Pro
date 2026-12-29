@@ -30,10 +30,10 @@ const rows = await page.locator("span").evaluateAll((els) => [...new Set(els.map
 ok("the groove grid names the full kit (crash, ride, open hat, toms)", ["C", "R", "O", "T1", "T2", "FT", "K", "S", "H"].every((r) => rows.includes(r)), rows);
 await page.screenshot({ path: path.join(OUT, "drums-grid.png") });
 const save = async (name) => { const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name }).click()]); const f = path.join(OUT, dl.suggestedFilename()); await dl.saveAs(f); return fs.readFileSync(f, "utf8"); };
-const xml = await save("⬇ Drum notation (MusicXML)");
+const xml = await save("Drum notation (MusicXML)");
 const doc = new DOMParser().parseFromString(xml, "text/xml");
 ok("drum MusicXML downloads: a percussion staff with the kit's instruments", /<sign>percussion<\/sign>/.test(xml) && doc.getElementsByTagName("score-instrument").length >= 8 && doc.getElementsByTagName("unpitched").length > 60, doc.getElementsByTagName("unpitched").length);
-const tab = await save("⬇ Drum tab (.txt)");
+const tab = await save("Drum tab (.txt)");
 ok("drum tab downloads with the kit's rows", /^CR\|/m.test(tab) && /^FT\|/m.test(tab) && /^BD\|/m.test(tab), tab.split("\n").slice(2, 6));
 ok("no console errors", app.errors().length === 0, app.errors());
 await app.close(); fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(engPath, { force: true });

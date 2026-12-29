@@ -44,14 +44,14 @@ const rows = await page.locator("span").evaluateAll((els) => [...new Set(els.map
 ok("the groove grid shows the model's toms and cymbals next to kick / snare / hat", ["K", "S", "H", "T2"].every((r) => rows.includes(r)) && (rows.includes("R") || rows.includes("C")), rows);
 await page.screenshot({ path: path.join(OUT, "drum-model-grid.png") });
 const save = async (name) => { const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name }).click()]); const f = path.join(OUT, dl.suggestedFilename()); await dl.saveAs(f); return fs.readFileSync(f); };
-const mid = await save("⬇ Drums MIDI");
+const mid = await save("Drums MIDI");
 const ons = []; for (let i = 0; i + 2 < mid.length; i++) if (mid[i] === 0x99) ons.push([mid[i + 1], mid[i + 2]]);
 const vels = new Set(ons.map(([, v]) => v)), notes = new Set(ons.map(([n]) => n));
 ok("the MIDI keeps the model's velocities (many distinct values) and its kit pieces", ons.length > 50 && vels.size >= 20 && notes.has(36) && notes.has(38) && notes.has(47), { notes: ons.length, distinctVelocities: vels.size, gm: [...notes].sort((a, b) => a - b) });
-const xml = (await save("⬇ Drum notation (MusicXML)")).toString("utf8");
+const xml = (await save("Drum notation (MusicXML)")).toString("utf8");
 ok("drum MusicXML has the toms", /<sign>percussion<\/sign>/.test(xml) && /Mid Tom/.test(xml));
 // toggle the model off → re-chart with the built-in reading
-await page.getByRole("button", { name: "🥁 drum model ✓" }).click();
+await page.getByRole("button", { name: "drum model ✓" }).click();
 await page.getByRole("button", { name: "full kit" }).first().waitFor({ timeout: 240000 });
 const noteGone = await page.getByText(/Drum model: \d+ hits/).count();
 ok("toggling the model off re-charts with the built-in reading", noteGone === 0);

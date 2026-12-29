@@ -6,7 +6,7 @@
 import path from "node:path";
 import { startApp, arg } from "./e2e-app.mjs";
 const OUT = arg("out", process.cwd());
-const openChartPanel = async (scope, which) => { const b = scope.getByRole("button", { name: which === "share" ? "⇪ Share" : /^⚙ Settings/ }).first(); if ((await b.getAttribute("aria-expanded")) !== "true") { await b.click(); await new Promise((r) => setTimeout(r, 200)); } };
+const openChartPanel = async (scope, which) => { const b = scope.getByRole("button", { name: which === "share" ? "Share" : /^Settings/ }).first(); if ((await b.getAttribute("aria-expanded")) !== "true") { await b.click(); await new Promise((r) => setTimeout(r, 200)); } };
 const app = await startApp(); const { page, ok } = app;
 const open = async (f) => { await page.locator('.tdp-nav button[data-dest="open"]').click(); await page.getByRole("tab", { name: "MusicXML / GP" }).click(); await page.locator('input[type="file"]').first().setInputFiles(path.resolve(app.repo, f)); await page.getByText(/bars ·/).first().waitFor({ timeout: 60000 }); await page.waitForTimeout(800); };
 const lib = async () => { await page.locator('.tdp-nav button[data-dest="library"]').click(); await page.waitForTimeout(700); };

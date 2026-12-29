@@ -13,7 +13,7 @@ const SCORE = arg("score"), AUDIO = arg("audio"), OUT = arg("out", process.cwd()
 if (!SCORE || !AUDIO) { console.error("--score and --audio are required"); process.exit(2); }
 const app = await startApp({ width: +arg("width", 390), height: +arg("height", 844), context: { hasTouch: true } });
 const { page, ok } = app;
-const t0 = Date.now(), listens = [], sw = page.getByRole("button", { name: /🎯 Chord model/ }).first(); page.on("request", (r) => { if (/chord-net-worker\.js/.test(r.url())) listens.push(r.url()); });
+const t0 = Date.now(), listens = [], sw = page.getByRole("button", { name: /Chord model/ }).first(); page.on("request", (r) => { if (/chord-net-worker\.js/.test(r.url())) listens.push(r.url()); });
 const waitIdle = async () => { await page.waitForTimeout(400); const held = page.locator("[data-pending-read] button", { hasText: "Read again" }); if (await held.count()) { await held.first().click(); await page.waitForTimeout(400); }   // a committed chord holds a re-read until it is confirmed
   await page.waitForFunction(() => !/⏳|linking…/.test(document.body.innerText), null, { timeout: 300000 }); await page.waitForTimeout(400); };
 const text = () => page.locator("body").innerText();
@@ -21,7 +21,7 @@ const text = () => page.locator("body").innerText();
 await page.getByRole("tab", { name: "MusicXML / GP" }).click({ timeout: 60000 });
 await page.locator('input[type="file"]').first().setInputFiles(SCORE);
 await page.getByRole("button", { name: /Link a recording/ }).waitFor({ timeout: 60000 });
-ok("score panel offers 🎧 Link a recording", true);
+ok("score panel offers Link a recording", true);
 await page.getByRole("button", { name: /Link a recording/ }).click();
 await page.getByText(/upload the recording above to link it/).waitFor({ timeout: 60000 });
 ok("Audio panel opens with the score attached", (await text()).includes(path.basename(SCORE)));
@@ -38,7 +38,7 @@ ok("link readout (bars ↔ recording, ♩, key, match)", /♩≈\d+/.test(readou
 ok("agreement reported", agree > 50, agree);
 ok("chart is on the score's bars, following the recording", /bars \(the score's\)/.test(body) && /follows the recording/.test(body));
 const more = page.getByRole("button", { name: /^show all \d+/ }).first(); if (await more.count()) await more.click().catch(() => {});   // the list opens on its first six rows
-const scoreChips = await page.getByRole("button", { name: /📄 score/ }).count();
+const scoreChips = await page.getByRole("button", { name: /score/ }).count();
 ok("disagreements listed in review with the score's chord", scoreChips > 0, scoreChips);
 await page.screenshot({ path: path.join(OUT, "link-e2e-linked.png"), fullPage: false });
 await page.getByText(/linked — score bars/).scrollIntoViewIfNeeded();
@@ -48,7 +48,7 @@ await page.screenshot({ path: path.join(OUT, "link-e2e-readout.png") });
 if (scoreChips) {
   const pending = async () => +(((await text()).match(/(\d+) of \d+ chords uncertain/) || [])[1] || 0);
   const before = await pending();
-  await page.getByRole("button", { name: /📄 score/ }).first().click();
+  await page.getByRole("button", { name: /score/ }).first().click();
   await page.getByRole("button", { name: /Commit selected/ }).click();
   await page.waitForTimeout(600);
   const after = await pending();

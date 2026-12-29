@@ -55,13 +55,13 @@ await view.getByText(/bars drawn/).waitFor({ timeout: 120000 });
 result.gp = { file: path.basename(GP), firstDrawSec: +((Date.now() - t0) / 1000).toFixed(1), status: await view.getByText(/bars drawn/).innerText(), svgs: await view.locator("svg").count() };
 await page.waitForTimeout(800);
 await page.screenshot({ path: path.join(OUT, "tab-view-gp.png") });
-const play = view.getByRole("button", { name: /▶ Play/ });
-await page.waitForFunction(() => { const b = [...document.querySelectorAll("[data-tab-view] button")].find((x) => /▶ Play/.test(x.textContent)); return b && !b.disabled; }, null, { timeout: 60000 });
+const play = view.getByRole("button", { name: /Play/ });
+await page.waitForFunction(() => { const b = [...document.querySelectorAll("[data-tab-view] button")].find((x) => /Play/.test(x.textContent)); return b && !b.disabled; }, null, { timeout: 60000 });
 await play.click(); await page.waitForTimeout(4000);
 result.gp.clockAfter4s = await view.getByText(/^\d+:\d\d \/ \d+:\d\d$/).innerText().catch(() => null);
-result.gp.playing = await view.getByRole("button", { name: /⏸ Pause/ }).count() === 1;
+result.gp.playing = await view.getByRole("button", { name: /Pause/ }).count() === 1;
 await page.screenshot({ path: path.join(OUT, "tab-view-playing.png") });
-await view.getByRole("button", { name: /⏸ Pause/ }).click().catch(() => {});
+await view.getByRole("button", { name: /Pause/ }).click().catch(() => {});
 
 if (TEX) {
   await up.setInputFiles(path.resolve(TEX));

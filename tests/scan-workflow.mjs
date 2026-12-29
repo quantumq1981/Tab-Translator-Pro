@@ -141,7 +141,7 @@ expect(/const chordEdits = Object\.keys\(overrides \|\| \{\}\)\.length \+ raw\.f
 const panel = ui.slice(ui.indexOf("function ScoreLinkPanel("), ui.indexOf("function AudioImport("));
 expect(/isSheet \? "SHEET" : "SCORE"/.test(panel) && /Your sheet's chords/.test(panel) && /Chords early or late\?/.test(panel), "the link panel says \"sheet\" for a scan, explains what Sheet does, and nudges the timing a beat");
 const review = ui.slice(ui.indexOf("function ChordReview("), ui.indexOf("/* ---- SECTION EDITOR"));
-expect(/📄 your sheet/.test(review) && /🎧 heard/.test(review) && /sounds different from your sheet/.test(review), "review rows name your sheet's chord and what the recording plays — never a bare \"score\"");
+expect(/<Ico n="page" \/>\{" your sheet"\}/.test(review) && /<Ico n="listen" \/>\{` heard/.test(review) && /sounds different from your sheet/.test(review), "review rows name your sheet's chord and what the recording plays — never a bare \"score\"");
 const scan = ui.slice(ui.indexOf("function ScanPanel("), ui.indexOf("function LyricsPanel("));
 expect(/applySectionOverrides\(chordChartWithOverrides\(score, ovr\), secOv\)/.test(scan) && /\}, \[score, ovr, secOv\]\)/.test(scan) && /sectionOverrides=\{secOv\} setSectionOverrides=\{setSecOv\}/.test(scan) && /setSectionOverrides \? sectionOverrides/.test(chartPanel), "sections set on Scan's chart are kept by Scan and published with it (they reach a recording link and Pro — Codex on #206)");
 expect(/proRef=\{proRef\} proFirst composer=\{doc && doc\.artist\}/.test(scan) && /optional — play this chart with a recording/.test(scan), "Scan's chart goes to Pro first; linking a recording is optional");

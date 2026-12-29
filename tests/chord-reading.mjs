@@ -249,7 +249,7 @@ section("UI contract");
   expect(/keyOverride=\{songKey\} setKeyOverride=\{\(k\) => setSongKey\(k \|\| ""\)\}/.test(uiSrc), "the audio chart's key picker IS the song key — picking a key there re-reads the chords in it");
   expect(/\[songKey, keyUse, changes\]\);/.test(uiSrc) && /run\(s\.cur, s\.sr, kind\); \}/.test(uiSrc), "changing the song key / key use / chord changes re-decodes");
   expect(/onRemove=\{removeChords\} onMergeShort=\{mergeShort\}/.test(uiSrc) && /removeChordEvents\(evs, idx\)/.test(uiSrc) && /mergeShortChords\(evs,/.test(uiSrc), "the review list can delete chords and merge the short ones");
-  expect(/✕ Delete selected/.test(uiSrc) && /aria-label=\{`delete chord at/.test(uiSrc), "per-row ✕ and a batch delete in the review list");
+  expect(/<Ico n="close" \/> Delete selected/.test(uiSrc) && /aria-label=\{`delete chord at/.test(uiSrc), "per-row ✕ and a batch delete in the review list");
   expect(/reading=\{chordReadingOpts\(songKey, keyUse, changes\)\}/.test(uiSrc) && /\.\.\.\(readRefS\.current \|\| \{\}\)/.test(uiSrc) && /readKey\]\);/.test(uiSrc), "the stem charts use (and re-chart on) the same chord reading");
   expect(/beatInfo\.adapted/.test(uiSrc) && !/better sevenths|you can rely on, <button/.test(uiSrc), "a weak-evidence (full mix) decode says so, and no note promises better chords from a split");
   const src = fs.readFileSync(path.join(repo, "engine.tsx"), "utf8");

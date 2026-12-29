@@ -51,7 +51,7 @@ expect(/setList\(\(l\) => l\.filter/.test(host) && !/setList\(\(l\) => \{[^}]*on
 expect(/onCommit: \(\) => _libSerial\(async \(\) => \{\s*await projectDel\(r\.id\)/.test(ui) && /action: \{ label: "Undo", fn: \(\) => hide\(r\.id, false\) \}/.test(ui), "#13 a library delete hides now and deletes only when the Undo toast ends");
 expect(/onCommit: \(\) => _libSerial\(async \(\) => \{/.test(ui) && /const alive = \(await projectsAll\(\)\)/.test(ui) && /for \(const s of await setlistsAll\(\)\)/.test(ui) && !/sets0/.test(ui), "#13 a delete commit reads the current stores and runs serialized (no snapshot written back)");
 expect(/if \(opts && opts\.ifEmpty && prev\) return prev;/.test(ui) && /setEdit\(\(cur\) => cur \|\| prev, \{ ifEmpty: true \}\)/.test(ui), "#13 Clear-edits Undo never overwrites edits made since (any chart)");
-expect(/role="tablist" aria-label="Ways in"/.test(ui) && /role="tab" aria-selected=\{on\} aria-label=\{label\}/.test(ui) && /role="tablist" aria-label=\{label\}/.test(ui) && /aria-current=\{dest === d \? "page" : undefined\}/.test(ui), "#12 ways in + Listen tools are tablists; the bar marks the current destination (aria-current)");
+expect(/role="tablist" aria-label=\{group\}/.test(ui) && /role="tab" aria-selected=\{on\} aria-label=\{label\}/.test(ui) && /role="tablist" aria-label=\{label\}/.test(ui) && /aria-current=\{dest === d \? "page" : undefined\}/.test(ui), "#12 ways in + Listen tools are tablists; the bar marks the current destination (aria-current)");
 expect(/role="tablist" aria-label="View"/.test(ui) && /role="tab" aria-selected=\{view === v\}/.test(ui), "#12 the chart view switch is a tablist");
 expect(/button\[aria-pressed="true"\],\.tdp-app \[role="tab"\]\[aria-selected="true"\]\{text-decoration:underline/.test(ui), "#12 selected toggles and tabs are underlined, not marked by colour alone");
 expect(/const inactiveToggle = \(C\) => \(\{ borderColor: C\.border/.test(ui) && !/\? activeToggle\(C\) : \{\}\)/.test(ui), "#16 a deselected toggle keeps its borderColor key (no white 'visited' border)");
@@ -59,15 +59,15 @@ expect(/\.tdp-app :focus-visible\{outline:2px solid/.test(ui), "#12 visible keyb
 expect(/@media \(pointer:coarse\)\{\s*\.tdp-app button,\.tdp-app select[^{]*\{min-height:44px;\}/.test(ui), "#11 44 px touch targets on touch screens");
 expect(/NOTES IN THIS CHORD/.test(ui) && /<details data-readout-details/.test(ui) && !/>CHROMA BITMASK/.test(ui), "#10 bit masks and scores sit behind Details");
 expect(!/PATH [A-G](\/| ·)/.test(ui.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "")), "#10 no developer path names in section labels");
-expect(/<details><summary[^>]*>About the engine<\/summary>/.test(ui), "#10 the engine footer is folded");
+expect(/<details data-about>/.test(ui) && /<summary[^>]*>For the curious: how the engine names a chord<\/summary>/.test(ui) && /<AboutFamily C=\{C\} \/>/.test(ui), "#10 the engine notes are folded, inside About (which lists the whole suite)");
 
 // Redesign step 2 (2026-11-27): #5 #8 #9 #15 — checked in a real browser by bench/toolbar-e2e.mjs
 const cp = between("function ChartPanel(", "\n/* ---- view layer");
 const tbar = between('role="toolbar" aria-label="Chart"', '{panel === "settings" && (');
 expect(/<div className="no-print tdp-chart-toolbar" style=\{\{ position: "sticky", top: 0/.test(cp) && /maxHeight: "min\(60vh, 560px\)", overflowY: "auto"/.test(cp) && /@media \(max-width:599px\)\{\.tdp-app \.tdp-chart-toolbar\{position:static!important;\}\}/.test(ui), "#5 the chart toolbar + its open panel are pinned from 600 px (scrolls with the page on a phone)");
-expect(/⇪ Share/.test(tbar) && /⚙ Settings/.test(tbar) && !/doExport\(|setSimplify|setLevel|setArrange|ChordVocabPicker|KeyPicker|copyImage|doPrint|attachRef/.test(tbar), "#5 the toolbar holds only view / edit / transpose / play / Settings / Share");
+expect(/<Ico n="share" \/> Share/.test(tbar) && /<Ico n="settings" \/> Settings/.test(tbar) && !/doExport\(|setSimplify|setLevel|setArrange|ChordVocabPicker|KeyPicker|copyImage|doPrint|attachRef/.test(tbar), "#5 the toolbar holds only view / edit / transpose / play / Settings / Share");
 expect(/aria-label="Chart settings"/.test(cp) && /CHORD NAMES/.test(cp) && /ARRANGEMENT/.test(cp) && /PRACTICE/.test(cp), "#5 the Settings panel groups chord names / arrangement / practice");
-expect(/const settingsChanged = \[/.test(cp) && /⚙ Settings\{settingsChanged \?/.test(cp), "#5 the ⚙ button counts settings that differ from their defaults");
+expect(/const settingsChanged = \[/.test(cp) && /<Ico n="settings" \/> Settings\{settingsChanged \?/.test(cp), "#5 the ⚙ button counts settings that differ from their defaults");
 expect(/if \(e\.key === "Escape"\) setPanel\(null\)/.test(cp), "#5 Escape closes the open panel");
 expect(/const SHARE_GROUPS = \[/.test(ui) && /"FOR NOTATION APPS"/.test(ui) && /"AS TEXT"/.test(ui) && /advanced: true/.test(ui), "#9 Share groups exports by use, Advanced collapsed");
 expect(/doExport\(f\); setPanel\(null\)/.test(cp) && /data-export-anchor/.test(cp), "#9 choosing an export closes the menu and scrolls to it");

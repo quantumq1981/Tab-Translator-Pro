@@ -66,7 +66,7 @@ const between = (a, b) => { const i = ui.indexOf(a); return i < 0 ? "" : ui.slic
   expect(/e\.key === "Escape"/.test(sheet) && /e\.key !== "Tab"/.test(sheet) && /_focusables\(sheet\.current\)/.test(sheet) && /returnTo\.focus/.test(sheet) && /closeBtn\.current\.focus/.test(sheet), "Escape closes; Tab is trapped; focus goes in, then back to the chord");
   expect(/readChord\(_choiceMidis\(tapped\), \{ useSharp \}\)/.test(sheet) && /data-chord-reading/.test(sheet) && /Notes in this chord/.test(sheet) && /% match/.test(sheet), "the sheet shows the tapped chord's own notes and match");
   expect(/const tapped = !stack\.length && !walked \?/.test(sheet), "no 'notes in the chart' for a substitution or a walked-to chord");
-  expect(/▶ Hear it/.test(sheet) && /✎ Change chord/.test(sheet) && /Could also be/.test(sheet) && /<details data-readout-details/.test(sheet), "Hear it, Change chord, other readings, Details");
+  expect(/<Ico n="play" \/> Hear it/.test(sheet) && /<Ico n="write" \/> Change chord/.test(sheet) && /Could also be/.test(sheet) && /<details data-readout-details/.test(sheet), "Hear it, Change chord, other readings, Details");
   expect(/if \(e\.key === "Enter"\) \{ e\.preventDefault\(\); rename\(draftName\); \}/.test(sheet), "Enter in the name box is consumed (else its keypress clicks the chord the focus returns to and reopens the sheet)");
   expect(/showToast\(\{ text: `\$\{before\} → \$\{v\}`, action: \{ label: "Undo", fn: \(\) => onRename\(k, before, detected\) \}/.test(sheet), "a rename shows an Undo toast");
   expect(/onRename=\{\(k, sym, detected\) => setOverridesT\(/.test(ui) && /if \(!v \|\| v === detected\) delete n\[k\]/.test(ui), "renames go through the transposed overrides (an edit in the untransposed key, reverting to detected deletes it)");
@@ -136,6 +136,20 @@ const between = (a, b) => { const i = ui.indexOf(a); return i < 0 ? "" : ui.slic
     expect(E.keyName(E.chartKeyCandidates(m, named, { shift: 2 })[0], true) === "C", "the note-based key moves with the transpose");
     expect(E.chartKeyCandidates(h, E.respellScore(h, "chart", { useSharp: true }))[0].from === undefined, "a chord chart keeps the chord-function key");
   }
+}
+
+// ---- the suite look (docs/FAMILY-DESIGN.md §2, 2026-12-29)
+{
+  const { createHash } = await import("node:crypto");
+  const css = fs.readFileSync(path.join(repo, "family-brand.css")), doc = fs.readFileSync(path.join(repo, "docs/FAMILY-DESIGN.md"), "utf8");
+  expect(doc.includes(createHash("sha256").update(css).digest("hex")), "family-brand.css is the file FAMILY-DESIGN.md pins (the same bytes in every app)");
+  expect(/<link rel="stylesheet" href="\.\/family-brand\.css" \/>/.test(fs.readFileSync(path.join(repo, "index.html"), "utf8")) && /cp index\.html family-brand\.css _site\//.test(fs.readFileSync(path.join(repo, ".github/workflows/pages.yml"), "utf8")), "the page loads it and the deploy ships it");
+  const code = ui.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/[^\n]*/g, "$1");
+  const emoji = code.match(/[\u{1F000}-\u{1FAFF}\u2702\u26A1\u2699\u2696\u26A0\u231A-\u23FF\u25B6\u25C0\u2B06\u2B07]/gu) || [];
+  expect(!emoji.length, `no emoji in the UI: use <Ico n="…" /> (found ${[...new Set(emoji)].join(" ")})`);
+  const used = [...ui.matchAll(/<Ico n="(\w+)"/g)].map((m) => m[1]), table = between("const ICON_PATHS = {", "\n};");
+  expect(used.length > 100 && used.every((n) => new RegExp(`\\n  ${n}: "M`).test(table)), `every icon used is in the table (missing: ${used.filter((n) => !new RegExp(`\\n  ${n}: "M`).test(table)).join(" ")})`);
+  expect(!/ff6b35/i.test(ui) && !/DECODER/.test(code), "one orange, one name (Tab Translator Pro)");
 }
 
 fs.rmSync(enginePath, { force: true });

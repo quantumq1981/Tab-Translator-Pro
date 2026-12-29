@@ -40,11 +40,11 @@ async function visitor(tag, { delay = 70, before = null, crashAt = 0 } = {}) {
   v.until = async (what, f, ms = T) => { const t0 = Date.now(); for (;;) { const r = await f().catch(() => null); if (r) return r; if (Date.now() - t0 > ms) { console.log(`TIMEOUT (${tag}) waiting for ${what}\n`, (await v.text().catch(() => "(no panel)")).slice(0, 900)); return null; } await new Promise((r2) => setTimeout(r2, 100)); } };
   v.card = (state, p = v.page) => p.locator(`[data-saved-split="${state}"]`);
   v.btn = (name, inside = v.page) => inside.getByRole("button", { name, exact: true });
-  v.split = () => v.btn("✂ Split this mix into stems").click();
+  v.split = () => v.btn("Split this mix into stems").click();
   v.load = async () => { await v.page.locator("label", { hasText: "Upload audio / video" }).locator("input").setInputFiles(file); await v.until("the song to be read", async () => (await has(v.page, /key [A-G]/)) && !(await has(v.page, /⏳/)), 90000); };
   v.saving = (yes) => v.until(`saving ${yes}`, async () => (await v.page.locator(`[data-split-saving="${yes}"]`).count()) > 0);
-  v.wavs = () => v.btn("⬇ WAV").count();
-  v.tracksUp = () => v.until("the tracks", async () => (await v.btn("▶ Play stems").count()) > 0 && !/Charting|Separating|Opening/.test(await v.text()));
+  v.wavs = () => v.btn("WAV").count();
+  v.tracksUp = () => v.until("the tracks", async () => (await v.btn("Play stems").count()) > 0 && !/Charting|Separating|Opening/.test(await v.text()));
   v.toast = (t) => v.page.locator("[data-toast]").filter({ hasText: t });
   v.shot = async (name, panel = true) => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true }); if (panel) await v.page.evaluate(() => document.getElementById("ttp-stems")?.scrollIntoView({ block: "start" })); await v.page.waitForTimeout(250); await v.page.screenshot({ path: path.join(SHOTS, `${width}-${name}.png`) }); };
   /* a fingerprint of the saved tracks, straight from the browser's storage */
@@ -96,7 +96,7 @@ async function straight() {
   await v.btn("Open", v.card("complete")).click(); await v.tracksUp(); ok("…and open with their charts", (await v.wavs()) === 4);
   await v.btn("Delete", v.card("complete")).click(); await v.btn("Undo", v.toast("deleted")).click();
   ok("Delete can be undone", !!(await v.until("the card again", async () => (await v.card("complete").count()) === 1, 10000)) && Object.keys(await v.print()).length === 9);
-  await v.load(); await v.split(); await v.page.waitForTimeout(200); ok("splitting the same song again just opens it", !!(await v.until("the saved tracks", async () => /Charting/.test(await v.text()) || (await v.btn("▶ Play stems").count()) > 0, 6000))); await v.tracksUp();
+  await v.load(); await v.split(); await v.page.waitForTimeout(200); ok("splitting the same song again just opens it", !!(await v.until("the saved tracks", async () => /Charting/.test(await v.text()) || (await v.btn("Play stems").count()) > 0, 6000))); await v.tracksUp();
   await v.btn("Delete", v.card("complete")).click(); await v.split(); await v.tracksUp(); await v.page.waitForTimeout(9000);
   ok("a split started right after Delete is not deleted by it", (await v.card("complete").count()) === 1 && Object.keys(await v.print()).length === 9 && !/another tab/.test(await v.page.locator("body").innerText()));
   await v.btn("Delete", v.card("complete")).click();
