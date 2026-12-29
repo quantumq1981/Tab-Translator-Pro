@@ -63,7 +63,7 @@ for (const [label, opts] of [["phone", { ...devices["iPhone 13"] }], ["iPad", { 
 
   const tb = page.locator('[role="toolbar"][aria-label="Chart"]');
   const tbItems = await tb.evaluate((el) => [...el.querySelectorAll("button, select, label")].filter((b) => b.getBoundingClientRect().width).map((b) => (b.getAttribute("aria-label") || b.innerText).trim()));
-  ok(L("#5 toolbar = view tabs, Edit, transpose, play + tempo, Settings, Share"), tbItems.length <= 15 && tbItems.includes("⇪ Share") && tbItems.some((t) => /^⚙ Settings/.test(t)) && tbItems.includes("▶ Play") && !tbItems.some((t) => /Simplify|MusicXML$|ChordPro|Practice|Level/.test(t)), tbItems);
+  ok(L("#5 toolbar = view tabs, Edit, transpose, play + tempo, Settings, Share"), tbItems.length <= 15 && tbItems.includes("Share") && tbItems.some((t) => /^Settings/.test(t)) && tbItems.includes("Play") && !tbItems.some((t) => /Simplify|MusicXML$|ChordPro|Practice|Level/.test(t)), tbItems);
   const tbSmall = await small(page, '[role="toolbar"][aria-label="Chart"] button');
   ok(L("#11 toolbar controls ≥ 44 px"), !tbSmall.length, tbSmall);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -71,7 +71,7 @@ for (const [label, opts] of [["phone", { ...devices["iPhone 13"] }], ["iPad", { 
   if (shots) await page.screenshot({ path: path.join(shots, `${label}-toolbar.png`) });
 
   // ⚙ Settings
-  const settingsBtn = tb.getByRole("button", { name: /^⚙ Settings/ });
+  const settingsBtn = tb.getByRole("button", { name: /^Settings/ });
   await settingsBtn.click(); await page.waitForTimeout(300);
   const region = page.getByRole("region", { name: "Chart settings" });
   const regionText = await region.innerText();
@@ -83,13 +83,13 @@ for (const [label, opts] of [["phone", { ...devices["iPhone 13"] }], ["iPad", { 
   const before = (await settingsBtn.innerText()).trim();
   await region.getByRole("button", { name: /Simplify|1 chord\/bar/ }).click(); await page.waitForTimeout(300);
   const after = (await settingsBtn.innerText()).trim();
-  ok(L("#5 a changed setting is counted on the ⚙ button"), before !== after && /· \d/.test(after + before), { before, after });
+  ok(L("#5 a changed setting is counted on the button"), before !== after && /· \d/.test(after + before), { before, after });
   await region.getByRole("button", { name: /Simplify|1 chord\/bar/ }).click(); await page.waitForTimeout(200);
   await page.keyboard.press("Escape"); await page.waitForTimeout(200);
   ok(L("#5 Escape closes the panel"), (await region.count()) === 0);
 
   // ⇪ Share
-  await tb.getByRole("button", { name: "⇪ Share" }).click(); await page.waitForTimeout(300);
+  await tb.getByRole("button", { name: "Share" }).click(); await page.waitForTimeout(300);
   const share = page.getByRole("region", { name: "Share" });
   const shareText = await share.innerText();
   ok(L("#9 Share is grouped by use, Chord Sheet Maker Pro first"), shareText.indexOf("Chord Sheet Maker Pro") < shareText.indexOf("FOR NOTATION APPS") && /AS TEXT/.test(shareText) && /Print \/ PDF/.test(shareText) && /Image/.test(shareText), shareText.replace(/\s+/g, " ").slice(0, 220));
@@ -111,7 +111,7 @@ for (const [label, opts] of [["phone", { ...devices["iPhone 13"] }], ["iPad", { 
   else ok(L("#5 on a phone the (4-row) toolbar scrolls with the page instead of covering it"), y1 < -100, { y0: Math.round(y0), y1: Math.round(y1) });
   if (shots) await page.screenshot({ path: path.join(shots, `${label}-scrolled.png`) });
   if (opts.viewport.width >= 600) {   // opening a panel from the pinned toolbar, far down the chart (Codex on #163)
-    for (const [btn, reg] of [[/^⚙ Settings/, "Chart settings"], ["⇪ Share", "Share"]]) {
+    for (const [btn, reg] of [[/^Settings/, "Chart settings"], ["Share", "Share"]]) {
       await tb.getByRole("button", { name: btn }).click(); await page.waitForTimeout(300);
       const box = await page.getByRole("region", { name: reg }).boundingBox();
       ok(L(`#5 ${reg} opened from the pinned toolbar shows on screen`), box && box.y >= 0 && box.y < opts.viewport.height / 2 && box.y + box.height <= opts.viewport.height + 1, box && { y: Math.round(box.y), h: Math.round(box.height) });

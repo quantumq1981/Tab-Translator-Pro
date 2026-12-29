@@ -6,7 +6,7 @@
 import path from "node:path";
 import { startApp, arg } from "./e2e-app.mjs";
 /* redesign step 2: exports live in the chart's ⇪ Share menu, chord-name / arrangement / practice controls in ⚙ Settings */
-const openChartPanel = async (scope, which) => { const b = scope.getByRole("button", { name: which === "share" ? "⇪ Share" : /^⚙ Settings/ }).first(); if ((await b.getAttribute("aria-expanded")) !== "true") { await b.click(); await new Promise((r) => setTimeout(r, 200)); } };
+const openChartPanel = async (scope, which) => { const b = scope.getByRole("button", { name: which === "share" ? "Share" : /^Settings/ }).first(); if ((await b.getAttribute("aria-expanded")) !== "true") { await b.click(); await new Promise((r) => setTimeout(r, 200)); } };
 const OUT = arg("out", process.cwd());
 const app = await startApp();
 const { page, ok } = app;
@@ -32,9 +32,9 @@ await modal.getByRole("button", { name: "Piano", exact: true }).click(); await p
 const keyboards = await modal.locator("svg[aria-label^='keys']").count();
 ok("Piano: keyboard diagrams", keyboards >= 6, keyboards);
 const h0 = await header();
-await modal.getByRole("button", { name: /next .* ▶/ }).click(); await page.waitForTimeout(500);
+await modal.getByRole("button", { name: /next .*/ }).click(); await page.waitForTimeout(500);
 const h1 = await header(), moved = await modal.getByText(/ st move/).count();
-ok("next ▶ walks to the chart's next chord, ranked by voice-leading", h1 !== h0 && moved > 0, { from: h0, to: h1, moved });
+ok("next walks to the chart's next chord, ranked by voice-leading", h1 !== h0 && moved > 0, { from: h0, to: h1, moved });
 await page.screenshot({ path: path.join(OUT, "voicings-piano.png") });
 await modal.getByRole("button", { name: "Ukulele", exact: true }).click(); await page.waitForTimeout(300);
 const before = (await modal.locator("section button > div:last-child").first().innerText()).trim();

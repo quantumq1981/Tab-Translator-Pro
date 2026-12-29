@@ -51,10 +51,10 @@ if (meter) {
 if (section) ok(`section "${section}" in the export`, csmpn.includes("- " + section), csmpn.split("\n").filter((l) => /^- /.test(l)).slice(0, 8));
 await page.screenshot({ path: path.join(OUT, "scan-pdf.png"), fullPage: false });
 if (process.argv.includes("--ocr")) {
-  await page.getByRole("button", { name: "↻ Read with OCR instead" }).click();
+  await page.getByRole("button", { name: "Read with OCR instead" }).click();
   await page.getByText(/read as printed/).waitFor({ timeout: 240000 });
   ok("one tap reads the same pages with OCR", true);
-  await page.getByRole("button", { name: "↻ Read the PDF's text" }).click();
+  await page.getByRole("button", { name: "Read the PDF's text" }).click();
   ok("and one tap back to the text layer", await page.getByText(/text layer/).first().isVisible());
 }
 ok("no console errors", app.errors().length === 0, app.errors());

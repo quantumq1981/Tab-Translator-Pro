@@ -186,7 +186,7 @@ section("Audio panel — 🥁 Drums reads a drum recording without the chord dec
 {
   const ui = read("TabDecoderPro.tsx");
   const ai = ui.slice(ui.indexOf("function AudioImport("), ui.indexOf("function StemsPanel("));
-  expect(/\["drums", "🥁 Drums"\]/.test(ai), "a 🥁 Drums choice sits next to Chords and Notes");
+  expect(/\["drums", "Drums"\]/.test(ai), "a 🥁 Drums choice sits next to Chords and Notes");
   expect(/if \(k === "drums"\) \{ runDrums\(\); return; \}/.test(ai), "Drums mode never runs the chord decoder");
   expect(/readDrumAudio\(monoOf\(b\), b\.sampleRate/.test(ai), "the drum reader gets the full-rate recording (not the 16 kHz analysis copy)");
   expect(/useModel && typeof model === "function"/.test(ui) && /drumEventsOffThread\(pcm, sr/.test(ui), "readDrumAudio: the drum model when on, else the built-in reader");

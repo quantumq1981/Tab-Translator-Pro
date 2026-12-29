@@ -76,7 +76,7 @@ const waitIdle = async () => { await page.waitForTimeout(400); await page.waitFo
 
 // what the chart reads at bar 6, Balanced vs Score
 const csmpnOf = async () => {
-  const share = page.getByRole("button", { name: "⇪ Share" }).last();
+  const share = page.getByRole("button", { name: "Share" }).last();
   await share.scrollIntoViewIfNeeded();
   if ((await share.getAttribute("aria-expanded")) !== "true") { await share.click(); await page.waitForTimeout(250); }
   const adv = page.locator("summary", { hasText: "ADVANCED" }).last();
@@ -94,7 +94,7 @@ ok("Scan reads the page", /12 bars/.test(scanLine), scanLine.slice(0, 160));
 const scanText = await csmpnOf();
 fs.writeFileSync(path.join(OUT, "scan.csmpn"), scanText);
 await page.getByRole("button", { name: /Link a recording/ }).waitFor({ timeout: 60000 });
-ok("the Scan chart offers 🎧 Link a recording", true);
+ok("the Scan chart offers Link a recording", true);
 await page.getByRole("button", { name: /Link a recording/ }).click();
 await page.getByText(/chord chart from Scan/).waitFor({ timeout: 60000 });
 ok("the Audio panel opens with the chord chart attached", /upload the recording above to link it/.test(await text()));
@@ -108,9 +108,9 @@ ok("linked: the page's bars on the recording", /sheet bars 1–12/.test(readout)
 // a scanned chart links on "Sheet" (since 2026-12-18): its own chords on the recording's timing, differences listed
 ok("Chords follow: Sheet is on", (await page.getByRole("button", { name: "Sheet", exact: true }).first().getAttribute("aria-pressed")) === "true");
 const diffs = +((body.match(/sounds different[^\d]*(\d+) place/) || [])[1] || 0);
-const reviewSheet = await page.getByText("📄 your sheet").count();
+const reviewSheet = await page.getByText("your sheet").count();
 ok("the page's Em (bar 6) is listed against the recording's Am — only the real difference", diffs >= 1 && diffs <= 2 && reviewSheet >= 1, { diffs, reviewSheet });
-ok("no \"📄 score\" chip for a scanned sheet", !/📄 score/.test(body));
+ok("no \"score\" chip for a scanned sheet", !/score/.test(body));
 await page.screenshot({ path: path.join(OUT, "scanlink-linked.png") });
 
 const sheetText = await csmpnOf();
@@ -127,7 +127,7 @@ await waitIdle();
 await page.getByRole("button", { name: "move the sheet's chords one beat later" }).click();
 await waitIdle();
 body = await text();
-ok("the beat nudge re-links with no \"removes your chord edits\" hold", !/removes your \d+ chord edit/.test(body) && /late\?\s*◀ beat\s*\+1\s*beat ▶/.test(body), (body.match(/late\?[\s\S]{0,30}/) || [""])[0]);
+ok("the beat nudge re-links with no \"removes your chord edits\" hold", !/removes your \d+ chord edit/.test(body) && /late\?\s*beat\s*\+1\s*beat/.test(body), (body.match(/late\?[\s\S]{0,30}/) || [""])[0]);
 await page.getByRole("button", { name: "move the sheet's chords one beat earlier" }).click();
 await waitIdle();
 

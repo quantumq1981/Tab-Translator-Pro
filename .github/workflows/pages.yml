@@ -57,7 +57,7 @@ jobs:
       - name: Assemble site
         run: |
           mkdir -p _site
-          cp index.html _site/
+          cp index.html family-brand.css _site/
           cp engine.tsx _site/
           cp TabDecoderPro.tsx _site/
           cp session-store.js _site/   # session/library byte store (the loader serves it to the UI)

@@ -51,7 +51,7 @@ for (const [label, opts] of [["phone", { ...devices["iPhone 13"] }], ["iPad port
   await page.goto(origin + "/");
   await page.getByRole("tab", { name: "MusicXML / GP", exact: true }).waitFor({ timeout: 30000 }); await page.waitForTimeout(400);
 
-  const first = await page.evaluate(() => ({ h: (document.querySelector("#tdp-open-h") || {}).textContent, ways: [...document.querySelectorAll('[role="tablist"][aria-label="Ways in"] [role="tab"]')].map((t) => [t.getAttribute("aria-label"), (document.getElementById(t.getAttribute("aria-describedby")) || {}).textContent || ""]), old: !!document.querySelector('[role="tablist"][aria-label="Mode"]') }));
+  const first = await page.evaluate(() => ({ h: (document.querySelector("#tdp-open-h") || {}).textContent, ways: [...document.querySelectorAll('[role="tablist"][aria-label$="ays in"] [role="tab"]')].map((t) => [t.getAttribute("aria-label"), (document.getElementById(t.getAttribute("aria-describedby")) || {}).textContent || ""]), old: !!document.querySelector('[role="tablist"][aria-label="Mode"]') }));
   ok(L("first launch lands on Open: six ways in, each says what it is for; no 9-tab row"), first.h === "Open" && first.ways.length === 6 && first.ways.every(([n, d]) => n && d.length > 20) && !first.old && (await current()) === "open", first.ways.map((w) => w[0]));
   const geo = await page.evaluate(() => { const r = document.querySelector(".tdp-nav").getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), vw: innerWidth, vh: innerHeight, btns: [...document.querySelectorAll(".tdp-nav button")].map((b) => { const q = b.getBoundingClientRect(); return [b.innerText.trim(), Math.round(q.width), Math.round(q.height)]; }) }; });
   ok(L(wide ? "a left rail, full height" : "a bottom bar across the screen"), wide ? geo.x === 0 && geo.y === 0 && geo.h === geo.vh && geo.w <= 90 : Math.abs(geo.y + geo.h - geo.vh) <= 1 && geo.w === geo.vw && geo.h <= 90, geo);
@@ -109,7 +109,7 @@ for (const [label, opts] of [["phone", { ...devices["iPhone 13"] }], ["iPad port
     ok(L("wide: another chord can be tapped while the inspector is open"), t2 === name2 || t2.replace(/\*$/, "") === name2.replace(/\*$/, ""), { t2, name2 });
   }
   // a toast (rename + Undo) sits above the bar
-  await page.locator("[data-chord-sheet]").getByRole("button", { name: "✎ Change chord" }).click();
+  await page.locator("[data-chord-sheet]").getByRole("button", { name: "Change chord" }).click();
   await page.locator("[data-chord-sheet]").getByRole("textbox", { name: "new chord name" }).fill("F#13"); await page.keyboard.press("Enter"); await page.waitForTimeout(400);
   const tg = await page.evaluate(() => { const t = document.querySelector("[data-toast]"), n = document.querySelector(".tdp-nav"); if (!t) return null; const a = t.getBoundingClientRect(), b = n.getBoundingClientRect(); return { tBottom: Math.round(a.bottom), navTop: Math.round(b.top), tLeft: Math.round(a.left), navRight: Math.round(b.right) }; });
   ok(L("the Undo toast is not under the bar / rail"), tg && (wide ? tg.tLeft >= tg.navRight : tg.tBottom <= tg.navTop), tg);

@@ -32,13 +32,13 @@ await chip.click(); await page.locator('[data-clean-up="done"]').waitFor({ timeo
 ok("cleaned: it says what was done", /Cleaned up — mains hum removed \(60 Hz and its overtones\)\./.test(await card.innerText()), (await card.innerText()).replace(/\s+/g, " ").slice(0, 160));
 const tall = await card.getByRole("button").evaluateAll((bs) => bs.map((b) => Math.round(b.getBoundingClientRect().height)));
 await card.scrollIntoViewIfNeeded(); if (shots) await page.screenshot({ path: path.join(shots, `cleanup-done-${W}.png`) });
-const [dl] = await Promise.all([page.waitForEvent("download"), card.getByRole("button", { name: "⬇ Cleaned WAV" }).click()]);
+const [dl] = await Promise.all([page.waitForEvent("download"), card.getByRole("button", { name: "Cleaned WAV" }).click()]);
 const b = fs.readFileSync(await dl.path()), i16 = new Int16Array(b.buffer.slice(b.byteOffset + 44, b.byteOffset + b.length)), out = Float32Array.from({ length: i16.length / 2 }, (_, i) => i16[2 * i] / 32768);
 ok("the saved WAV: same rate and length, hum gone, music kept", b.readUInt32LE(24) === SR && out.length === clean.length && line(out, 60) < line(hum(clean), 60) - 20 && Math.abs(line(out, 130.8) - line(clean, 130.8)) < 1 && /hummy_take-cleaned\.wav/.test(dl.suggestedFilename()), { hum: [line(hum(clean), 60).toFixed(0), line(out, 60).toFixed(0)], file: dl.suggestedFilename() });
 
 const A = card.getByRole("button", { name: /Original$/ }).first(), B = card.getByRole("button", { name: /Cleaned$/ });
-await A.click(); await page.waitForTimeout(700); ok("▶ Original plays the original", (await A.getAttribute("aria-pressed")) === "true" && (await B.getAttribute("aria-pressed")) === "false");
-await B.click(); await page.waitForTimeout(500); ok("▶ Cleaned switches over from the same spot", (await B.getAttribute("aria-pressed")) === "true" && (await A.getAttribute("aria-pressed")) === "false");
+await A.click(); await page.waitForTimeout(700); ok("Original plays the original", (await A.getAttribute("aria-pressed")) === "true" && (await B.getAttribute("aria-pressed")) === "false");
+await B.click(); await page.waitForTimeout(500); ok("Cleaned switches over from the same spot", (await B.getAttribute("aria-pressed")) === "true" && (await A.getAttribute("aria-pressed")) === "false");
 await B.click(); await page.waitForTimeout(200); ok("tapping it again stops", (await B.getAttribute("aria-pressed")) === "false");
 
 // a chord edit is never dropped silently
@@ -62,7 +62,7 @@ ok("another recording opened half-way: the old cleanup never lands on it", (awai
 const wide = hum(clean), z = new Float32Array(wide.length), six = path.join(dir, "surround take.wav"); fs.writeFileSync(six, eng.encodeWav16([z, z, wide, z, z, z], SR));
 await upload.setInputFiles(six); await read(); await page.locator('[data-clean-up="offer"]').waitFor({ timeout: 120000 }); ok("5.1 with the guitar in the centre: read, and its hum is heard", true, (await card.innerText()).replace(/\s+/g, " ").slice(0, 70));
 await card.getByRole("button", { name: "Clean up", exact: true }).click(); await page.locator('[data-clean-up="done"]').waitFor({ timeout: 120000 }); await read();
-{ const [d] = await Promise.all([page.waitForEvent("download"), card.getByRole("button", { name: "⬇ Cleaned WAV" }).click()]), q = fs.readFileSync(await d.path()), v = new Int16Array(q.buffer.slice(q.byteOffset + 44, q.byteOffset + q.length)), left = Float32Array.from({ length: v.length / 2 }, (_, i) => v[2 * i] / 32768);
+{ const [d] = await Promise.all([page.waitForEvent("download"), card.getByRole("button", { name: "Cleaned WAV" }).click()]), q = fs.readFileSync(await d.path()), v = new Int16Array(q.buffer.slice(q.byteOffset + 44, q.byteOffset + q.length)), left = Float32Array.from({ length: v.length / 2 }, (_, i) => v[2 * i] / 32768);
   ok("…and the cleaned recording still has the guitar", q.readUInt16LE(22) === 2 && Math.abs(line(left, 130.8) - (line(wide, 130.8) - 3)) < 1.5 && line(left, 60) < line(wide, 60) - 20, [line(left, 130.8), line(wide, 130.8)].map((x) => +x.toFixed(1))); }
 
 // a slow reader keeps the recording it was started on: no swap under it, and its result never lands on another recording

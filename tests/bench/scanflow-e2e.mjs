@@ -46,7 +46,7 @@ const chords = await page.locator(".tdp-bar button span").evaluateAll((els) => e
 ok("choosing G transposes: G6 first, no G#", chords[0] && chords[0].startsWith("G6") && !chords.some((c) => /G#/.test(c)), chords.slice(0, 10));
 await page.screenshot({ path: path.join(OUT, "3-key-G.png") });
 // edit: + on an empty beat of bar 1 → Fm7; section Verse at bar 5
-await page.getByRole("button", { name: "✎ Edit" }).click();
+await page.getByRole("button", { name: "Edit" }).click();
 await page.getByRole("button", { name: "add a chord on beat 3 of bar 1", exact: true }).click();
 const field = page.getByRole("textbox", { name: "chord for bar 1 beat 3", exact: true });
 await field.fill("Em7"); await field.press("Enter");

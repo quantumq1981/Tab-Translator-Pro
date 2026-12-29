@@ -5,7 +5,7 @@
 import path from "node:path";
 import { startApp, arg } from "./e2e-app.mjs";
 /* redesign step 2: exports live in the chart's ⇪ Share menu, chord-name / arrangement / practice controls in ⚙ Settings */
-const openChartPanel = async (scope, which) => { const b = scope.getByRole("button", { name: which === "share" ? "⇪ Share" : /^⚙ Settings/ }).first(); if ((await b.getAttribute("aria-expanded")) !== "true") { await b.click(); await new Promise((r) => setTimeout(r, 200)); } };
+const openChartPanel = async (scope, which) => { const b = scope.getByRole("button", { name: which === "share" ? "Share" : /^Settings/ }).first(); if ((await b.getAttribute("aria-expanded")) !== "true") { await b.click(); await new Promise((r) => setTimeout(r, 200)); } };
 const OUT = arg("out", process.cwd());
 const app = await startApp({ context: { permissions: ["clipboard-read", "clipboard-write"] } });
 const { page, ok } = app;
@@ -16,7 +16,7 @@ await chords.first().waitFor({ timeout: 60000 });
 const first = async () => (await chords.first().innerText()).split("\n")[0].trim();
 
 // 1 — an edit follows the transpose
-await page.getByRole("button", { name: "✎ Edit" }).click();
+await page.getByRole("button", { name: "Edit" }).click();
 await chords.first().click();
 const input = page.locator("input[autofocus], input:focus").first();
 await input.fill("A7"); await input.press("Enter"); await page.waitForTimeout(200);

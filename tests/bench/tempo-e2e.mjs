@@ -55,7 +55,7 @@ const chartMeta = async () => { const m = await page.getByText(/bars · ♩=/).f
 out.chartBefore = await chartMeta();
 const t0 = Date.now();
 await page.getByRole("button", { name: /Find bar 1/ }).click();
-await page.getByRole("button", { name: "🥁 beat_this" }).waitFor({ timeout: 1200000 }).catch(async (e) => { out.findError = (await panelText()).slice(-300); });
+await page.getByRole("button", { name: "beat_this" }).waitFor({ timeout: 1200000 }).catch(async (e) => { out.findError = (await panelText()).slice(-300); });
 out.findBarsSec = +((Date.now() - t0) / 1000).toFixed(1);
 t = await panelText(); out.afterML = t.split("\n").slice(1, 2).join(" "); out.bpmML = tempoOf(t);
 const m = /Bar line at ([\d:.]+)/.exec(t); out.barLine = m && m[1];
@@ -63,10 +63,10 @@ out.chartAfter = await chartMeta();
 const ann = JSON.parse(fs.readFileSync(path.join(GS, TRACK + ".json"), "utf8"));
 out.annotated = { tempo: ann.tempo_bpm, firstBeat: ann.beats_s[0] };
 // check by ear: starts, says Stop, stops
-const cbe = page.getByRole("button", { name: "🎧 Check by ear" }).first();
+const cbe = page.getByRole("button", { name: "Check by ear" }).first();
 await cbe.click(); await page.waitForTimeout(800);
-out.checkByEar = await page.getByRole("button", { name: "■ Stop check" }).count() > 0;
-if (out.checkByEar) await page.getByRole("button", { name: "■ Stop check" }).first().click();
+out.checkByEar = await page.getByRole("button", { name: "Stop check" }).count() > 0;
+if (out.checkByEar) await page.getByRole("button", { name: "Stop check" }).first().click();
 if (arg("shot")) await page.getByText(/^TEMPO & BARS$/).locator("xpath=..").screenshot({ path: arg("shot") });
 out.beatFiles = [...new Set(served)]; out.ortFiles = [...new Set(net)];
 out.errors = logs.filter((l) => /pageerror|\berror\b/i.test(l)).slice(0, 6);

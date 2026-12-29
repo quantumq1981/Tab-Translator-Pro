@@ -67,7 +67,7 @@ await page.goto(ORIGIN + "/");
 await page.getByRole("tab", { name: "Audio", exact: true }).click({ timeout: 60000 });
 phase = "decode+chords";
 await page.locator('input[type="file"]:not([multiple])').first().setInputFiles(INPUT);
-await page.getByRole("button", { name: "✂ Split this mix into stems" }).waitFor({ timeout: 300000 });
+await page.getByRole("button", { name: "Split this mix into stems" }).waitFor({ timeout: 300000 });
 await waitText(/TEMPO\s*&\s*BARS/i, 10);
 await page.waitForTimeout(3000);
 for (const p of PRE) {
@@ -97,7 +97,7 @@ if (arg("no-split", null) !== null) {
 // start from the same place every time: what the song's analysis left uncollected differs by > 100 MB between runs
 phase = "idle"; for (let i = 0; i < 3; i++) { await page.evaluate(() => { if (window.gc) window.gc(); }); await page.waitForTimeout(1200); }
 phase = "separating"; const tSplit = Date.now();
-await page.getByRole("button", { name: "✂ Split this mix into stems" }).click();
+await page.getByRole("button", { name: "Split this mix into stems" }).click();
 const end = Date.now() + TIMEOUT_MIN * 60000; let err = "";
 while (Date.now() < end) {
   await page.waitForTimeout(1000);
@@ -105,7 +105,7 @@ while (Date.now() < end) {
   if (/Charting every instrument/.test(t)) phase = "charting";
   const e = (t.match(/Stem separation failed[^\n]*|Charting the stems failed[^\n]*/) || [""])[0];
   if (e) { err = e; break; }
-  if (phase === "charting" && !/Charting every instrument/.test(t) && /⬇ All parts/.test(t)) { phase = "done"; break; }
+  if (phase === "charting" && !/Charting every instrument/.test(t) && /All parts/.test(t)) { phase = "done"; break; }
   if ((Date.now() - tSplit) % 60000 < 1100) { const l = line[line.length - 1] || {}; console.error(`  … ${((Date.now() - tSplit) / 1000).toFixed(0)} s ${phase} · ${l.maxProcMB} MB largest process`); }
 }
 await page.waitForTimeout(5000);

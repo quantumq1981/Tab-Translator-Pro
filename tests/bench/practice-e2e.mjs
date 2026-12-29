@@ -14,7 +14,7 @@ import { createRequire } from "node:module";
 import * as L from "./lib.mjs";
 import { routeOffline } from "./offline.mjs";
 /* redesign step 2: exports live in the chart's ⇪ Share menu, chord-name / arrangement / practice controls in ⚙ Settings */
-const openChartPanel = async (scope, which) => { const b = scope.getByRole("button", { name: which === "share" ? "⇪ Share" : /^⚙ Settings/ }).first(); if ((await b.getAttribute("aria-expanded")) !== "true") { await b.click(); await new Promise((r) => setTimeout(r, 200)); } };
+const openChartPanel = async (scope, which) => { const b = scope.getByRole("button", { name: which === "share" ? "Share" : /^Settings/ }).first(); if ((await b.getAttribute("aria-expanded")) !== "true") { await b.click(); await new Promise((r) => setTimeout(r, 200)); } };
 
 const arg = (k, d) => { const i = process.argv.indexOf("--" + k); return i > 0 ? process.argv[i + 1] : d; };
 const DEPS = arg("deps");  // optional (older recipes)
@@ -63,35 +63,35 @@ const ok = (name, cond, extra) => { result.steps.push({ name, ok: !!cond, ...(ex
 await page.goto(ORIGIN + "/"); await page.waitForTimeout(400);
 await page.getByRole("tab", { name: "MusicXML / GP" }).click({ timeout: 60000 });
 await page.locator('input[type="file"]').first().setInputFiles(GP);
-await page.getByRole("button", { name: /^⚙ Settings/ }).first().waitFor({ timeout: 60000 }); await openChartPanel(page, "settings"); await page.getByRole("button", { name: "🎯 Practice" }).click({ timeout: 60000 });
+await page.getByRole("button", { name: /^Settings/ }).first().waitFor({ timeout: 60000 }); await openChartPanel(page, "settings"); await page.getByRole("button", { name: "Practice" }).click({ timeout: 60000 });
 await page.locator("select").filter({ has: page.locator("option[value='75']") }).selectOption("75");
 await page.getByRole("button", { name: "♩ metronome" }).click();
 const t0 = Date.now();
-await page.getByRole("button", { name: "▶ Practice" }).click();
-await page.getByRole("button", { name: "■ Stop" }).first().waitFor({ timeout: 60000 });
+await page.getByRole("button", { name: "Practice" }).click();
+await page.getByRole("button", { name: "Stop" }).first().waitFor({ timeout: 60000 });
 result.renderSec = +((Date.now() - t0) / 1000).toFixed(2);
 ok("the 75 % loop renders and starts", true, result.renderSec);
 await page.waitForTimeout(3500);
 result.highlighted = await page.evaluate(() => [...document.querySelectorAll("*")].filter((el) => /rgb\(152, 195, 121\)/.test(getComputedStyle(el).borderColor) && el.children.length < 4).length);
 await page.screenshot({ path: path.join(OUT, "practice.png") });
 ok("the chart's playhead highlight follows the loop", result.highlighted > 0, result.highlighted);
-await page.getByRole("button", { name: "■ Stop" }).first().click();
+await page.getByRole("button", { name: "Stop" }).first().click();
 const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), page.getByRole("button", { name: /Click track \(WAV\)/ }).click()]);
 const wavPath = path.join(OUT, "click-track.wav"); await dl.saveAs(wavPath);
 const head = fs.readFileSync(wavPath).subarray(0, 4).toString("latin1");
-ok("⬇ Click track (WAV) downloads a WAV", head === "RIFF" && fs.statSync(wavPath).size > 100000, { head, bytes: fs.statSync(wavPath).size });
+ok("Click track (WAV) downloads a WAV", head === "RIFF" && fs.statSync(wavPath).size > 100000, { head, bytes: fs.statSync(wavPath).size });
 
 // Live chords on the fake microphone
 await page.locator('.tdp-nav button[data-dest="listen"]').click();
 await page.getByRole("tab", { name: "Live chords", exact: true }).click();
-await page.getByRole("button", { name: "🎤 Listen" }).click();
+await page.getByRole("button", { name: "Listen" }).click();
 await page.waitForTimeout(9000);
 const chips = await page.locator("section span").evaluateAll((els) => els.map((e) => e.textContent.trim()).filter((t) => /^[A-G][#b]?(m|7|maj7|m7)?$/.test(t)));
 result.liveHistory = chips;
 await page.screenshot({ path: path.join(OUT, "live-chords.png") });
 const seq = chips.join(" ");
 ok("Live chords names the fake mic's C – G – Am – F in order", /C G Am F|G Am F C|Am F C G|F C G Am/.test(seq), seq);
-await page.getByRole("button", { name: "■ Stop" }).click();
+await page.getByRole("button", { name: "Stop" }).click();
 result.consoleErrors = logs.filter((l) => !/fonts\.googleapis|ERR_FAILED|net::|\[BABEL\] Note/.test(l));
 ok("no console errors", result.consoleErrors.length === 0, result.consoleErrors);
 console.log(JSON.stringify(result, null, 2));

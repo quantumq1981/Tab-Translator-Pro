@@ -30,15 +30,15 @@ expect(/lastWork\.current/.test(go) && /lastListen\.current/.test(go) && /"libra
 expect(/const workMode = WORK_MODES\.includes\(mode\) \? mode : lastWork\.current;/.test(ui) && /<OpenView C=\{C\} mode=\{workMode\}/.test(ui), "Open knows the song even when reached from Listen / Library");
 
 // the bar / rail
-expect(/<nav className="tdp-nav no-print" aria-label="Main">/.test(ui) && /aria-current=\{dest === d \? "page" : undefined\}/.test(ui), "a Main nav landmark; the current destination is aria-current=page (buttons, not tabs: no clash with the chart's 'Chart' view tab)");
+expect(/<nav className="tdp-nav bmp-nav no-print" aria-label="Main">/.test(ui) && /aria-current=\{dest === d \? "page" : undefined\}/.test(ui), "a Main nav landmark; the current destination is aria-current=page (buttons, not tabs: no clash with the chart's 'Chart' view tab)");
 expect(/\.tdp-nav\{position:fixed;left:0;right:0;bottom:0;/.test(ui) && /@media \(min-width:1024px\)\{\s*\.tdp-nav\{top:0;right:auto;bottom:0;width:84px;flex-direction:column;/.test(ui), "a bottom bar under 1024 px, a left rail from 1024 px (window width, not device)");
 expect(/\.tdp-main\{padding-bottom:calc\(72px \+ env\(safe-area-inset-bottom,0px\)\);\}/.test(ui) && /\.tdp-main\{padding-bottom:0;margin-left:84px;\}/.test(ui), "the page makes room for the bar / rail (nothing hides under it)");
-expect(/\.tdp-nav button\[aria-current="page"\] \.tdp-nav-icon\{background:/.test(ui), "the current destination is a pill as well as a colour (#12)");
+expect(/\.bmp-nav button\[aria-current='page'\] svg[^{]*\{ background:/.test(fs.readFileSync(new URL("../family-brand.css", import.meta.url), "utf8")), "the current destination is a pill as well as a colour (#12)");
 expect(/@media \(max-width:1023px\)\{\.tdp-toasts\{bottom:calc\(80px/.test(ui), "toasts sit above the bar");
-expect(/<NavIcon name=\{d\} \/>/.test(ui) && /function NavIcon\(/.test(ui) && !/fonts\.googleapis[^"]*Material/.test(ui), "inline SVG icons, no icon font");
+expect(/<Ico n=\{d\} size=\{22\} \/>/.test(ui) && /function Ico\(/.test(ui) && !/fonts\.googleapis[^"]*Material/.test(ui), "inline SVG icons, no icon font");
 
 // views
-expect(/function OpenView\(/.test(ui) && /role="tablist" aria-label="Ways in"/.test(ui) && /data-continue/.test(ui) && /Back to <b>/.test(ui), "Open: ways in as cards + Back to <song>");
+expect(/function OpenView\(/.test(ui) && /\["Ways in", WAYS_IN\.slice/.test(ui) && /data-continue/.test(ui) && /Back to <b>/.test(ui), "Open: ways in as cards + Back to <song>");
 expect(/function ChartEmpty\(/.test(ui) && /data-chart-empty/.test(ui) && /Open a file/.test(ui), "Chart's empty state points to Open");
 expect(/<SubTabs C=\{C\} label="Listen" items=\{LISTEN_TOOLS\}/.test(ui), "Listen: Live chords + Tuner as a tablist");
 expect(/dest === "chart" && songTitle && <span data-song-title/.test(ui), "the song's name sits in the app bar on Chart");

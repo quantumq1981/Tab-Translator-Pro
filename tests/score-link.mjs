@@ -309,11 +309,11 @@ section("UI contract");
   expect(/<input type="file" onChange=\{onPick\}/.test(panel) && !/accept=/.test(panel), "the score picker has no accept filter (iOS greys out .gp/.gpx/.ptb)");
   expect(/Link a recording/.test(uiSrc) && /setLinkAsk\(/.test(uiSrc) && /scoreFile=\{scoreFile\}/.test(uiSrc), "the score panel offers 🎧 Link a recording and hands its file to the Audio panel");
   expect(/recording: \{ label: "Recording", w: 0\.15/.test(uiSrc) && /balanced: \{ label: "Balanced", w: 0\.3/.test(uiSrc) && /score: \{ label: "Score", w: 1,/.test(uiSrc), "Chords follow: Recording / Balanced / Score weights (measured on the bench)");
-  expect(/a\.fromScore \? `📄 \$\{scoreWord\}`/.test(uiSrc) && /scoreWord=\{isChartLink \? "sheet" : "score"\}/.test(uiSrc), "review rows mark the score's chord (\"sheet\" for a scanned chart)");
+  expect(/a\.fromScore \? <><Ico n="page" \/>\{` \$\{scoreWord\}`\}/.test(uiSrc) && /scoreWord=\{isChartLink \? "sheet" : "score"\}/.test(uiSrc), "review rows mark the score's chord (\"sheet\" for a scanned chart)");
   // Scan → 📎: the scanned chart reaches the Audio panel and links as a one-part score
   expect(/<ScanPanel [^>]*onChart=\{setScanChart\}[^>]*onLinkRecording=\{/.test(uiSrc) && /scanChart=\{scanChart\} scanLinkAsk=\{scanLinkAsk\}/.test(uiSrc), "the Scan panel's chart and its 🎧 Link a recording reach the Audio panel");
   const scan = uiSrc.slice(uiSrc.indexOf("function ScanPanel("), uiSrc.indexOf("function LyricsPanel("));
-  expect(/onChart\(\{ name: [^}]*score(?:: edited)?, tempo: \(doc && doc\.tempo\) \|\| null/.test(scan) && /🎧 Link a recording →/.test(scan), "Scan publishes its corrected chart (♩ only when printed) and offers 🎧 Link a recording");
+  expect(/onChart\(\{ name: [^}]*score(?:: edited)?, tempo: \(doc && doc\.tempo\) \|\| null/.test(scan) && /<Ico n="listen" \/> Link a recording →/.test(scan), "Scan publishes its corrected chart (♩ only when printed) and offers 🎧 Link a recording");
   const audio = uiSrc.slice(uiSrc.indexOf("function AudioImport("));
   expect(/const useScanChart = \(\) =>/.test(audio) && /chart: true, tempo: c\.tempo \|\| null/.test(audio) && /name: "Chord chart" \}\]/.test(audio), "the scanned chart links as one part named Chord chart, flagged chart");
   expect(/scanLinkAsk !== _scanLinkAskSeen && scanChart\) \{ _scanLinkAskSeen = scanLinkAsk; useScanChart\(\); \}/.test(audio), "🎧 from Scan links the chart once the Audio panel opens");

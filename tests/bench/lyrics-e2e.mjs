@@ -25,13 +25,13 @@ const firstChordLine = await page.locator("div[title*='bar'] > div").first().tex
 ok("the chart's chords sit above the first lyric line", /^[A-G]/.test(firstChordLine.trim()), firstChordLine);
 const t0 = await page.locator("div[title*='bar']").nth(2).getAttribute("title");
 await page.locator("div[title*='bar']").nth(2).click();
-await page.getByRole("button", { name: "beat ▶" }).click();
+await page.getByRole("button", { name: "beat" }).click();
 const t1 = await page.locator("div[title*='bar']").nth(2).getAttribute("title");
 ok("nudging a line a beat moves it", parseFloat(t1) > parseFloat(t0), { before: t0, after: t1 });
-const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "⬇ LRC" }).click()]);
+const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "LRC" }).click()]);
 const lrcPath = path.join(OUT, "lyrics.lrc"); await dl.saveAs(lrcPath);
 const lrc = fs.readFileSync(lrcPath, "utf8");
-ok("⬇ LRC saves one [mm:ss.xx] stamp per line", (lrc.match(/^\[\d\d:\d\d\.\d\d\]/gm) || []).length === 6, lrc.split("\n").slice(0, 4));
+ok("LRC saves one [mm:ss.xx] stamp per line", (lrc.match(/^\[\d\d:\d\d\.\d\d\]/gm) || []).length === 6, lrc.split("\n").slice(0, 4));
 await page.screenshot({ path: path.join(OUT, "lyrics-gp.png") });
 
 // 2) audio: the real vocal stem

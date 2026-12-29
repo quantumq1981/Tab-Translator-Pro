@@ -43,7 +43,7 @@ await page.getByRole("button", { name: "♫ Chart these stems" }).click({ timeou
 await page.getByText("TEMPO & BARS · shared by every stem chart").waitFor({ timeout: 600000 });
 out.tabs = await page.locator("button").filter({ hasText: /^(Band|Guitar|Other|Bass|Vocals|Drums|Keys)/ }).allInnerTexts();
 const dl = page.waitForEvent("download");
-await page.getByRole("button", { name: "⬇ All parts (zip)" }).click();
+await page.getByRole("button", { name: "All parts (zip)" }).click();
 const d = await dl; const zp = path.join(path.dirname(new URL(import.meta.url).pathname), ".parts-e2e.zip"); await d.saveAs(zp);
 const zb = new Uint8Array(fs.readFileSync(zp)); out.zipName = d.suggestedFilename(); out.zipFiles = eng._zipEntries(zb).map((e) => e.name);
 const full = new TextDecoder().decode(await eng._zipRead(zb, eng._zipEntries(zb).find((e) => e.name === "full_score.musicxml")));

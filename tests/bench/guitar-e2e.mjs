@@ -16,7 +16,7 @@ import { createRequire } from "node:module";
 import * as L from "./lib.mjs";
 import { routeOffline } from "./offline.mjs";
 /* redesign step 2: exports live in the chart's ⇪ Share menu, chord-name / arrangement / practice controls in ⚙ Settings */
-const openChartPanel = async (scope, which) => { const b = scope.getByRole("button", { name: which === "share" ? "⇪ Share" : /^⚙ Settings/ }).first(); if ((await b.getAttribute("aria-expanded")) !== "true") { await b.click(); await new Promise((r) => setTimeout(r, 200)); } };
+const openChartPanel = async (scope, which) => { const b = scope.getByRole("button", { name: which === "share" ? "Share" : /^Settings/ }).first(); if ((await b.getAttribute("aria-expanded")) !== "true") { await b.click(); await new Promise((r) => setTimeout(r, 200)); } };
 
 const arg = (k, d) => { const i = process.argv.indexOf("--" + k); return i > 0 ? process.argv[i + 1] : d; };
 const DEPS = arg("deps"), GS = arg("gs");
@@ -75,7 +75,7 @@ await page.goto(ORIGIN + "/"); await page.waitForTimeout(500);
 const memBase = sampleMem();
 await page.getByRole("tab", { name: "Audio", exact: true }).click({ timeout: 60000 });
 await page.locator('input[type="file"]:not([multiple])').first().setInputFiles(path.join(GS, TRACK + ".wav"));
-const btn = page.getByRole("button", { name: "🎸 Guitar → Tab (ML)" });
+const btn = page.getByRole("button", { name: "Guitar → Tab (ML)" });
 await btn.waitFor({ timeout: 120000 });
 await page.waitForFunction(() => !document.body.innerText.includes("⏳ Analyzing"), null, { timeout: 300000 });
 const tick = setInterval(sampleMem, 250);

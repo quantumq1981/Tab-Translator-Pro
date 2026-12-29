@@ -62,7 +62,7 @@ await page.getByRole("button", { name: /Read again as hand-copied/ }).click();
 const stat2 = page.getByText(/read as hand-copied/);
 await stat2.waitFor({ timeout: 240000 });
 const line2 = await page.getByText(/systems · \d+ bars · \d+ chords/).textContent();
-ok("↻ Read again as hand-copied: the hand reader is fetched and the list is rebuilt", net.some((u) => /models\/chord-ocr\/chord-ocr-hand\.onnx/.test(u)) && /\d+ chords/.test(line2), { line2 });
+ok("Read again as hand-copied: the hand reader is fetched and the list is rebuilt", net.some((u) => /models\/chord-ocr\/chord-ocr-hand\.onnx/.test(u)) && /\d+ chords/.test(line2), { line2 });
 // correct the first box: tap it, type a chord, use it
 const first = page.locator('button[title] > span').first(), before = await first.textContent();
 await first.locator("..").click();

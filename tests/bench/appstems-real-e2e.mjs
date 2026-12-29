@@ -32,7 +32,7 @@ const panel = page.locator("#ttp-stems"); await panel.getByText(path.basename(ar
 const roles = (await panel.locator("select").evaluateAll((s) => s.map((x) => x.value))).slice(0, 6);
 ok("Tab Translator Pro opened its six tracks", roles.join() === "vocals,drums,bass,guitar,piano,other", roles);
 await page.waitForFunction(() => { const b = [...document.querySelectorAll("#ttp-stems [data-stem-tab] button")].find((x) => /Guitar → Tab/.test(x.textContent)); return b && !b.disabled; });
-await panel.getByRole("button", { name: "🎸 Guitar → Tab (ML)" }).click();
+await panel.getByRole("button", { name: "Guitar → Tab (ML)" }).click();
 const h = panel.getByText(/notes from the guitar model/); await h.waitFor({ timeout: 240000 });
 ok("and wrote the tab from its guitar track", /[1-9]\d* notes.*read from Guitar/.test((await h.innerText()).replace(/\s+/g, " ")), (await h.innerText()).slice(0, 90));
 await page.goto(origin + "/Guitar-Piano-Audio-Stem-Extract/");

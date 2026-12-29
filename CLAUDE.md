@@ -5036,3 +5036,14 @@ The family gets its own site from the `bandmaverickpro.com` repo (a home page + 
 `FamilyContract.channelUrl(channel, location.origin)` picks the path from the host. **Never write another app's path by hand**, and never
 give an app's repo its own domain or `CNAME`. Browser storage is separate per address.
 Here the UI helper is `familyUrl(channel)`; `tests/edit-handoff.mjs` fails on a hand-written path.
+
+## Suite look (2026-12-29)
+
+From the owner's design fix list (checklist: `bandmaverickpro.com/docs/DESIGN-FIX-LIST-2026-12-29.md`; rules: `docs/FAMILY-DESIGN.md` §2, §4, row S).
+- **`family-brand.css`**: the same bytes in all three chart apps, SHA-256 pinned in FAMILY-DESIGN.md (`tests/ui-polish.mjs` checks it). Orange `#ff6f1a`,
+  app name (`.bmp-title`, `.bmp-pro`), the bar (`.bmp-nav`: looks there, position here). Change it in all three together.
+- **No emoji in the UI**: `<Ico n="…" />` from `ICON_PATHS` (same paths as Pro's `icons.js`). A test fails on an emoji. ♩ ♭ ♯ ✓ are text and stay.
+- **One name: Tab Translator Pro** ("Tab Decoder" is gone from the UI). About (page foot) lists the suite; the engine text is folded inside it.
+- **Colour jobs:** orange = main action / selected, cyan = links and information, green = on / done, amber = unsure, red = error. Chord names use
+  `C.chord`. `primary(C)` = the one filled button on a screen. Radii: 16 panels, 12 controls, pills for chips.
+- Open: Manual and Lyrics sit under "More ways in" (two tablists now).

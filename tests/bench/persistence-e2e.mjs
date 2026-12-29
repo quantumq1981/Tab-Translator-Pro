@@ -9,7 +9,7 @@
  * a restore that never finished asks instead of looping; "Restore anyway" then opens it. */
 import { startApp } from "./e2e-app.mjs";
 /* redesign step 2: exports live in the chart's ⇪ Share menu, chord-name / arrangement / practice controls in ⚙ Settings */
-const openChartPanel = async (scope, which) => { const b = scope.getByRole("button", { name: which === "share" ? "⇪ Share" : /^⚙ Settings/ }).first(); if ((await b.getAttribute("aria-expanded")) !== "true") { await b.click(); await new Promise((r) => setTimeout(r, 200)); } };
+const openChartPanel = async (scope, which) => { const b = scope.getByRole("button", { name: which === "share" ? "Share" : /^Settings/ }).first(); if ((await b.getAttribute("aria-expanded")) !== "true") { await b.click(); await new Promise((r) => setTimeout(r, 200)); } };
 
 const NO_WRITABLE = `try { if (typeof FileSystemFileHandle !== "undefined") delete FileSystemFileHandle.prototype.createWritable; } catch (_) {}`;
 const opfsState = (page) => page.evaluate(async () => {
