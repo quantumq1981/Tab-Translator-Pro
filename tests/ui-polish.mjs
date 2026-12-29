@@ -149,6 +149,15 @@ const between = (a, b) => { const i = ui.indexOf(a); return i < 0 ? "" : ui.slic
   expect(!emoji.length, `no emoji in the UI: use <Ico n="…" /> (found ${[...new Set(emoji)].join(" ")})`);
   const used = [...ui.matchAll(/<Ico n="(\w+)"/g)].map((m) => m[1]), table = between("const ICON_PATHS = {", "\n};");
   expect(used.length > 100 && used.every((n) => new RegExp(`\\n  ${n}: "M`).test(table)), `every icon used is in the table (missing: ${used.filter((n) => !new RegExp(`\\n  ${n}: "M`).test(table)).join(" ")})`);
+  // an icon is hidden from screen readers, so a button that holds only an icon needs a name of its own
+  const unnamed = [];
+  for (const m of ui.matchAll(/<button\b/g)) {
+    let i = m.index + 7, d = 0;
+    for (; i < ui.length; i++) { const c = ui[i]; if (c === "{") d++; else if (c === "}") d--; else if (c === ">" && !d) break; }
+    const attrs = ui.slice(m.index, i), body = ui.slice(i + 1, ui.indexOf("</button>", i)).trim();
+    if (/^<Ico\b[^>]*\/>$/.test(body) && !/aria-label=|title=/.test(attrs)) unnamed.push(attrs.slice(0, 80));
+  }
+  expect(!unnamed.length, `every icon-only button has a name${unnamed.length ? ": " + unnamed.join(" | ") : ""}`);
   expect(!/ff6b35/i.test(ui) && !/DECODER/.test(code), "one orange, one name (Tab Translator Pro)");
 }
 

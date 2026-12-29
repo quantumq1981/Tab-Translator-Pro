@@ -1523,7 +1523,7 @@ function TabDecoderProApp() {
             {(() => { const it = playSet.setlist.items[playSet.index]; return it ? <span>{it.transpose ? `transposed ${it.transpose > 0 ? "+" : ""}${it.transpose}` : ""}{it.capo ? ` · capo ${it.capo}` : ""}</span> : null; })()}
             <button onClick={() => stepSet(-1)} disabled={playSet.index <= 0} style={{ ...toggle(C), flex: "none", padding: "3px 10px" }}><Ico n="left" /> Prev</button>
             <button onClick={() => stepSet(1)} disabled={playSet.index >= playSet.setlist.items.length - 1} style={{ ...toggle(C), flex: "none", padding: "3px 10px" }}>Next <Ico n="right" /></button>
-            <button onClick={() => setPlaySet(null)} style={{ ...toggle(C), flex: "none", padding: "3px 10px" }}><Ico n="close" /></button>
+            <button aria-label="Close the set" onClick={() => setPlaySet(null)} style={{ ...toggle(C), flex: "none", padding: "3px 10px" }}><Ico n="close" /></button>
           </div>
         )}
         {dest === "open" ? <OpenView C={C} mode={workMode} hasWork={workChosen} songTitle={songTitle} onPick={pickWayIn} onContinue={() => go("chart")}
@@ -1566,9 +1566,9 @@ function TabDecoderProApp() {
                   </Control>
                   <Control C={C} label={`CHORD BLOCK · ${blocks.length} found`}>
                     <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                      <button disabled={blocks.length < 2} onClick={() => setBlockIdx((i) => Math.max(0, i - 1))} style={stepper(C)}><Ico n="left" /></button>
+                      <button aria-label="Previous chord" disabled={blocks.length < 2} onClick={() => setBlockIdx((i) => Math.max(0, i - 1))} style={stepper(C)}><Ico n="left" /></button>
                       <div style={{ flex: 1, textAlign: "center", fontSize: 13 }}>{blocks.length ? `${safeIdx + 1} / ${blocks.length}` : "—"}</div>
-                      <button disabled={blocks.length < 2} onClick={() => setBlockIdx((i) => Math.min(blocks.length - 1, i + 1))} style={stepper(C)}><Ico n="play" /></button>
+                      <button aria-label="Next chord" disabled={blocks.length < 2} onClick={() => setBlockIdx((i) => Math.min(blocks.length - 1, i + 1))} style={stepper(C)}><Ico n="right" /></button>
                     </div>
                   </Control>
                 </div>
@@ -2736,7 +2736,7 @@ function LibraryPanel({ C, onOpen, currentId, onDeleted }) {
                 <button onClick={() => upd(setlistUpdateItem(s, i, { capo: it.capo + 1 }))} style={ch(false)}>+</button>
                 <button onClick={() => upd(setlistMove(s, i, i - 1))} disabled={!i} style={ch(false)}>▲</button>
                 <button onClick={() => upd(setlistMove(s, i, i + 1))} disabled={i === s.items.length - 1} style={ch(false)}>▼</button>
-                <button onClick={() => upd(setlistRemove(s, i))} style={{ ...ch(false), color: C.red }}><Ico n="close" /></button>
+                <button aria-label="Remove from the setlist" onClick={() => upd(setlistRemove(s, i))} style={{ ...ch(false), color: C.red }}><Ico n="close" /></button>
               </div>); })}
           </div>
         ))}
@@ -3537,7 +3537,7 @@ function NoteEditorView({ score, edit, setEdit, C, useSharp, playKey, getAudio, 
           {posOf(selN) && <span>· {_NE_STR[posOf(selN).string] || posOf(selN).string + 1} string fret {posOf(selN).fret}{posOf(selN).auto ? " (auto)" : ""}</span>}
           <span>· chord <b style={{ color: C.text }}>{selN.symbol}</b>{selN.locked ? <>{" "}<Ico n="lock" /></> : ""}</span>
           <span style={{ flexBasis: "100%", height: 0 }} />
-          <button onClick={() => _nePlay([selN.midi])} style={chip2(false)}><Ico n="play" /></button>
+          <button aria-label="Hear this note" onClick={() => _nePlay([selN.midi])} style={chip2(false)}><Ico n="play" /></button>
           <button onClick={() => nudgePitch(1)} style={chip2(false)} title="up a semitone (↑, ⇧↑ octave)">▲</button>
           <button onClick={() => nudgePitch(-1)} style={chip2(false)} title="down a semitone (↓)">▼</button>
           <button onClick={() => nudgeTime(-1)} style={chip2(false)} title="earlier by the snap (←)"><Ico n="left" /></button>
@@ -3551,7 +3551,7 @@ function NoteEditorView({ score, edit, setEdit, C, useSharp, playKey, getAudio, 
           </>}
           <button onClick={refinger} style={chip2(false)} title="forget the strings of this chord and let the fingering choose"><Ico n="guitar" /> auto-finger</button>
           <button onClick={toggleLock} aria-pressed={!!(selOnset && selOnset.locked)} style={chip2(selOnset && selOnset.locked, C.green)} title="keep this chord name when its notes change">{selOnset && selOnset.locked ? <><Ico n="lock" />{" locked"}</> : <><Ico n="unlock" />{" lock chord"}</>}</button>
-          <button onClick={() => push({ t: "note.remove", id: selN.id })} style={{ ...chip2(false), color: C.red }}><Ico n="trash" /></button>
+          <button aria-label="Delete this note" onClick={() => push({ t: "note.remove", id: selN.id })} style={{ ...chip2(false), color: C.red }}><Ico n="trash" /></button>
           {posOf(selN) && <span style={{ display: "inline-flex", flexWrap: "wrap", gap: 3 }}>
             {_NE_TECH.map(([t, l]) => <button key={t} onClick={() => toggleTech(t)} style={{ ...chip2((selN.tech || []).includes(t), C.amber), padding: "1px 6px", fontSize: TYPE.xs }}>{l}</button>)}
           </span>}
@@ -3889,7 +3889,7 @@ function TabView({ tex, title, C }) {
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginBottom: 8 }}>
         <button onClick={() => { if (!ctrl.current) return; if (!pl.playing && !tabSession.current) tabSession.current = claimPlaybackSession(); ctrl.current.playPause(); }} disabled={!pl.ready} title={pl.ready ? "play the tab (tap a note to start there)" : "loading the sound font…"}
           style={{ ...btn(pl.playing), opacity: pl.ready ? 1 : 0.5 }}>{pl.playing ? <><Ico n="pause" />{" Pause"}</> : <><Ico n="play" />{" Play"}</>}</button>
-        <button onClick={() => ctrl.current && ctrl.current.stop()} disabled={!pl.ready} style={{ ...btn(false), opacity: pl.ready ? 1 : 0.5 }}><Ico n="stop" /></button>
+        <button aria-label="Stop" onClick={() => ctrl.current && ctrl.current.stop()} disabled={!pl.ready} style={{ ...btn(false), opacity: pl.ready ? 1 : 0.5 }}><Ico n="stop" /></button>
         <select value={speed} onChange={(e) => setSpeed(+e.target.value)} title="playback speed" style={{ ...chip(C), padding: "3px 6px" }}>
           {[0.5, 0.75, 1, 1.25].map((x) => <option key={x} value={x}>{Math.round(x * 100)}%</option>)}
         </select>
@@ -5151,7 +5151,7 @@ function ScanPanel({ C, useSharp, pdfReady, incoming, onPicked, onChart, onLinkR
       {selRead.r && selRead.r.alternatives && selRead.r.alternatives.map((a) => <button key={a} onClick={() => save(a)} style={chip(C)}>{a}</button>)}
       <button onClick={() => save("")} style={chip(C)}>not a chord</button>
       {fix[sel] !== undefined && <button onClick={() => { const { [sel]: _, ...rest } = fix; setHist((h) => [...h.slice(-40), fix]); setFix(rest); setSel(null); }} style={chip(C)}><Ico n="reset" /> as read</button>}
-      <button onClick={() => setSel(null)} style={chip(C)}><Ico n="close" /></button>
+      <button aria-label="Close" onClick={() => setSel(null)} style={chip(C)}><Ico n="close" /></button>
     </div>
   );
   const fbtn = (id, label) => <button onClick={() => setFilter(id)} style={{ ...chip(C), ...(filter === id ? { borderColor: C.amber, color: C.amber } : {}) }}>{label}</button>;
