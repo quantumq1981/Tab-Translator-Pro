@@ -196,3 +196,16 @@ in another. `_pdfJazzChordFont` found neither, so these PDFs fell back to OCR or
 font holds both. 87 of the band's chart PDFs, before vs after: 7 newly read, 80 identical, 0 changed otherwise; three
 pages checked by eye. Two guards: a note's sharp is never joined to a B or E root, and a jazz chord is never "repaired" with a loose
 accidental after it ("A/B#").
+
+## Third batch: the 16 PDFs in Chord Sheet Maker Pro's `src/` (2026-12-31)
+
+Chord Sheet Maker Pro now reads score PDFs with this reader, on pdf.js 2.16.105 (the reader works on 2.16, 3.11 and 4.10).
+- **TAB-only pages:** with no notation staff the staff space is the TAB line gap / 1.5. The median music glyph gave 2.0
+  instead of ~4.7, so every drawn sharp was "too big to be text" and G#m7 read as Gm7 (Haitian Divorce).
+- **`pdfChordFromText`:** spellings only UG's text layer prints (`C#m7/#5`, `Eb79#11`, `C79`, `Ab713`, `D79-`,
+  `Bb7/add13`, `Fj7`, `EØ`, a Greek omicron as the dim sign, a trailing fret number, `(no5)`). Only for text layers:
+  the shared grammar still refuses C79 and Ab713, because for a photo they are usually misreads.
+- **Several chords in one text item** ("Cmaj7 G/D", "D C#m"): split at the space. pdf.js 2.16 also joins neighbours at different
+  heights, which 3.11 doesn't, so test with the version the app loads. "G6 no5" (Kid Charlemagne, 38 times) is one chord.
+- **"X" is a dead note**, never a rehearsal mark. **Several tempo marks:** the first in time, not the highest on the page.
+- Against the Guitar Pro files: Revelation 56/56 (44/56 had matched since 2026-12-14), Pretzel Logic 79/79, Ain't Got Nothin' 165/167.

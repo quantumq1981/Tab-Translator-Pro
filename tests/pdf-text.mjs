@@ -180,6 +180,18 @@ P3.text("\ueca5", 60, 150, 4 * sp, 8); P3.glyphs("=", 72, 150, 1.8 * sp, 8); P3.
 P3.text("1", 51, 196, 1.2 * sp); centred(P3, "G", S4.notes[0], 200 - 1.8 * sp); centred(P3, "C", S4.notes[1], 200 - 1.8 * sp); centred(P3, "D", S4.notes[1] + 1, 200 - 3.8 * sp);
 const R3 = E.pdfChordPages([P3.vec()]);
 expect(R3.tempo === 120, `split tempo "=" "120" read (${R3.tempo})`);
+// two marks in one system, the later one engraved higher (Bodhisattva: 300, then 307): the song starts at the first
+{ const P = page(), S = system(P, 200, [50, 250, 450, 650]);
+  P.text("= 300", 60, 160, 1.8 * sp); P.text("= 307", 280, 150, 1.8 * sp);
+  for (const i of [0, 2, 4]) centred(P, "C", S.notes[i], 200 - 1.8 * sp);
+  const R = E.pdfChordPages([P.vec()]); expect(R.tempo === 300, `the opening tempo, not the highest mark (${R.tempo})`); }
+
+// two chords in one text item, over two bars (pdf.js 2.16 joins neighbours of one font: Revelation's "Cmaj7 G/D")
+{ const P = page(), S = system(P, 200, [50, 110, 170, 230, 290, 350]);
+  centred(P, "F", S.notes[0], 200 - 1.8 * sp); centred(P, "A", S.notes[6], 200 - 1.8 * sp);
+  centred(P, "G6 no5", S.notes[8], 200 - 1.8 * sp); P.text("Cmaj7 G/D", S.notes[2] - 4, 200 - 1.8 * sp, 1.8 * sp);
+  const R = E.pdfChordPages([P.vec()]), got = R.pages[0].reads.map((r, i) => r && r.name).filter(Boolean).sort();
+  expect(got.join(" ") === "A Cmaj7 F G/D G6", `"Cmaj7 G/D" in one item is two chords, "G6 no5" one (${got.join(" ")})`); }
 
 // ---- no text layer (a scan): not ok, nothing invented
 const empty = E.pdfChordPages([E.pdfPageVectors({ items: [] }, P1.vp, { fnArray: [], argsArray: [] }, OPS)]);
@@ -381,6 +393,44 @@ expect(/tempo: doc && doc\.tempo/.test(scan), "the chart takes the PDF's tempo")
 expect(!/<input[^>]*accept=/.test(scan), "the Scan file input has no accept filter (iOS)");
 const pages = fs.readFileSync(path.join(repo, ".github/workflows/pages.yml"), "utf8");
 expect(/engine\.tsx/.test(pages), "the engine ships");
+
+// ---- a TAB-only page (no notation staff): the page's scale comes from its TAB lines, 1.5 staff spaces apart. Taken from the
+// median music glyph instead (mostly small ones here), it threw away the "#" of every chord as "too big to be text":
+// Haitian Divorce read G for G#m7, then Gm7.
+{
+  const P = page(), top = 170, tabD = 1.5 * sp, ed = [50, 250, 450, 650];
+  for (let k = 0; k < 6; k++) P.line(ed[0], top + k * tabD, ed[3], top + k * tabD);
+  for (const x of ed) P.line(x, top, x, top + 5 * tabD);
+  ed.slice(0, 3).forEach((x, i) => { P.text(String(i + 1), x + 1, top - 4, 1.2 * sp); for (const f of [0.15, 0.55]) P.text("7", x + f * 200 - 3, top + 2 * tabD + 3, 1.8 * sp, 6); });
+  P.text("\ue06d", 52, top + 5 * tabD, 4 * sp, 10, "fLeland");
+  const gs = 1.6 * sp, y = top - 1.8 * sp;
+  const sharp = (root, rest, x) => { P.text(root, x, y, gs, 10); P.text("\ued62", x + 11, y, gs, 5, "fBravuraText"); P.glyphs(rest, x + 17, y, gs, 8); };
+  P.text("E", 80, y, gs, 10); sharp("G", "m7", 160); sharp("F", "m7", 280); sharp("C", "m", 480);
+  for (let i = 0; i < 12; i++) P.text("\ue1f0", 60 + 40 * i, top + 5 * tabD + 3 * sp, sp, 2, "fLelandText");   // many small music glyphs under the TAB
+  const V = P.vec(), L = E.pdfScoreLayout(V), R = E.pdfChordPages([V]);
+  expect(L.systems.length === 1 && L.systems[0].staves[0].tab, "TAB only: one system, a TAB staff");
+  expect(Math.abs(L.sp - sp) < 0.01, `TAB only: the staff space is the TAB spacing / 1.5 (${L.sp})`);
+  const names = R.pages[0].reads.map((r) => r && r.name);
+  expect(JSON.stringify(names) === JSON.stringify(["E", "G#m7", "F#m7", "C#m"]), `TAB only: the sharps stay with their chords (${JSON.stringify(names)})`);
+}
+
+// ---- spellings printed in Ultimate Guitar's own PDFs that the photo reader must go on refusing ("C79" there is a misread),
+// read here because a text layer holds exactly what is printed. Checked by eye against the pages.
+{
+  const T = E.pdfChordFromText, nm = (x) => { const r = T(x); return r ? r.name : null; };
+  for (const [k, v] of Object.entries({ "C#m7/#5": "C#m7#5", "Em7/#5": "Em7#5", "Eb79#11": "Eb9#11", C79: "C9", Ab713: "Ab13", "D79-": "D7b9", "Bb7/add13": "Bb7add13", Fj7: "Fmaj7",
+    "E\u00d8": "Em7b5", "E\u266d\u03bf7": "Ebdim7", "Bm7/5+(7)": "Bm7#5", "C7M(8)": "Cmaj7", "E7(no5)": "E7", "G6 no5": "G6", "Am7(11)": "Am11", G7M: "Gmaj7", "C/E": "C/E" }))
+    expect(nm(k) === v, `text layer: ${k} → ${v} (got ${nm(k)})`);
+  for (const k of ["C77", "Freely", "DOUBLE-TIME", "Coda", "Da Coda", "X", "(8)"]) expect(nm(k) === null, `text layer: "${k}" is not a chord (got ${nm(k)})`);
+  for (const k of ["C79", "Ab713", "Fj7"]) expect(G(k) === null, `the shared grammar still refuses "${k}"`);
+  // a page: one of them is read in its bar, and a dead note (X) on the top string is not a section
+  const P = page(), top = 200, ed = [50, 250, 450, 650], S = system(P, top, ed);
+  centred(P, "Dm", S.notes[0], top - 1.8 * sp); centred(P, "Ab713", S.notes[2], top - 1.8 * sp); centred(P, "C#m7/#5", S.notes[4], top - 1.8 * sp);
+  for (const x of [S.notes[1], S.notes[3], S.notes[5]]) P.text("X", x - 3, top - 0.2 * sp, 1.9 * sp, 6);
+  const R = E.pdfChordPages([P.vec()]);
+  expect(JSON.stringify(R.pages[0].reads.map((r) => r && r.name)) === JSON.stringify(["Dm", "Ab13", "C#m7#5"]), `read in the page (${JSON.stringify(R.pages[0].reads.map((r) => r && r.name))})`);
+  expect(R.pages[0].layout.sections.length === 0, `dead notes are not sections (${JSON.stringify(R.pages[0].layout.sections)})`);
+}
 
 console.log(`pdf-text: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

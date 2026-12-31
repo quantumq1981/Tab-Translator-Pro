@@ -16204,6 +16204,10 @@ function pdfScoreLayout(vec) {
   const notes = vec.items.filter((it) => it.pua);
   const stdD = staves.filter((s) => s.n === 5).map((s) => s.d).sort((a, b) => a - b);
   let sp = stdD.length ? stdD[stdD.length >> 1] : 0;
+  if (!sp) {   // a TAB-only page: engravers set TAB lines 1.5 staff spaces apart
+    const tabD = staves.filter((s) => s.n === 6).map((s) => s.d).sort((a, b) => a - b);
+    if (tabD.length) sp = tabD[tabD.length >> 1] / 1.5;
+  }
   if (!sp) {   // no notation staff found from paths: the SMuFL font size is 4 staff spaces
     const hs2 = notes.map((n) => Math.round(n.h)).sort((a, b) => a - b);
     sp = hs2.length ? hs2[hs2.length >> 1] / 4 : 0;
@@ -16331,6 +16335,24 @@ function _pdfMeasureAt(sys, x) {
   return Math.max(0, e.length - 2);
 }
 
+/** A chord as printed in a PDF's text layer: chordFromWritten, then the spellings Ultimate Guitar's PDFs print that the shared
+ *  grammar refuses ("C79" from a photo is two chords or a misread; as text it is exactly what is on the page). */
+function pdfChordFromText(raw) {
+  const r = chordFromWritten(raw);
+  if (r) return r;
+  const t = String(raw || "").replace(/♯/g, "#").replace(/♭/g, "b").replace(/\s+/g, "").replace(/\u03bf/g, "°").replace(/\u00d8/g, "ø");
+  const m = t.match(/^([A-G][#b]?)(.+)$/);
+  if (!m) return null;
+  const q = m[2].replace(/\(?(?:no|omit)\d+\)?/, "")                 // "E7(no5)", "G6 no5": played as E7, G6
+    .replace(/^(m?)7\((9|11|13)\)$/, "$1$2")                          // "Am7(11)"
+    .replace(/\(\d{1,2}\)$/, "")                                      // "C7M(8)": the fret it is played at
+    .replace(/^j7/, "maj7")                                           // "Fj7"
+    .replace(/\/([#b](?:5|9|11|13)|add\d+)/g, "$1")                   // "C#m7/#5", "Bb7/add13"
+    .replace(/^(m?)79([+-])$/, (_, mm, sg) => mm + "7" + (sg === "+" ? "#" : "b") + "9")   // "D79-"
+    .replace(/^(m?)7(9|11|13)(?=$|[#b])/, "$1$2");                    // "C79", "Ab713", "Eb79#11"
+  return q === m[2] && t === raw ? null : chordFromWritten(m[1] + q);
+}
+
 /** Every page of a score PDF → chord pages (see the block note). vecPages = pdfPageVectors(...) per page.
  *  opts: scale (token pixels per unit, default 1), firstBar (1). */
 function pdfChordPages(vecPages, opts = {}) {
@@ -16344,7 +16366,7 @@ function pdfChordPages(vecPages, opts = {}) {
   const sizes = [];
   L.forEach((lay) => lay.systems.forEach((sys, k) => {
     const lo = k ? lay.systems[k - 1].bottom : 0;
-    for (const w of lay.words) if (w.y > lo && w.y <= sys.top + 0.5 * sys.d && w.y >= sys.top - 14 * sys.d && /^[A-G]/.test(w.s) && chordFromWritten(w.s)) sizes.push(w.h / lay.sp);
+    for (const w of lay.words) if (w.y > lo && w.y <= sys.top + 0.5 * sys.d && w.y >= sys.top - 14 * sys.d && /^[A-G]/.test(w.s) && pdfChordFromText(w.s)) sizes.push(w.h / lay.sp);
   }));
   const hist = new Map(); for (const s of sizes) { const b = Math.round(s * 20) / 20; hist.set(b, (hist.get(b) || 0) + 1); }
   const chordSp = [...hist].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] || 1.6;
@@ -16355,13 +16377,13 @@ function pdfChordPages(vecPages, opts = {}) {
   const dl = [], dc = [];
   L.forEach((lay) => lay.systems.forEach((sys, k) => {
     const lo = k ? lay.systems[k - 1].bottom : 0;
-    for (const w of lay.words) if (w.y > lo && w.y <= sys.top + 0.5 * sys.d && w.y >= sys.top - 14 * sys.d && /^[A-G]/.test(w.s) && chordFromWritten(w.s) && sys.content.length) {
+    for (const w of lay.words) if (w.y > lo && w.y <= sys.top + 0.5 * sys.d && w.y >= sys.top - 14 * sys.d && /^[A-G]/.test(w.s) && pdfChordFromText(w.s) && sys.content.length) {
       dl.push(near(sys, w.x + 0.6 * sys.d)); dc.push(near(sys, (w.x + w.x1) / 2));
     }
   }));
   const med = (a) => { const b = a.slice().sort((x, y) => x - y); return b.length ? b[b.length >> 1] : 0; };
   const centred = dc.length >= 3 && med(dc) < 0.6 * med(dl);
-  let title = "", artist = "", tuning = "", tempo = null, firstNum = opts.firstBar || 1, nChords = 0, nWords = 0, printed = 0, agree = 0, nRebuilt = 0;
+  let title = "", artist = "", tuning = "", tempo = null, tempoAt = Infinity, firstNum = opts.firstBar || 1, nChords = 0, nWords = 0, printed = 0, agree = 0, nRebuilt = 0;
   // page 1 furniture: the biggest words above the first system are the title, then the artist
   if (L[0]) {
     const lay = L[0], top = lay.systems.length ? lay.systems[0].top : lay.height;
@@ -16449,12 +16471,20 @@ function pdfChordPages(vecPages, opts = {}) {
       // does not read as a chord and both halves do
       const band = [];
       for (const w of band0) {
+        // chords with a space between them in ONE text item ("Cmaj7 G/D"): pdf.js 2.x joins neighbours of one font even when
+        // they sit at different heights. Each piece starts where its first letter falls along the item.
+        const said = w.s.trim().split(/\s+(?=[A-G])/);
+        if (said.length > 1 && said.every((t) => /^[A-G]/.test(t) && pdfChordFromText(t))) {
+          const full = said.join(" ").length, wide = w.x1 - w.x; let at = 0;
+          for (const t of said) { const x = w.x + (wide * at) / full, x1 = w.x + (wide * (at + t.length)) / full; band.push({ ...w, s: t, x, x1, parts: undefined }); at += t.length + 1; }
+          continue;
+        }
         const pp = w.parts || [];
         let cut = null;
-        if (/^[A-G]/.test(w.s) && !chordFromWritten(w.s)) for (let q = 1; q < pp.length && !cut; q++) {
+        if (/^[A-G]/.test(w.s) && !pdfChordFromText(w.s)) for (let q = 1; q < pp.length && !cut; q++) {
           if (!/^[A-G]/.test(pp[q].s) || /\/$/.test(pp[q - 1].s)) continue;
           const a = pp.slice(0, q).map((u) => u.s).join(""), b = pp.slice(q).map((u) => u.s).join("");
-          if (chordFromWritten(a) && chordFromWritten(b)) cut = q;
+          if (pdfChordFromText(a) && pdfChordFromText(b)) cut = q;
         }
         if (!cut) { band.push(w); continue; }
         const L2 = pp.slice(0, cut), R2 = pp.slice(cut);
@@ -16467,7 +16497,7 @@ function pdfChordPages(vecPages, opts = {}) {
         const a = band[q], b = band[q + 1];
         if (Math.abs(a.y - b.y) > 0.3 * a.h || b.x < a.x1 || b.x - a.x1 > 1.0 * a.h || !/^(?:[#b](?:5|9|11|13))+$/.test(b.s)) continue;
         const joined = a.s + "(" + b.s + ")";
-        if (!chordFromWritten(a.s) || !chordFromWritten(joined)) continue;
+        if (!pdfChordFromText(a.s) || !pdfChordFromText(joined)) continue;
         band.splice(q, 2, { ...a, s: joined, x1: b.x1, parts: [...(a.parts || []), ...(b.parts || [])] });
       }
       // words that are not chords, on one baseline and a space apart, are one phrase ("Solo Continued As Verse",
@@ -16476,7 +16506,7 @@ function pdfChordPages(vecPages, opts = {}) {
       for (let q = 0; q + 1 < band.length; q++) {
         const a = band[q], b = band[q + 1];
         if (Math.abs(a.y - b.y) > 0.3 * a.h || b.x - a.x1 > 0.7 * a.h || b.x < a.x) continue;
-        if (chordFromWritten(a.s) || chordFromWritten(b.s)) continue;
+        if (pdfChordFromText(a.s) || pdfChordFromText(b.s)) continue;
         band.splice(q, 2, { ...a, s: a.s + " " + b.s, x1: b.x1, top: Math.min(a.top, b.top), bot: Math.max(a.bot, b.bot), parts: [...(a.parts || []), ...(b.parts || [])] });
         q--;
       }
@@ -16492,11 +16522,13 @@ function pdfChordPages(vecPages, opts = {}) {
         // tempo: "♩ = 120" (the note is a SMuFL glyph, so the phrase starts at "="; an iOS reprint's "=" and "120" were
         // joined into one phrase above)
         const tm = s.match(/=\s*(\d{2,3})(?:\.\d+)?(?!\d)/);
-        if (tm) { if (tempo == null) tempo = +tm[1]; continue; }
+        // several marks: the song's tempo is the one that comes first in time, not the one engraved highest
+        if (tm) { const at = pi * 1e5 + bar + ax / 1e5; if (at < tempoAt) { tempoAt = at; tempo = +tm[1]; } continue; }
         if (/=/.test(s)) continue;
         const label = s.match(/^\[(.+)\]$/) ? s.slice(1, -1).trim() : PDF_TEXT.sectionWords.test(s) || /:$/.test(s) ? s.replace(/:$/, "").trim() : null;
         // a lone capital in a box (or a size above the chords) is a rehearsal mark, not a chord
-        const single = /^[A-Z]\d?$/.test(s);
+        // (never "X": a dead note on the top string sits right where a mark would)
+        const single = /^[A-WYZ]\d?$/.test(s);
         const big = w.h > 1.08 * chordSp * sp;
         // a section label belongs to the bar its left edge is in — unless it straddles a bar line with its centre ON
         // that line (within a space): UG centres some labels and rehearsal letters on the bar that starts the section,
@@ -16510,9 +16542,9 @@ function pdfChordPages(vecPages, opts = {}) {
         if (single && (big || _pdfBoxed(vecPages[pi], w, d))) { sections.push({ bar: secBar(), name: s, x: w.x, k, letter: true }); continue; }
         // in a jazz-font part every chord was rebuilt from its glyphs: any other word ("Funky", "Ballad") is not one
         if (jz && !w.jazz && !/^N\.?C\.?/.test(s)) continue;
-        const r = /^[A-G]/.test(s) || /^N\.?C\.?/.test(s) ? chordFromWritten(s) : null;
+        const r = /^[A-G]/.test(s) || /^N\.?C\.?/.test(s) ? pdfChordFromText(s) : null;
         // an unread chord-like word is kept (unread) for the user to fix — not a direction in capitals ("DOUBLE-TIME")
-        const chordLike = /^[A-G][^\s]{0,13}$/.test(s) && !/\ufffd/.test(s) && !/[A-Z]{2}/.test(s.replace(/\/[A-G][#b]?$/, "").replace(/MA7|MAJ7?/, "")) && w.h <= 1.25 * chordSp * sp && w.h >= 0.7 * chordSp * sp;
+        const chordLike = (/^[A-G][^\s]{0,13}$/.test(s) || (/^[A-G]\S+\s/.test(s) && s.length < 20 && pdfChordFromText(s.split(/\s+/)[0]))) && !/\ufffd/.test(s) && !/[A-Z]{2}/.test(s.replace(/\/[A-G][#b]?$/, "").replace(/MA7|MAJ7?/, "")) && w.h <= 1.25 * chordSp * sp && w.h >= 0.7 * chordSp * sp;
         if (!r && !chordLike) continue;
         if (r && (w.h > 1.25 * chordSp * sp || w.h < 0.6 * chordSp * sp)) continue;
         const e0 = sys.edges[m], e1 = sys.edges[m + 1], c0 = sys.content.find((x) => x >= e0 && x < e1);
@@ -16948,7 +16980,7 @@ export {
   FULL_RECORD, isFullRecord, _blendFrames,
   readChord, SECTION_KINDS, sectionKind, waveformPeaks,
   chordOcrSplitRead,
-  PDF_TEXT, pdfPageVectors, pdfScoreLayout, pdfChordPages, _pdfBoxed, _pdfShapeGlyph, _pdfRepairChordWords, _pdfJazzChordFont, _pdfJazzSplitFonts, _pdfJazzChordWords, _PDF_JAZZ_QUAL, _pdfMeasureAt,
+  PDF_TEXT, pdfChordFromText, pdfPageVectors, pdfScoreLayout, pdfChordPages, _pdfBoxed, _pdfShapeGlyph, _pdfRepairChordWords, _pdfJazzChordFont, _pdfJazzSplitFonts, _pdfJazzChordWords, _PDF_JAZZ_QUAL, _pdfMeasureAt,
   SCORE_LINK, unrollRepeatOrder, scorePartNotes, scoreLinkParts, scoreHarmonyGrid, linkBeatDTW, linkJumpDTW, linkFormBlocks, linkOrderFromPath, linkOrderOpts, linkScoreToAudio, _linkEvenHolds, linkSecToQ, linkQToSec,
   analyzeAudioWithScore, linkedChartScore, sheetChordsOnLink, _barChordSigs, snapSectionsToChanges, applySectionOverrides, SCORE_TAB, SCORE_TAB_FOLLOW, scoreTabNotes, scoreInformedTab, _crnnPeak, _scoreTabTuning, _validPins, _pinnedShape, STEM_COMPARE, scorePartRole, matchStemsToParts, compareStemsToScore, _partNotesSec, _GM_DRUM_CLASS, LYRIC_ASSIGN, _lyricChunks, _hyphenate, assignLyricText, _gpLyrics, _extendOverTies, _assignLyricLines, _gpifTrackTuning, _gpifLyrics, _beatLyricSyllables, _musicXmlLyrics, lyricPassOrder, scoreInPassOrder, _sheetScore, scoreLyricSyllables, lyricMapFromSyllables, scoreQToSec, linkedLyricMap, lyricMapToText, scoreLinkPriorGrid, _harmonyOfParts, _scorePriorBonus, _sameChordClass, _linkFeat, _linkBeatGrids,
   makeMask,
