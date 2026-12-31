@@ -16343,7 +16343,7 @@ function pdfChordFromText(raw) {
   const t = String(raw || "").replace(/♯/g, "#").replace(/♭/g, "b").replace(/\s+/g, "").replace(/\u03bf/g, "°").replace(/\u00d8/g, "ø");
   const m = t.match(/^([A-G][#b]?)(.+)$/);
   if (!m) return null;
-  const q = m[2].replace(/\((?:no|omit)\d+\)/, "")                   // "E7(no5)" is played as E7
+  const q = m[2].replace(/\(?(?:no|omit)\d+\)?/, "")                 // "E7(no5)", "G6 no5": played as E7, G6
     .replace(/^(m?)7\((9|11|13)\)$/, "$1$2")                          // "Am7(11)"
     .replace(/\(\d{1,2}\)$/, "")                                      // "C7M(8)": the fret it is played at
     .replace(/^j7/, "maj7")                                           // "Fj7"
@@ -16471,6 +16471,14 @@ function pdfChordPages(vecPages, opts = {}) {
       // does not read as a chord and both halves do
       const band = [];
       for (const w of band0) {
+        // chords with a space between them in ONE text item ("Cmaj7 G/D"): pdf.js 2.x joins neighbours of one font even when
+        // they sit at different heights. Each piece starts where its first letter falls along the item.
+        const said = w.s.trim().split(/\s+(?=[A-G])/);
+        if (said.length > 1 && said.every((t) => /^[A-G]/.test(t) && pdfChordFromText(t))) {
+          const full = said.join(" ").length, wide = w.x1 - w.x; let at = 0;
+          for (const t of said) { const x = w.x + (wide * at) / full, x1 = w.x + (wide * (at + t.length)) / full; band.push({ ...w, s: t, x, x1, parts: undefined }); at += t.length + 1; }
+          continue;
+        }
         const pp = w.parts || [];
         let cut = null;
         if (/^[A-G]/.test(w.s) && !pdfChordFromText(w.s)) for (let q = 1; q < pp.length && !cut; q++) {
@@ -16536,7 +16544,7 @@ function pdfChordPages(vecPages, opts = {}) {
         if (jz && !w.jazz && !/^N\.?C\.?/.test(s)) continue;
         const r = /^[A-G]/.test(s) || /^N\.?C\.?/.test(s) ? pdfChordFromText(s) : null;
         // an unread chord-like word is kept (unread) for the user to fix — not a direction in capitals ("DOUBLE-TIME")
-        const chordLike = /^[A-G][^\s]{0,13}$/.test(s) && !/\ufffd/.test(s) && !/[A-Z]{2}/.test(s.replace(/\/[A-G][#b]?$/, "").replace(/MA7|MAJ7?/, "")) && w.h <= 1.25 * chordSp * sp && w.h >= 0.7 * chordSp * sp;
+        const chordLike = (/^[A-G][^\s]{0,13}$/.test(s) || (/^[A-G]\S+\s/.test(s) && s.length < 20 && pdfChordFromText(s.split(/\s+/)[0]))) && !/\ufffd/.test(s) && !/[A-Z]{2}/.test(s.replace(/\/[A-G][#b]?$/, "").replace(/MA7|MAJ7?/, "")) && w.h <= 1.25 * chordSp * sp && w.h >= 0.7 * chordSp * sp;
         if (!r && !chordLike) continue;
         if (r && (w.h > 1.25 * chordSp * sp || w.h < 0.6 * chordSp * sp)) continue;
         const e0 = sys.edges[m], e1 = sys.edges[m + 1], c0 = sys.content.find((x) => x >= e0 && x < e1);

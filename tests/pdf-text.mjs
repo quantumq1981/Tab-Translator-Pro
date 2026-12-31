@@ -186,6 +186,13 @@ expect(R3.tempo === 120, `split tempo "=" "120" read (${R3.tempo})`);
   for (const i of [0, 2, 4]) centred(P, "C", S.notes[i], 200 - 1.8 * sp);
   const R = E.pdfChordPages([P.vec()]); expect(R.tempo === 300, `the opening tempo, not the highest mark (${R.tempo})`); }
 
+// two chords in one text item, over two bars (pdf.js 2.16 joins neighbours of one font: Revelation's "Cmaj7 G/D")
+{ const P = page(), S = system(P, 200, [50, 110, 170, 230, 290, 350]);
+  centred(P, "F", S.notes[0], 200 - 1.8 * sp); centred(P, "A", S.notes[6], 200 - 1.8 * sp);
+  centred(P, "G6 no5", S.notes[8], 200 - 1.8 * sp); P.text("Cmaj7 G/D", S.notes[2] - 4, 200 - 1.8 * sp, 1.8 * sp);
+  const R = E.pdfChordPages([P.vec()]), got = R.pages[0].reads.map((r, i) => r && r.name).filter(Boolean).sort();
+  expect(got.join(" ") === "A Cmaj7 F G/D G6", `"Cmaj7 G/D" in one item is two chords, "G6 no5" one (${got.join(" ")})`); }
+
 // ---- no text layer (a scan): not ok, nothing invented
 const empty = E.pdfChordPages([E.pdfPageVectors({ items: [] }, P1.vp, { fnArray: [], argsArray: [] }, OPS)]);
 expect(!empty.ok && empty.chords === 0, "an image-only PDF → ok:false (OCR reads it)");
@@ -412,7 +419,7 @@ expect(/engine\.tsx/.test(pages), "the engine ships");
 {
   const T = E.pdfChordFromText, nm = (x) => { const r = T(x); return r ? r.name : null; };
   for (const [k, v] of Object.entries({ "C#m7/#5": "C#m7#5", "Em7/#5": "Em7#5", "Eb79#11": "Eb9#11", C79: "C9", Ab713: "Ab13", "D79-": "D7b9", "Bb7/add13": "Bb7add13", Fj7: "Fmaj7",
-    "E\u00d8": "Em7b5", "E\u266d\u03bf7": "Ebdim7", "Bm7/5+(7)": "Bm7#5", "C7M(8)": "Cmaj7", "E7(no5)": "E7", "Am7(11)": "Am11", G7M: "Gmaj7", "C/E": "C/E" }))
+    "E\u00d8": "Em7b5", "E\u266d\u03bf7": "Ebdim7", "Bm7/5+(7)": "Bm7#5", "C7M(8)": "Cmaj7", "E7(no5)": "E7", "G6 no5": "G6", "Am7(11)": "Am11", G7M: "Gmaj7", "C/E": "C/E" }))
     expect(nm(k) === v, `text layer: ${k} → ${v} (got ${nm(k)})`);
   for (const k of ["C77", "Freely", "DOUBLE-TIME", "Coda", "Da Coda", "X", "(8)"]) expect(nm(k) === null, `text layer: "${k}" is not a chord (got ${nm(k)})`);
   for (const k of ["C79", "Ab713", "Fj7"]) expect(G(k) === null, `the shared grammar still refuses "${k}"`);

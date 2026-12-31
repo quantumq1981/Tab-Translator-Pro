@@ -205,5 +205,7 @@ Chord Sheet Maker Pro now reads score PDFs with this reader, on pdf.js 2.16.105 
 - **`pdfChordFromText`:** spellings only UG's text layer prints (`C#m7/#5`, `Eb79#11`, `C79`, `Ab713`, `D79-`,
   `Bb7/add13`, `Fj7`, `EØ`, a Greek omicron as the dim sign, a trailing fret number, `(no5)`). Only for text layers:
   the shared grammar still refuses C79 and Ab713, because for a photo they are usually misreads.
+- **Several chords in one text item** ("Cmaj7 G/D", "D C#m"): split at the space. pdf.js 2.16 also joins neighbours at different
+  heights, which 3.11 doesn't, so test with the version the app loads. "G6 no5" (Kid Charlemagne, 38 times) is one chord.
 - **"X" is a dead note**, never a rehearsal mark. **Several tempo marks:** the first in time, not the highest on the page.
 - Against the Guitar Pro files: Revelation 56/56 (44/56 had matched since 2026-12-14), Pretzel Logic 79/79, Ain't Got Nothin' 165/167.
