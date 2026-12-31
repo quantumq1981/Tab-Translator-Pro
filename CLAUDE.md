@@ -5047,3 +5047,11 @@ From the owner's design fix list (checklist: `bandmaverickpro.com/docs/DESIGN-FI
 - **Colour jobs:** orange = main action / selected, cyan = links and information, green = on / done, amber = unsure, red = error. Chord names use
   `C.chord`. `primary(C)` = the one filled button on a screen. Radii: 16 panels, 12 controls, pills for chips.
 - Open: Manual and Lyrics sit under "More ways in" (two tablists now).
+
+## Score PDFs: fixes found by Chord Sheet Maker Pro (2026-12-31)
+
+Pro now imports Ultimate Guitar PDFs through this engine (`pdfPageVectors` + `pdfChordPages`), so a change to the reader reaches both apps
+at Pro's next re-vendor. Its test (`tests/scorePdf.test.mjs` there) runs 15 real files: run it before changing the reader.
+- TAB-only pages take their scale from the TAB lines; before, sharps were lost (G#m7 read as Gm7).
+- `pdfChordFromText` = the grammar + spellings only UG's text layer prints. Never move those into the shared grammar.
+- "X" is a dead note, not a section; the tempo is the first mark in time. Details: `docs/UG-PRO-PDF-CALIBRATION.md` (last section).
