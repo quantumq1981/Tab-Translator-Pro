@@ -2948,7 +2948,7 @@ Love; chorales even/odd (24 each). `--engine <file>` runs another engine as the 
 
 ### `describeScore` — local chart summary (music-skill `describe` analog, 2026-07-24)
 
-The ListenHub **music** skill (Music/skill.md — the Mureka toolkit: generate / remix /
+The ListenHub **music** skill (docs/reference/listenhub-music-skill.md — the Mureka toolkit: generate / remix /
 stem / recognize / **describe**) has one analysis capability the app had no local analog
 of: **`describe`** (a description + tags/genres for a file). `describeScore(score, opts)`
 is the zero-dep, pure, reads-only local version — it gathers the ingredients the engine

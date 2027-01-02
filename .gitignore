@@ -1,0 +1,11 @@
+# tests/ and tests/bench/whisper/ have their own lists.
+node_modules/
+# what scripts/build_app.mjs and the "Assemble site" step write
+/build/
+/_site/
+*.log
+.env
+.env.local
+.DS_Store
+Thumbs.db
+scratch_*
