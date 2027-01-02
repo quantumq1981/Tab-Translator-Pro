@@ -1,20 +1,25 @@
-# Tab-Translator-Pro
-An intelligent guitar tab-to-chord translator that instantly turns fret numbers and custom tunings into precise musical harmony.
-Tab Decoder Pro is a lightweight, high-precision utility that translates raw guitar tablature directly into accurate chord symbols. Powered by the TabTranslator Engine, the app uses a custom 12-bit harmonic bitmasking algorithm to analyze fret positions, capo offsets, and alternate tunings locally on your device. It bypasses heavy, resource-intensive audio processing to deliver lightning-fast, offline chord and inversion recognition with zero external dependencies.
+# Tab Translator Pro
 
-## Live app
+Turns what you have into chord charts and tab: tabs typed as text, PDFs, Guitar Pro (3 to 8), Power Tab, MusicXML, MIDI, photos of lead sheets, and recordings.
+It runs in your browser and your files stay on your device.
 
-Hosted on GitHub Pages: **https://quantumq1981.github.io/Tab-Translator-Pro/**
+**Open it: [bandmaverickpro.com/tabs](https://bandmaverickpro.com/tabs/)** (also at
+[quantumq1981.github.io/Tab-Translator-Pro](https://quantumq1981.github.io/Tab-Translator-Pro/); work saved at one address stays at that address).
 
-It's a zero-build static page — `index.html` fetches the pure recognition engine
-(`engine.tsx`) and the React UI (`TabDecoderPro.tsx`) and transpiles both in the browser, with
-dependencies loaded from a CDN at runtime (the same pattern the PDF mode already
-uses for PDF.js). Pushes to `main` redeploy via `.github/workflows/pages.yml`.
+It is one of the four Band Maverick Pro apps. Chord Sheet Maker edits scores and tab, Chord Sheet Maker Pro finishes and performs charts, and Band Maverick Pro
+holds the songs, set lists and gigs. Charts go straight from here to any of them.
 
-The workflow enables Pages itself (`configure-pages` with `enablement: true`),
-so no manual Settings toggle is required. If your org/repo policy blocks that,
-set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**
-once and re-run the workflow.
+## Development
+
+```bash
+cd tests && npm ci && npm test
+```
+
+- `engine.tsx` is the recognition engine (plain JavaScript, no interface). `TabDecoderPro.tsx` is the React interface.
+- A merge to `main` runs the tests, compiles both files once and publishes to GitHub Pages (`.github/workflows/pages.yml`); bandmaverickpro.com picks it up within
+  about an hour. Everything the page needs to start comes from the site itself; the larger models load when you first use them.
+- Served straight from the repo, `index.html` compiles the sources in the browser instead. That is slow and meant for development.
+- `CLAUDE.md` is the engineering guide, rules first. `docs/history/` holds how each part was built and measured.
 
 ## Fix it, practise it, perform it
 
